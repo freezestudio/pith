@@ -1,0 +1,124 @@
+#pragma once
+
+// agent loop：把会话、provider、工具串成多轮执行。
+//
+// 语义对齐 pi：
+//   - 每轮 = 一次 provider 请求 + 本轮工具执行；
+//   - steering 在工具执行中途到达时，中断剩余工具，追加在 assistant
+//     消息之后，进入下一轮；
+//   - follow-up 只在 agent 自然结束（无工具调用）后追加；
+//   - abort 立即中断请求/工具，未消费的排队消息通过 RunResult 退回；
+//   - 所有消息都写入 session（JSONL），append-only。
+//
+// steer()/follow_up()/abort() 可从其他线程调用。
+
+#include "agent/tool.hpp"
+#include "provider/provider.hpp"
+#include "session/store.hpp"
+
+#include <atomic>
+#include <functional>
+#include <mutex>
+#include <string>
+#include <vector>
+
+namespace pi::agent {
+
+struct AgentEvent {
+  enum class Kind {
+    AgentStart,
+    TurnStart,
+    MessageStart,
+    MessageDelta,
+    MessageEnd,
+    ToolStart,
+    ToolEnd,
+    AgentEnd,
+  };
+
+  Kind kind = Kind::AgentStart;
+  int turn = 0;
+  // MessageDelta 的通道：text / thinking / tool
+  std::string channel;
+  std::string text;
+  // MessageStart / MessageEnd 的完整消息
+  Json message = Json::object();
+  // ToolStart / ToolEnd
+  std::string tool_call_id;
+  std::string tool_name;
+  Json tool_arguments = Json::object();
+  Json tool_message = Json::object();
+  // AgentEnd
+  std::string reason;
+  std::string error;
+};
+
+using AgentEventCallback = std::function<void(const AgentEvent&)>;
+
+struct AgentOptions {
+  std::string system;
+  bool thinking = true;
+  std::string effort = "high";
+  std::int64_t max_tokens = 0;
+  int max_turns = 50;
+};
+
+struct RunResult {
+  bool completed = false;
+  bool aborted = false;
+  std::string error;
+  int turns = 0;
+  // abort 时未消费的排队消息，交还给调用方。
+  std::vector<std::string> pending_steering;
+  std::vector<std::string> pending_follow_up;
+};
+
+class AgentLoop {
+public:
+  AgentLoop(provider::Provider& provider, session::Session& session, ToolRegistry& tools,
+            AgentOptions options = {});
+
+  AgentLoop(const AgentLoop&) = delete;
+  AgentLoop& operator=(const AgentLoop&) = delete;
+
+  // 追加一条用户消息并运行到结束。
+  RunResult run(std::string user_text, AgentEventCallback on_event = {});
+
+  // 不追加用户消息，直接从当前活跃分支继续（用于重试/恢复）。
+  RunResult continue_run(AgentEventCallback on_event = {});
+
+  // 线程安全：agent 工作中提交。
+  void steer(std::string text);
+  void follow_up(std::string text);
+  void abort();
+  // abort 后再次运行前调用。
+  void clear_abort();
+
+  [[nodiscard]] const AgentOptions& options() const noexcept { return options_; }
+  [[nodiscard]] AgentOptions& options() noexcept { return options_; }
+
+private:
+  RunResult run_loop(const AgentEventCallback& on_event);
+  [[nodiscard]] provider::ChatRequest build_request() const;
+
+  void append_user_message(const std::string& text, const AgentEventCallback& on_event);
+  void append_tool_result(const provider::ToolCall& call, const ToolResult& result,
+                          const AgentEventCallback& on_event);
+  [[nodiscard]] ToolResult execute_tool(const provider::ToolCall& call, const ToolContext& context);
+
+  [[nodiscard]] std::vector<std::string> take_steering();
+  [[nodiscard]] std::vector<std::string> take_follow_up();
+  [[nodiscard]] bool has_steering();
+
+  provider::Provider& provider_;
+  session::Session& session_;
+  ToolRegistry& tools_;
+  AgentOptions options_;
+
+  mutable std::mutex mutex_;
+  std::vector<std::string> steering_;
+  std::vector<std::string> follow_up_;
+  std::atomic_bool abort_{false};
+};
+
+} // namespace pi::agent

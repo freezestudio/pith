@@ -1,0 +1,58 @@
+#pragma once
+
+// 工具接口与注册表。
+//
+// agent loop 只依赖这个抽象；具体工具（bash/read/write/...）在
+// src/tool/ 下实现并注册。工具永远拿到"不可信参数"，必须自行校验。
+
+#include "provider/types.hpp"
+
+#include <atomic>
+#include <filesystem>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <vector>
+
+namespace pi::agent {
+
+using Json = provider::Json;
+
+struct ToolResult {
+  std::string text;
+  bool is_error = false;
+  Json details = Json::object();
+};
+
+struct ToolContext {
+  std::filesystem::path cwd;
+  const std::atomic_bool* abort = nullptr;
+};
+
+class Tool {
+public:
+  virtual ~Tool() = default;
+
+  [[nodiscard]] virtual std::string_view name() const noexcept = 0;
+  [[nodiscard]] virtual std::string_view description() const noexcept = 0;
+  // JSON Schema，顶层必须是 object。
+  [[nodiscard]] virtual Json parameters() const = 0;
+
+  virtual ToolResult execute(const Json& arguments, const ToolContext& context) = 0;
+};
+
+class ToolRegistry {
+public:
+  void add(std::shared_ptr<Tool> tool);
+
+  [[nodiscard]] Tool* find(std::string_view name);
+  [[nodiscard]] std::vector<provider::ToolSpec> specs() const;
+  [[nodiscard]] std::size_t size() const noexcept { return tools_.size(); }
+
+private:
+  std::vector<std::shared_ptr<Tool>> tools_;
+  std::unordered_map<std::string, std::size_t> index_;
+};
+
+} // namespace pi::agent

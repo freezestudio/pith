@@ -22,6 +22,8 @@ option(PICPP_WERROR "警告视为错误" OFF)
 include(cmake/Dependencies.cmake)
 
 add_library(pi_core STATIC
+  src/agent/loop.cpp
+  src/agent/tool.cpp
   src/async/runtime.cpp
   src/provider/anthropic.cpp
   src/provider/http.cpp

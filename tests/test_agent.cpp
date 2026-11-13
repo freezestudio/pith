@@ -1,0 +1,559 @@
+#include "agent/loop.hpp"
+#include "agent/tool.hpp"
+#include "provider/types.hpp"
+#include "session/store.hpp"
+
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <functional>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace {
+
+int g_failures = 0;
+
+void check(bool cond, const char* what) {
+  if (!cond) {
+    std::fprintf(stderr, "FAIL: %s\n", what);
+    ++g_failures;
+  }
+}
+
+using pi::agent::AgentEvent;
+using pi::agent::AgentLoop;
+using pi::agent::AgentOptions;
+using pi::agent::Tool;
+using pi::agent::ToolContext;
+using pi::agent::ToolRegistry;
+using pi::agent::ToolResult;
+using pi::provider::ChatRequest;
+using pi::provider::ChatResult;
+using pi::provider::Json;
+using pi::provider::StreamEvent;
+using pi::provider::ToolCall;
+
+struct TempDir {
+  std::filesystem::path path;
+
+  TempDir() {
+    path = std::filesystem::temp_directory_path() /
+           ("pi-agent-test-" + pi::session::generate_entry_id());
+    std::filesystem::create_directories(path);
+  }
+  ~TempDir() {
+    std::error_code ec;
+    std::filesystem::remove_all(path, ec);
+  }
+};
+
+class MockProvider final : public pi::provider::Provider {
+public:
+  using Handler = std::function<ChatResult(const ChatRequest&, const std::atomic_bool*)>;
+
+  Handler handler;
+
+  [[nodiscard]] pi::provider::Api api() const noexcept override {
+    return pi::provider::Api::OpenAiCompletions;
+  }
+
+  ChatResult chat(const ChatRequest& request, const pi::provider::EventCallback& on_event,
+                  const std::atomic_bool* cancel) override {
+    requests.push_back(request);
+    ChatResult result = handler(request, cancel);
+    if (on_event && !result.text.empty()) {
+      StreamEvent event;
+      event.kind = StreamEvent::Kind::TextDelta;
+      event.text = result.text;
+      on_event(event);
+    }
+    if (on_event) {
+      StreamEvent event;
+      event.kind = StreamEvent::Kind::Stop;
+      event.stop_reason = result.stop_reason;
+      on_event(event);
+    }
+    return result;
+  }
+
+  std::vector<ChatRequest> requests;
+};
+
+class MockTool final : public Tool {
+public:
+  explicit MockTool(std::string tool_name) : name_(std::move(tool_name)) {}
+
+  [[nodiscard]] std::string_view name() const noexcept override { return name_; }
+  [[nodiscard]] std::string_view description() const noexcept override { return "测试工具"; }
+  [[nodiscard]] Json parameters() const override {
+    return Json::parse(
+        R"({"type":"object","properties":{"text":{"type":"string"}},"required":["text"]})");
+  }
+
+  ToolResult execute(const Json& arguments, const ToolContext&) override {
+    ++calls;
+    last_arguments = arguments;
+    if (hook) {
+      hook();
+    }
+    return ToolResult{"echo: " + arguments.value("text", ""), false, Json::object()};
+  }
+
+  std::function<void()> hook;
+  int calls = 0;
+  Json last_arguments = Json::object();
+
+private:
+  std::string name_;
+};
+
+ChatResult text_reply(std::string text) {
+  ChatResult result;
+  result.text = std::move(text);
+  result.stop_reason = "stop";
+  result.model = "mock-model";
+  result.provider = "mock";
+  result.api = "openai-completions";
+  result.usage.input_tokens = 10;
+  result.usage.output_tokens = 5;
+  result.usage.total_tokens = 15;
+  return result;
+}
+
+ChatResult tool_reply(std::vector<ToolCall> calls) {
+  ChatResult result;
+  result.tool_calls = std::move(calls);
+  result.stop_reason = "toolUse";
+  result.model = "mock-model";
+  result.provider = "mock";
+  result.api = "openai-completions";
+  return result;
+}
+
+ToolCall make_call(int index, std::string id, std::string name, std::string arguments) {
+  ToolCall call;
+  call.index = index;
+  call.id = std::move(id);
+  call.name = std::move(name);
+  call.arguments = std::move(arguments);
+  return call;
+}
+
+std::size_t count_events(const std::vector<AgentEvent>& events, AgentEvent::Kind kind) {
+  std::size_t n = 0;
+  for (const auto& event : events) {
+    if (event.kind == kind) {
+      ++n;
+    }
+  }
+  return n;
+}
+
+void test_single_turn() {
+  TempDir dir;
+  auto session = pi::session::Session::create(dir.path / "single.jsonl", "/tmp");
+  ToolRegistry tools;
+  MockProvider provider;
+  provider.handler = [](const ChatRequest&, const std::atomic_bool*) { return text_reply("你好"); };
+
+  AgentOptions options;
+  options.system = "系统提示";
+  AgentLoop loop(provider, session, tools, options);
+
+  std::vector<AgentEvent> events;
+  const auto result =
+      loop.run("打个招呼", [&](const AgentEvent& event) { events.push_back(event); });
+
+  check(result.completed && !result.aborted, "single: 正常完成");
+  check(result.turns == 1, "single: 一轮");
+  check(session.size() == 2, "single: 会话两条");
+  const auto branch = session.active_branch();
+  check(branch.size() == 2, "single: 分支长度");
+  if (branch.size() == 2) {
+    check(branch[0]->message().role() == "user", "single: 第一条是 user");
+    check(branch[1]->message().role() == "assistant", "single: 第二条是 assistant");
+    check(branch[1]->message().text() == "你好", "single: assistant 文本");
+  }
+
+  check(provider.requests.size() == 1, "single: 一次请求");
+  check(provider.requests[0].system == "系统提示", "single: system 透传");
+  check(provider.requests[0].messages.size() == 1, "single: 请求包含一条 user");
+
+  check(count_events(events, AgentEvent::Kind::AgentStart) == 1, "single: AgentStart");
+  check(count_events(events, AgentEvent::Kind::TurnStart) == 1, "single: TurnStart");
+  check(count_events(events, AgentEvent::Kind::MessageStart) == 1, "single: MessageStart");
+  check(count_events(events, AgentEvent::Kind::MessageDelta) == 1, "single: MessageDelta");
+  check(count_events(events, AgentEvent::Kind::MessageEnd) == 2,
+        "single: user+assistant MessageEnd");
+  check(count_events(events, AgentEvent::Kind::AgentEnd) == 1, "single: AgentEnd");
+
+  auto reloaded = pi::session::Session::load(dir.path / "single.jsonl");
+  check(reloaded.size() == 2, "single: 持久化");
+}
+
+void test_tool_round_trip() {
+  TempDir dir;
+  auto session = pi::session::Session::create(dir.path / "tools.jsonl", "/tmp");
+  ToolRegistry tools;
+  auto echo = std::make_shared<MockTool>("echo");
+  MockTool* echo_raw = echo.get();
+  tools.add(echo);
+
+  MockProvider provider;
+  int requests = 0;
+  provider.handler = [&](const ChatRequest&, const std::atomic_bool*) {
+    if (requests++ == 0) {
+      return tool_reply({make_call(0, "call_1", "echo", R"({"text":"hi"})")});
+    }
+    return text_reply("完成");
+  };
+
+  AgentLoop loop(provider, session, tools);
+
+  std::vector<AgentEvent> events;
+  const auto result = loop.run("用工具", [&](const AgentEvent& event) { events.push_back(event); });
+
+  check(result.completed, "tools: 完成");
+  check(result.turns == 2, "tools: 两轮");
+  check(echo_raw->calls == 1, "tools: 工具执行一次");
+  check(echo_raw->last_arguments.value("text", "") == "hi", "tools: 参数透传");
+  check(session.size() == 4, "tools: user/assistant/toolResult/assistant");
+
+  const auto branch = session.active_branch();
+  check(branch[2]->message().role() == "toolResult", "tools: 第三条是 toolResult");
+  check(branch[2]->message().text() == "echo: hi", "tools: 工具结果文本");
+  check(!branch[2]->message().is_error(), "tools: 非错误");
+
+  check(provider.requests.size() == 2, "tools: 两次请求");
+  check(provider.requests[1].messages.size() == 3, "tools: 第二次请求带上工具结果");
+  check(provider.requests[1].messages.size() >= 3 &&
+            provider.requests[1].messages.back().value("role", "") == "toolResult",
+        "tools: 最后一条是 toolResult");
+  check(provider.requests[0].tools.size() == 1, "tools: 工具 schema 透传");
+
+  check(count_events(events, AgentEvent::Kind::ToolStart) == 1, "tools: ToolStart");
+  check(count_events(events, AgentEvent::Kind::ToolEnd) == 1, "tools: ToolEnd");
+
+  auto reloaded = pi::session::Session::load(dir.path / "tools.jsonl");
+  check(reloaded.size() == 4, "tools: 持久化");
+}
+
+void test_unknown_tool() {
+  TempDir dir;
+  auto session = pi::session::Session::create(dir.path / "unknown.jsonl", "/tmp");
+  ToolRegistry tools;
+  MockProvider provider;
+  int requests = 0;
+  provider.handler = [&](const ChatRequest&, const std::atomic_bool*) {
+    if (requests++ == 0) {
+      return tool_reply({make_call(0, "call_1", "nope", "{}")});
+    }
+    return text_reply("收到错误");
+  };
+
+  AgentLoop loop(provider, session, tools);
+  const auto result = loop.run("调用不存在的工具");
+
+  check(result.completed, "unknown: 完成");
+  check(session.size() == 4, "unknown: 会话完整");
+  const auto branch = session.active_branch();
+  check(branch[2]->message().is_error(), "unknown: toolResult 标记错误");
+  check(branch[2]->message().text().find("未知工具") != std::string::npos, "unknown: 错误文本");
+}
+
+void test_bad_arguments() {
+  TempDir dir;
+  auto session = pi::session::Session::create(dir.path / "bad.jsonl", "/tmp");
+  ToolRegistry tools;
+  auto echo = std::make_shared<MockTool>("echo");
+  MockTool* echo_raw = echo.get();
+  tools.add(echo);
+
+  MockProvider provider;
+  int requests = 0;
+  provider.handler = [&](const ChatRequest&, const std::atomic_bool*) {
+    if (requests++ == 0) {
+      return tool_reply({make_call(0, "call_1", "echo", "{not json")});
+    }
+    return text_reply("参数错误");
+  };
+
+  AgentLoop loop(provider, session, tools);
+  const auto result = loop.run("坏参数");
+
+  check(result.completed, "bad args: 完成");
+  check(echo_raw->calls == 0, "bad args: 不执行工具");
+  check(session.active_branch()[2]->message().is_error(), "bad args: 标记错误");
+}
+
+void test_steering_interrupts_tools() {
+  TempDir dir;
+  auto session = pi::session::Session::create(dir.path / "steer.jsonl", "/tmp");
+  ToolRegistry tools;
+  auto echo = std::make_shared<MockTool>("echo");
+  MockTool* echo_raw = echo.get();
+  tools.add(echo);
+
+  MockProvider provider;
+  int requests = 0;
+  provider.handler = [&](const ChatRequest&, const std::atomic_bool*) {
+    if (requests++ == 0) {
+      return tool_reply({
+          make_call(0, "call_1", "echo", R"({"text":"一"})"),
+          make_call(1, "call_2", "echo", R"({"text":"二"})"),
+      });
+    }
+    return text_reply("已转向");
+  };
+
+  AgentLoop loop(provider, session, tools);
+  echo_raw->hook = [&loop] { loop.steer("换个方向"); };
+
+  const auto result = loop.run("开始", {});
+
+  check(result.completed, "steer: 完成");
+  check(echo_raw->calls == 1, "steer: 第二个工具被中断");
+  check(session.size() == 6, "steer: user/assistant/2×toolResult/steer/assistant");
+
+  const auto branch = session.active_branch();
+  if (branch.size() == 6) {
+    check(branch[2]->message().text() == "echo: 一", "steer: 第一个工具结果");
+    check(branch[3]->message().is_error(), "steer: 第二个工具标记中断");
+    check(branch[3]->message().text().find("steering") != std::string::npos, "steer: 中断原因");
+    check(branch[4]->message().role() == "user", "steer: steering 消息");
+    check(branch[4]->message().text() == "换个方向", "steer: steering 内容");
+  }
+
+  check(provider.requests.size() == 2, "steer: 两次请求");
+  check(provider.requests[1].messages.size() == 5, "steer: 第二次请求含中途消息");
+}
+
+void test_follow_up() {
+  TempDir dir;
+  auto session = pi::session::Session::create(dir.path / "follow.jsonl", "/tmp");
+  ToolRegistry tools;
+  MockProvider provider;
+
+  int requests = 0;
+  provider.handler = [&](const ChatRequest&, const std::atomic_bool*) {
+    if (requests++ == 0) {
+      return text_reply("第一段");
+    }
+    return text_reply("第二段");
+  };
+
+  AgentLoop loop(provider, session, tools);
+  loop.follow_up("再补充一点");
+
+  const auto result = loop.run("开始", {});
+
+  check(result.completed, "follow: 完成");
+  check(result.turns == 2, "follow: 两轮");
+  check(session.size() == 4, "follow: user/assistant/follow-up/assistant");
+  check(provider.requests.size() == 2, "follow: 两次请求");
+  check(provider.requests[1].messages.size() == 3, "follow: 第二次请求含 follow-up");
+}
+
+void test_abort() {
+  TempDir dir;
+  auto session = pi::session::Session::create(dir.path / "abort.jsonl", "/tmp");
+  ToolRegistry tools;
+  MockProvider provider;
+
+  AgentLoop loop(provider, session, tools);
+  provider.handler = [&](const ChatRequest&, const std::atomic_bool*) {
+    loop.abort();
+    ChatResult result = text_reply("");
+    result.stop_reason = "aborted";
+    return result;
+  };
+
+  const auto result = loop.run("开始", {});
+
+  check(result.aborted, "abort: 标记中止");
+  check(!result.completed, "abort: 未完成");
+  check(session.size() == 2, "abort: 保留已产生的 assistant 消息");
+
+  loop.clear_abort();
+}
+
+void test_abort_during_tools() {
+  TempDir dir;
+  auto session = pi::session::Session::create(dir.path / "abort-tools.jsonl", "/tmp");
+  ToolRegistry tools;
+  auto echo = std::make_shared<MockTool>("echo");
+  MockTool* echo_raw = echo.get();
+  tools.add(echo);
+
+  MockProvider provider;
+  provider.handler = [](const ChatRequest&, const std::atomic_bool*) {
+    return tool_reply({
+        make_call(0, "call_1", "echo", R"({"text":"一"})"),
+        make_call(1, "call_2", "echo", R"({"text":"二"})"),
+    });
+  };
+
+  AgentLoop loop(provider, session, tools);
+  echo_raw->hook = [&loop] { loop.abort(); };
+
+  const auto result = loop.run("开始", {});
+
+  check(result.aborted, "abort-tools: 中止");
+  check(echo_raw->calls == 1, "abort-tools: 只执行一个工具");
+  check(session.size() == 4, "abort-tools: user/assistant/2×toolResult");
+  check(session.active_branch()[3]->message().is_error(), "abort-tools: 剩余工具标记中止");
+}
+
+void test_max_turns() {
+  TempDir dir;
+  auto session = pi::session::Session::create(dir.path / "max.jsonl", "/tmp");
+  ToolRegistry tools;
+  auto echo = std::make_shared<MockTool>("echo");
+  tools.add(echo);
+
+  MockProvider provider;
+  provider.handler = [](const ChatRequest&, const std::atomic_bool*) {
+    return tool_reply({make_call(0, "call_1", "echo", R"({"text":"loop"})")});
+  };
+
+  AgentOptions options;
+  options.max_turns = 3;
+  AgentLoop loop(provider, session, tools, options);
+
+  const auto result = loop.run("死循环", {});
+  check(!result.completed, "max: 未完成");
+  check(result.error.find("最大轮数") != std::string::npos, "max: 错误信息");
+  check(result.turns == 3, "max: 轮数上限");
+}
+
+class WeatherTool final : public Tool {
+public:
+  [[nodiscard]] std::string_view name() const noexcept override { return "get_weather"; }
+  [[nodiscard]] std::string_view description() const noexcept override {
+    return "查询指定城市的天气";
+  }
+  [[nodiscard]] Json parameters() const override {
+    return Json::parse(
+        R"({"type":"object","properties":{"city":{"type":"string","description":"城市名"}},"required":["city"]})");
+  }
+  ToolResult execute(const Json& arguments, const ToolContext&) override {
+    const std::string city = arguments.value("city", "未知");
+    return ToolResult{city + "：晴，25°C", false, Json::object()};
+  }
+};
+
+bool has_tool_result(const pi::session::Session& session) {
+  for (const auto& entry : session.entries()) {
+    if (entry.is_message() && entry.message().role() == "toolResult") {
+      return true;
+    }
+  }
+  return false;
+}
+
+void test_live_agent() {
+  const char* key = std::getenv("DEEPSEEK_API_KEY");
+  const char* enabled = std::getenv("PI_CPP_LIVE_TESTS");
+  if (key == nullptr || *key == '\0' || enabled == nullptr || std::string_view{enabled} != "1") {
+    std::printf("SKIP: 未设置 DEEPSEEK_API_KEY 或 PI_CPP_LIVE_TESTS=1，跳过真实 agent 测试\n");
+    return;
+  }
+
+  pi::provider::Config config;
+  config.api_key = key;
+  config.model = "deepseek-flash";
+  config.timeout_ms = 180000;
+
+  // OpenAI 兼容端点：多轮工具闭环
+  {
+    TempDir dir;
+    auto session = pi::session::Session::create(dir.path / "live-openai.jsonl", "/tmp");
+    ToolRegistry tools;
+    tools.add(std::make_shared<WeatherTool>());
+
+    auto provider = pi::provider::make_openai_provider(config);
+    AgentOptions options;
+    options.system = "必须调用 get_weather 工具回答天气问题，不要直接编造。";
+    options.thinking = false;
+    options.max_tokens = 512;
+    AgentLoop loop(*provider, session, tools, options);
+
+    const auto start = std::chrono::steady_clock::now();
+    const auto result = loop.run("北京现在天气怎么样？请调用 get_weather。");
+    const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                        std::chrono::steady_clock::now() - start)
+                        .count();
+
+    check(result.completed, "live agent openai: 完成");
+    check(result.turns >= 2, "live agent openai: 至少两轮");
+    check(has_tool_result(session), "live agent openai: 产生 toolResult");
+    const auto branch = session.active_branch();
+    check(!branch.empty() && !branch.back()->message().text().empty(),
+          "live agent openai: 最终文本非空");
+    std::printf("live agent openai（%lld ms，%d 轮）：%s\n", static_cast<long long>(ms),
+                result.turns, branch.empty() ? "-" : branch.back()->message().text().c_str());
+  }
+
+  // Anthropic 兼容端点：thinking + 工具闭环
+  {
+    TempDir dir;
+    auto session = pi::session::Session::create(dir.path / "live-anthropic.jsonl", "/tmp");
+    ToolRegistry tools;
+    tools.add(std::make_shared<WeatherTool>());
+
+    auto provider = pi::provider::make_anthropic_provider(config);
+    AgentOptions options;
+    options.system = "必须调用 get_weather 工具回答天气问题，不要直接编造。";
+    options.thinking = true;
+    options.effort = "low";
+    options.max_tokens = 1024;
+    AgentLoop loop(*provider, session, tools, options);
+
+    const auto result = loop.run("上海现在天气怎么样？请调用 get_weather。");
+
+    check(result.completed, "live agent anthropic: 完成");
+    check(result.turns >= 2, "live agent anthropic: 至少两轮");
+    check(has_tool_result(session), "live agent anthropic: 产生 toolResult");
+
+    bool has_thinking = false;
+    for (const auto& entry : session.entries()) {
+      if (entry.is_message()) {
+        for (const auto& block : entry.message().blocks()) {
+          if (block.type() == "thinking") {
+            has_thinking = true;
+          }
+        }
+      }
+    }
+    check(has_thinking, "live agent anthropic: 会话记录 thinking");
+    const auto branch = session.active_branch();
+    std::printf("live agent anthropic（%d 轮）：%s\n", result.turns,
+                branch.empty() ? "-" : branch.back()->message().text().c_str());
+  }
+}
+
+} // namespace
+
+int main() {
+  test_single_turn();
+  test_tool_round_trip();
+  test_unknown_tool();
+  test_bad_arguments();
+  test_steering_interrupts_tools();
+  test_follow_up();
+  test_abort();
+  test_abort_during_tools();
+  test_max_turns();
+  test_live_agent();
+
+  if (g_failures != 0) {
+    std::fprintf(stderr, "%d 项失败\n", g_failures);
+    return 1;
+  }
+  std::puts("agent: all checks passed");
+  return 0;
+}

@@ -13,3 +13,7 @@ add_test(NAME session COMMAND test_session)
 add_executable(test_provider test_provider.cpp)
 target_link_libraries(test_provider PRIVATE pi_core)
 add_test(NAME provider COMMAND test_provider)
+
+add_executable(test_agent test_agent.cpp)
+target_link_libraries(test_agent PRIVATE pi_core)
+add_test(NAME agent COMMAND test_agent)
