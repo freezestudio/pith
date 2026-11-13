@@ -23,6 +23,8 @@ include(cmake/Dependencies.cmake)
 
 add_library(pi_core STATIC
   src/async/runtime.cpp
+  src/session/entry.cpp
+  src/session/store.cpp
   src/util/sse.cpp
   src/util/utf8.cpp)
 

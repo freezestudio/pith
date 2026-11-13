@@ -1,0 +1,364 @@
+#include "session/store.hpp"
+
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace {
+
+int g_failures = 0;
+
+void check(bool cond, const char* what) {
+  if (!cond) {
+    std::fprintf(stderr, "FAIL: %s\n", what);
+    ++g_failures;
+  }
+}
+
+template <class F> bool throws_runtime_error(F&& fn) {
+  try {
+    fn();
+  } catch (const std::runtime_error&) {
+    return true;
+  } catch (...) {
+    return false;
+  }
+  return false;
+}
+
+void write_file(const std::filesystem::path& path, std::string_view body) {
+  std::ofstream out(path, std::ios::binary | std::ios::trunc);
+  out << body;
+}
+
+struct TempDir {
+  std::filesystem::path path;
+
+  TempDir() {
+    path = std::filesystem::temp_directory_path() /
+           ("pi-session-test-" + pi::session::generate_entry_id());
+    std::filesystem::create_directories(path);
+  }
+  ~TempDir() {
+    std::error_code ec;
+    std::filesystem::remove_all(path, ec);
+  }
+
+  TempDir(const TempDir&) = delete;
+  TempDir& operator=(const TempDir&) = delete;
+};
+
+// 与 pi 1.5.2 实际输出同构的最小会话：header + 线性树 + 四类 entry。
+constexpr const char* kFixture =
+    R"({"type":"session","version":3,"id":"01a1aed5-6e5b-74c5-9aad-ad036a2d361a","timestamp":"2026-11-13T08:00:00.000Z","cwd":"/tmp/demo"})"
+    "\n"
+    R"({"type":"model_change","id":"b2170a90","parentId":null,"timestamp":"2026-11-13T08:00:00.100Z","provider":"deepseek","modelId":"deepseek-flash"})"
+    "\n"
+    R"({"type":"thinking_level_change","id":"9322b184","parentId":"b2170a90","timestamp":"2026-11-13T08:00:00.200Z","thinkingLevel":"high"})"
+    "\n"
+    R"({"type":"message","id":"41d4181d","parentId":"9322b184","timestamp":"2026-11-13T08:00:01.000Z","message":{"role":"user","content":[{"type":"text","text":"列出当前目录"}],"timestamp":1763020801000}})"
+    "\n"
+    R"({"type":"message","id":"5c1e2a77","parentId":"41d4181d","timestamp":"2026-11-13T08:00:02.000Z","message":{"role":"assistant","content":[{"type":"thinking","thinking":"需要调用 bash","thinkingSignature":"reasoning_content"},{"type":"toolCall","id":"call_00_abc","name":"bash","arguments":{"command":"ls -la"}}],"api":"openai-completions","provider":"deepseek","model":"deepseek-flash","usage":{"input":10,"output":20,"cacheRead":0,"cacheWrite":0,"reasoning":5,"totalTokens":35,"cost":{"input":0.001,"output":0.002,"cacheRead":0,"cacheWrite":0,"total":0.003}},"stopReason":"toolUse","timestamp":1763020802000}})"
+    "\n"
+    R"({"type":"message","id":"7d2b3c88","parentId":"5c1e2a77","timestamp":"2026-11-13T08:00:03.000Z","message":{"role":"toolResult","toolCallId":"call_00_abc","toolName":"bash","content":[{"type":"text","text":"total 0"}],"isError":false,"timestamp":1763020803000}})"
+    "\n"
+    R"({"type":"custom","customType":"demo-note","data":{"k":"v"},"id":"8e3f4d99","parentId":"7d2b3c88","timestamp":"2026-11-13T08:00:04.000Z"})"
+    "\n";
+
+void test_load_and_tree(const std::filesystem::path& dir) {
+  const auto path = dir / "session.jsonl";
+  write_file(path, kFixture);
+
+  auto session = pi::session::Session::load(path);
+  check(session.header().version == 3, "header version");
+  check(session.header().cwd == "/tmp/demo", "header cwd");
+  check(session.size() == 6, "入口数量");
+
+  const auto leaf = session.active_leaf();
+  check(leaf.has_value() && *leaf == "8e3f4d99", "active leaf = 最后一条 entry");
+
+  const auto branch = session.active_branch();
+  check(branch.size() == 6, "活跃分支长度");
+  check(branch.front()->id() == "b2170a90", "活跃分支根");
+  check(branch.back()->id() == "8e3f4d99", "活跃分支尾");
+
+  const auto kids = session.children("41d4181d");
+  check(kids.size() == 1 && kids[0]->id() == "5c1e2a77", "children 顺序");
+
+  const auto* assistant = session.find("5c1e2a77");
+  check(assistant != nullptr && assistant->is_message(), "assistant entry 查找");
+  if (assistant != nullptr) {
+    const auto msg = assistant->message();
+    check(msg.role() == "assistant", "assistant role");
+    check(msg.stop_reason().value_or("") == "toolUse", "assistant stopReason");
+    check(msg.model().value_or("") == "deepseek-flash", "assistant model");
+    check(msg.blocks().size() == 2, "assistant content 块数");
+    if (msg.blocks().size() == 2) {
+      check(msg.blocks()[0].type() == "thinking", "thinking 块类型");
+      check(msg.blocks()[0].thinking() == "需要调用 bash", "thinking 文本");
+      check(msg.blocks()[1].type() == "toolCall", "toolCall 块类型");
+      check(msg.blocks()[1].tool_name() == "bash", "toolCall 名称");
+      const auto* args = msg.blocks()[1].arguments();
+      check(args != nullptr && args->value("command", "") == "ls -la", "toolCall 参数");
+    }
+    check(msg.text().empty(), "assistant 无 text 块");
+  }
+
+  const auto* result = session.find("7d2b3c88");
+  check(result != nullptr, "toolResult entry 查找");
+  if (result != nullptr) {
+    const auto msg = result->message();
+    check(msg.role() == "toolResult", "toolResult role");
+    check(msg.tool_call_id().value_or("") == "call_00_abc", "toolCallId");
+    check(msg.tool_name().value_or("") == "bash", "toolName");
+    check(!msg.is_error(), "isError=false");
+    check(msg.text() == "total 0", "toolResult 文本");
+  }
+}
+
+void test_round_trip(const std::filesystem::path& dir) {
+  const auto path = dir / "roundtrip.jsonl";
+  write_file(path, kFixture);
+
+  auto session = pi::session::Session::load(path);
+  std::string rebuilt;
+  for (const auto& entry : session.entries()) {
+    rebuilt += entry.raw_text();
+    rebuilt += '\n';
+  }
+
+  // header 也必须在 round-trip 中保持原样。
+  const std::string expected = std::string{kFixture}.substr(std::string{kFixture}.find('\n') + 1);
+  check(rebuilt == expected, "entry 逐字节 round-trip");
+  check(session.header().raw.dump() ==
+            std::string{kFixture}.substr(0, std::string{kFixture}.find('\n')),
+        "header 逐字节 round-trip");
+}
+
+void test_append_and_reload(const std::filesystem::path& dir) {
+  const auto path = dir / "append.jsonl";
+  auto session = pi::session::Session::create(path, "/tmp/work");
+  check(session.size() == 0, "新会话为空");
+  check(session.header().version == 3, "新会话版本");
+  check(session.header().id.size() == 36, "session id 为 UUID 形态");
+
+  const auto root = session.append_model_change("deepseek", "deepseek-flash");
+  check(session.find(root)->parent_id() == std::nullopt, "首条 entry 为根");
+
+  auto user = pi::session::Json::parse(
+      R"({"role":"user","content":[{"type":"text","text":"你好"}],"timestamp":1763020801000})");
+  const auto user_id = session.append_message(std::move(user));
+  check(session.find(user_id)->parent_id().value_or("") == root, "message 挂在 leaf");
+
+  auto assistant = pi::session::Json::parse(
+      R"({"role":"assistant","content":[{"type":"text","text":"你好"}],"stopReason":"stop"})");
+  const auto asst_id = session.append_message(std::move(assistant));
+  check(session.find(asst_id)->parent_id().value_or("") == user_id, "第二条 message 顺序挂接");
+
+  auto reloaded = pi::session::Session::load(path);
+  check(reloaded.size() == 3, "重载后 entry 数量");
+  check(reloaded.header().id == session.header().id, "header 一致");
+  check(reloaded.find(asst_id) != nullptr, "重载后能找到新 entry");
+  const auto branch = reloaded.active_branch();
+  check(branch.size() == 3 && branch.back()->id() == asst_id, "重载后活跃分支");
+}
+
+void test_branch(const std::filesystem::path& dir) {
+  const auto path = dir / "branch.jsonl";
+  auto session = pi::session::Session::create(path, "/tmp/work");
+  const auto root = session.append_model_change("deepseek", "deepseek-flash");
+  auto first =
+      pi::session::Json::parse(R"({"role":"user","content":[{"type":"text","text":"A"}]})");
+  const auto first_id = session.append_message(std::move(first));
+
+  // 从 root 再开一条分支，模拟在同一文件内回溯续写。
+  auto second =
+      pi::session::Json::parse(R"({"role":"user","content":[{"type":"text","text":"B"}]})");
+  const auto second_id = session.append_message(std::move(second), root);
+
+  check(session.children(root).size() == 2, "root 下两个分支");
+  check(session.active_leaf().value_or("") == second_id, "活跃 leaf = 最后追加");
+  check(session.active_branch().size() == 2, "新分支长度");
+  check(session.branch(first_id).size() == 2, "旧分支仍可回溯");
+  check(session.branch("no-such-id").empty(), "未知 id 返回空分支");
+
+  // 返回旧分支继续写：显式 parentId 应恢复旧分支为活跃分支。
+  auto third =
+      pi::session::Json::parse(R"({"role":"user","content":[{"type":"text","text":"C"}]})");
+  const auto third_id = session.append_message(std::move(third), first_id);
+  check(session.active_branch().size() == 3, "旧分支续写后长度");
+  check(session.active_branch().back()->id() == third_id, "旧分支续写后 leaf");
+
+  auto reloaded = pi::session::Session::load(path);
+  check(reloaded.children(root).size() == 2, "重载后分支结构保持");
+  check(reloaded.active_branch().size() == 3, "重载后活跃分支");
+}
+
+void test_compaction(const std::filesystem::path& dir) {
+  const auto path = dir / "compact.jsonl";
+  auto session = pi::session::Session::create(path, "/tmp/work");
+  const auto root = session.append_model_change("deepseek", "deepseek-flash");
+  const auto id = session.append_compaction("摘要", root, 108886,
+                                            pi::session::Json::parse(R"({"input":39026})"));
+  const auto* entry = session.find(id);
+  check(entry != nullptr && entry->is("compaction"), "compaction entry");
+  check(entry->first_kept_entry_id().value_or("") == root, "firstKeptEntryId");
+  check(entry->raw().value("tokensBefore", 0) == 108886, "tokensBefore");
+
+  const auto missing = dir / "compact-bad.jsonl";
+  auto other = pi::session::Session::create(missing, "/tmp/work");
+  other.append_model_change("deepseek", "deepseek-flash");
+  check(throws_runtime_error([&] { other.append_compaction("摘要", "deadbeef", 1); }),
+        "firstKeptEntryId 不存在时报错");
+}
+
+void test_errors(const std::filesystem::path& dir) {
+  const auto bad_header = dir / "bad-header.jsonl";
+  write_file(bad_header, R"({"type":"not_session","version":3,"id":"x","timestamp":"t","cwd":"/"})"
+                         "\n");
+  check(throws_runtime_error([&] { (void)pi::session::Session::load(bad_header); }),
+        "首行不是 session header 时报错");
+
+  const auto version4 = dir / "v4.jsonl";
+  write_file(version4, R"({"type":"session","version":4,"id":"x","timestamp":"t","cwd":"/"})"
+                       "\n");
+  check(throws_runtime_error([&] { (void)pi::session::Session::load(version4); }), "版本 4 报错");
+
+  const auto dangling = dir / "dangling.jsonl";
+  write_file(dangling, R"({"type":"session","version":3,"id":"x","timestamp":"t","cwd":"/"})"
+                       "\n"
+                       R"({"type":"message","id":"a","parentId":"ghost","timestamp":"t"})"
+                       "\n");
+  check(throws_runtime_error([&] { (void)pi::session::Session::load(dangling); }),
+        "悬空 parentId 报错");
+
+  const auto duplicate = dir / "dup.jsonl";
+  write_file(duplicate, R"({"type":"session","version":3,"id":"x","timestamp":"t","cwd":"/"})"
+                        "\n"
+                        R"({"type":"model_change","id":"a","parentId":null,"timestamp":"t"})"
+                        "\n"
+                        R"({"type":"model_change","id":"a","parentId":"a","timestamp":"t"})"
+                        "\n");
+  check(throws_runtime_error([&] { (void)pi::session::Session::load(duplicate); }), "重复 id 报错");
+
+  const auto broken = dir / "broken.jsonl";
+  write_file(broken, R"({"type":"session","version":3,"id":"x","timestamp":"t","cwd":"/"})"
+                     "\n"
+                     R"({"type":"model_change",)"
+                     "\n");
+  check(throws_runtime_error([&] { (void)pi::session::Session::load(broken); }), "坏 JSON 报错");
+
+  const auto empty = dir / "empty.jsonl";
+  write_file(empty, "");
+  check(throws_runtime_error([&] { (void)pi::session::Session::load(empty); }), "空文件报错");
+
+  const auto no_parent = dir / "no-parent.jsonl";
+  write_file(no_parent, R"({"type":"session","version":3,"id":"x","timestamp":"t","cwd":"/"})"
+                        "\n"
+                        R"({"type":"model_change","id":"a","timestamp":"t"})"
+                        "\n");
+  auto session = pi::session::Session::load(no_parent);
+  check(session.find("a")->parent_id() == std::nullopt, "缺失 parentId 视为根");
+}
+
+// 用本机真实 pi 会话做兼容性回归；未设置环境变量时跳过。
+void test_real_pi_sessions() {
+  const char* env = std::getenv("PI_CPP_PI_SESSION_DIR");
+  if (env == nullptr || *env == '\0') {
+    std::printf("SKIP: 未设置 PI_CPP_PI_SESSION_DIR，跳过真实会话回归\n");
+    return;
+  }
+
+  const std::filesystem::path root{env};
+  if (!std::filesystem::exists(root)) {
+    std::printf("SKIP: %s 不存在\n", env);
+    return;
+  }
+
+  std::size_t files = 0;
+  std::size_t entries = 0;
+  for (const auto& item : std::filesystem::recursive_directory_iterator(root)) {
+    if (!item.is_regular_file() || item.path().extension() != ".jsonl") {
+      continue;
+    }
+
+    // 会话目录里还可能存放其他 JSONL（如工具观测包），按首行类型过滤。
+    {
+      std::ifstream probe(item.path(), std::ios::binary);
+      std::string first;
+      if (!std::getline(probe, first)) {
+        continue;
+      }
+      const auto head = pi::session::Json::parse(first, nullptr, false);
+      if (head.is_discarded() || !head.is_object() || head.value("type", "") != "session") {
+        continue;
+      }
+    }
+
+    try {
+      auto session = pi::session::Session::load(item.path());
+      ++files;
+      entries += session.size();
+      if (session.size() > 0) {
+        check(!session.active_branch().empty(), "真实会话活跃分支非空");
+        check(!session.active_leaf()->empty(), "真实会话 leaf 有效");
+      }
+
+      // 无损 round-trip：除首行 header 外，逐行与磁盘内容比对。
+      std::ifstream raw_in(item.path(), std::ios::binary);
+      std::string line;
+      std::size_t idx = 0;
+      bool header_line = true;
+      bool mismatch = false;
+      while (std::getline(raw_in, line)) {
+        if (line.empty()) {
+          continue;
+        }
+        if (header_line) {
+          header_line = false;
+          continue;
+        }
+        if (idx >= session.entries().size() || session.entries()[idx].raw_text() != line) {
+          mismatch = true;
+          break;
+        }
+        ++idx;
+      }
+      if (mismatch || idx != session.entries().size()) {
+        std::fprintf(stderr, "FAIL: round-trip 不一致 %s (第 %zu 条)\n", item.path().c_str(),
+                     idx + 1);
+        ++g_failures;
+      }
+    } catch (const std::exception& e) {
+      std::fprintf(stderr, "FAIL: 真实会话解析失败 %s: %s\n", item.path().c_str(), e.what());
+      ++g_failures;
+    }
+  }
+  std::printf("真实 pi 会话: %zu 个文件, %zu 条 entry\n", files, entries);
+  check(files > 0, "至少解析一个真实会话");
+}
+
+} // namespace
+
+int main() {
+  TempDir dir;
+  test_load_and_tree(dir.path);
+  test_round_trip(dir.path);
+  test_append_and_reload(dir.path);
+  test_branch(dir.path);
+  test_compaction(dir.path);
+  test_errors(dir.path);
+  test_real_pi_sessions();
+
+  if (g_failures != 0) {
+    std::fprintf(stderr, "%d 项失败\n", g_failures);
+    return 1;
+  }
+  std::puts("session: all checks passed");
+  return 0;
+}

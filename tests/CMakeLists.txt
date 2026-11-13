@@ -5,3 +5,7 @@ add_test(NAME sse COMMAND test_sse)
 add_executable(test_utf8 test_utf8.cpp)
 target_link_libraries(test_utf8 PRIVATE pi_core)
 add_test(NAME utf8 COMMAND test_utf8)
+
+add_executable(test_session test_session.cpp)
+target_link_libraries(test_session PRIVATE pi_core)
+add_test(NAME session COMMAND test_session)

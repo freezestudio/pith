@@ -1,0 +1,118 @@
+#pragma once
+
+// JSONL 会话存储（pi session format v3）。
+//
+// 文件布局：
+//   第 1 行  {"type":"session","version":3,"id":...,"timestamp":...,"cwd":...}
+//   其余行     entry 对象，id/parentId 构成树
+//
+// 写入策略：append-only。每条 entry 落盘并 flush 后才进入内存索引，
+// 保证进程崩溃时文件前缀仍然合法。父节点必须先于子节点出现（pi 的
+// 写入方式如此），加载时据此校验，天然排除环。
+//
+// 兼容策略：entry 的原始 JSON 完整保留（含未识别字段与未知 type），
+// 重新写出时逐字节一致。业务层只读需要理解的部分。
+
+#include "session/entry.hpp"
+
+#include <cstdint>
+#include <deque>
+#include <filesystem>
+#include <fstream>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <vector>
+
+namespace pi::session {
+
+struct SessionHeader {
+  int version = 0;
+  std::string id;
+  std::string timestamp;
+  std::string cwd;
+  // 原始 header，保留未来新增字段。
+  Json raw;
+};
+
+class Session {
+public:
+  // 加载已有会话文件，并打开追加句柄。
+  // 格式错误抛出 std::runtime_error（消息含文件路径与行号）。
+  [[nodiscard]] static Session load(const std::filesystem::path& path);
+
+  // 新建会话文件（父目录自动创建，已存在则报错），写入 header。
+  [[nodiscard]] static Session create(const std::filesystem::path& path, std::string cwd,
+                                      std::string id = {});
+
+  Session(const Session&) = delete;
+  Session& operator=(const Session&) = delete;
+  Session(Session&&) noexcept = default;
+  Session& operator=(Session&&) noexcept = default;
+  ~Session() = default;
+
+  [[nodiscard]] const SessionHeader& header() const noexcept { return header_; }
+  [[nodiscard]] const std::filesystem::path& path() const noexcept { return path_; }
+  [[nodiscard]] const std::deque<Entry>& entries() const noexcept { return entries_; }
+  [[nodiscard]] std::size_t size() const noexcept { return entries_.size(); }
+  [[nodiscard]] bool empty() const noexcept { return entries_.empty(); }
+
+  [[nodiscard]] const Entry* find(std::string_view id) const;
+
+  // 按文件顺序返回直接子节点。
+  [[nodiscard]] std::vector<const Entry*> children(std::string_view id) const;
+
+  // 活跃分支的末端 = 文件中最后一条 entry（append-only 语义）。
+  [[nodiscard]] std::optional<std::string_view> active_leaf() const noexcept;
+
+  // 从根到指定 entry 的路径；id 不存在时返回空。
+  [[nodiscard]] std::vector<const Entry*> branch(std::string_view leaf_id) const;
+
+  [[nodiscard]] std::vector<const Entry*> active_branch() const;
+
+  // 追加一条 entry。
+  //   - draft 必须是非空对象且含字符串 type；
+  //   - draft 自带 id 时沿用（不可与已有 id 重复），否则生成；
+  //   - draft 显式含 parentId 时以其为准（可为 null = 新建根）；
+  //     不含时挂到当前 leaf；
+  //   - 缺少 timestamp 时补当前 UTC 时间。
+  // 返回新 entry 的 id。写盘失败抛 std::runtime_error。
+  //
+  // 注意：append 会使先前取得的 Entry 指针失效。
+  std::string append(Json draft);
+
+  std::string append_message(Json message, std::optional<std::string> parent_id = std::nullopt);
+
+  std::string append_model_change(std::string provider, std::string model_id,
+                                  std::optional<std::string> parent_id = std::nullopt);
+
+  std::string append_thinking_level(std::string level,
+                                    std::optional<std::string> parent_id = std::nullopt);
+
+  std::string append_custom(std::string custom_type, Json data,
+                            std::optional<std::string> parent_id = std::nullopt);
+
+  // compaction 只记录摘要与保留边界，原始 entry 永久保留。
+  std::string append_compaction(std::string summary, std::string first_kept_entry_id,
+                                std::int64_t tokens_before, Json usage = Json::object(),
+                                std::optional<std::string> parent_id = std::nullopt);
+
+private:
+  Session() = default;
+
+  [[nodiscard]] static SessionHeader parse_header(const Json& raw,
+                                                  const std::filesystem::path& path);
+
+  void index_entry(Entry entry);
+  void write_line(std::string_view line);
+
+  std::filesystem::path path_;
+  SessionHeader header_;
+  std::deque<Entry> entries_;
+  std::unordered_map<std::string, std::size_t> index_;
+  std::unordered_map<std::string, std::vector<std::size_t>> children_;
+  std::ofstream out_;
+};
+
+} // namespace pi::session
