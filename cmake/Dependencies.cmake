@@ -1,0 +1,45 @@
+# 依赖：全部锁定版本/commit，避免上游漂移
+
+include(FetchContent)
+
+find_package(Threads REQUIRED)
+
+# libcurl：系统包（Ubuntu: libcurl4-openssl-dev）
+find_package(CURL REQUIRED)
+
+# nlohmann/json：系统包（Ubuntu: nlohmann-json3-dev）
+find_package(nlohmann_json REQUIRED)
+
+# ---------------------------------------------------------------------------
+# stdexec：C++26 P2300 参考实现
+#
+# 注意：
+#   1. stdexec 仍是 experimental，API 可能变，因此锁 commit。
+#   2. 若本机已有源码，用 -DPICPP_STDEXEC_DIR=/path/to/stdexec 可避免重复下载。
+#   3. GitHub 访问统一走镜像，可通过 -DPICPP_GITHUB_MIRROR= 置空走直连。
+# ---------------------------------------------------------------------------
+set(PICPP_STDEXEC_COMMIT "8b2019b53e964df20e844cd35943644e1eebf17c"
+    CACHE STRING "stdexec 锁定的 commit")
+
+set(PICPP_GITHUB_MIRROR "https://cfgh.ikgy.top"
+    CACHE STRING "GitHub 镜像前缀；置空则直连 github.com")
+
+set(PICPP_STDEXEC_DIR ""
+    CACHE PATH "本地 stdexec 源码目录（优先于下载）")
+
+if(PICPP_STDEXEC_DIR)
+  message(STATUS "stdexec: 使用本地源码 ${PICPP_STDEXEC_DIR}")
+  add_subdirectory(${PICPP_STDEXEC_DIR}
+                   ${CMAKE_BINARY_DIR}/_deps/stdexec-build
+                   EXCLUDE_FROM_ALL)
+else()
+  set(_stdexec_url
+      "${PICPP_GITHUB_MIRROR}/https://github.com/NVIDIA/stdexec.git")
+  message(STATUS "stdexec: ${_stdexec_url} @ ${PICPP_STDEXEC_COMMIT}")
+  FetchContent_Declare(stdexec
+    GIT_REPOSITORY ${_stdexec_url}
+    GIT_TAG        ${PICPP_STDEXEC_COMMIT}
+    GIT_SHALLOW    FALSE
+    GIT_PROGRESS   TRUE)
+  FetchContent_MakeAvailable(stdexec)
+endif()

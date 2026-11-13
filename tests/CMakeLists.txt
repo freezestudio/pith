@@ -1,0 +1,7 @@
+add_executable(test_sse test_sse.cpp)
+target_link_libraries(test_sse PRIVATE pi_core)
+add_test(NAME sse COMMAND test_sse)
+
+add_executable(test_utf8 test_utf8.cpp)
+target_link_libraries(test_utf8 PRIVATE pi_core)
+add_test(NAME utf8 COMMAND test_utf8)

@@ -1,0 +1,69 @@
+# pi_cpp
+
+pi（https://pi.dev）核心功能的 C++ 移植版。保留上游 MIT 声明，见 `NOTICE`。
+
+## 状态
+
+骨架可编译，已实现：
+
+- [x] CMake + C++26 + stdexec（锁 commit）
+- [x] stdexec 薄封装（线程池 / sender / parallel_map）
+- [x] SSE 增量解析（含单测）
+- [x] UTF-8 显示宽度（CJK / emoji / 组合字符，含单测）
+- [ ] agent loop
+- [ ] 会话树（JSONL）
+- [ ] provider（OpenAI / Anthropic / llama.cpp）
+- [ ] 工具（read/write/edit/bash/grep/find/ls）
+- [ ] RPC 模式
+- [ ] TUI（main-screen 优先）
+
+## 依赖
+
+| 依赖 | 版本 | 来源 |
+|---|---|---|
+| C++ 编译器 | GCC 14+ / Clang 17+ | 系统 |
+| CMake | 3.28+ | 系统 |
+| libcurl | 8.x | 系统 `libcurl4-openssl-dev` |
+| nlohmann/json | 3.11+ | 系统 `nlohmann-json3-dev` |
+| stdexec | commit `8b2019b` | FetchContent 或本地目录 |
+
+## 构建
+
+```bash
+# 已下载 stdexec 源码时（推荐，避免重复拉取）
+cmake -S . -B build \
+  -DPICPP_STDEXEC_DIR=/path/to/stdexec \
+  -DSTDEXEC_BUILD_EXAMPLES=OFF \
+  -DSTDEXEC_BUILD_TESTS=OFF
+
+cmake --build build -j
+ctest --test-dir build --output-on-failure
+./build/pi
+```
+
+`cmake/Dependencies.cmake` 默认通过 `PICPP_GITHUB_MIRROR` 走镜像拉取 stdexec。
+置空可直连：`-DPICPP_GITHUB_MIRROR=`。
+
+回退到 C++23：`cmake -S . -B build -DPICPP_STD=23 ...`
+
+## 目录
+
+```
+src/
+├── async/     stdexec 封装（唯一允许直接使用 stdexec 的地方）
+├── util/      SSE、UTF-8、JSON、文件系统
+├── session/   JSONL 会话树
+├── provider/  OpenAI / Anthropic / llama.cpp
+├── tool/      工具注册表与实现
+├── context/   system prompt、AGENTS.md、compaction
+├── rpc/       JSONL stdio
+├── tui/       移植自 pi 的终端框架
+└── cli/       print / json 模式
+```
+
+## 约束
+
+- `stdexec` 类型不跨头文件边界；业务层用普通类型或 `exec::any_sender_of`。
+- TUI 渲染循环不使用 stdexec。
+- 所有外部输入（模型输出、MCP、文件）按不可信处理。
+- 工具执行默认沙箱化（后续接入 landlock/seccomp）。

@@ -1,0 +1,24 @@
+# 构建产物
+build/
+build-*/
+out/
+cmake-build-*/
+
+# 编译数据库与缓存
+compile_commands.json
+.cache/
+.ccache/
+
+# 对象/库
+*.o
+*.a
+*.so
+*.dylib
+
+# IDE
+.vscode/
+.idea/
+*.swp
+
+# 本地依赖
+_deps/
