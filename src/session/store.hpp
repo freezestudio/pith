@@ -27,6 +27,9 @@
 
 namespace pi::session {
 
+// 生成 session header 的 UUID（v4 形态，仅要求唯一）。
+[[nodiscard]] std::string generate_session_id();
+
 struct SessionHeader {
   int version = 0;
   std::string id;

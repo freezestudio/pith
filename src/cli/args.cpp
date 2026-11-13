@@ -1,0 +1,225 @@
+#include "cli/args.hpp"
+
+#include <charconv>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace pi::cli {
+
+namespace {
+
+bool parse_int(std::string_view text, int& out) {
+  if (text.empty()) {
+    return false;
+  }
+  const auto* begin = text.data();
+  const auto* end = begin + text.size();
+  const auto [ptr, ec] = std::from_chars(begin, end, out);
+  return ec == std::errc{} && ptr == end;
+}
+
+} // namespace
+
+ParseResult parse_args(int argc, char** argv) {
+  ParseResult result;
+  Options& options = result.options;
+
+  std::vector<std::string> positional;
+
+  for (int i = 1; i < argc; ++i) {
+    const std::string arg = argv[i];
+
+    auto take_value = [&](const char* name, std::string& out) -> int {
+      const std::string_view view{name};
+      if (arg == view) {
+        if (i + 1 >= argc) {
+          result.error = "选项 " + std::string{name} + " 缺少参数";
+          return -1;
+        }
+        out = argv[++i];
+        return 1;
+      }
+      const std::string prefix = std::string{name} + "=";
+      if (arg.rfind(prefix, 0) == 0) {
+        out = arg.substr(prefix.size());
+        return 1;
+      }
+      return 0;
+    };
+
+    if (arg == "-h" || arg == "--help") {
+      options.help = true;
+      continue;
+    }
+    if (arg == "--version") {
+      options.version = true;
+      continue;
+    }
+    if (arg == "--selftest") {
+      options.selftest = true;
+      continue;
+    }
+    if (arg == "-p" || arg == "--print") {
+      // 默认即 print；不要覆盖显式指定的 --mode json。
+      continue;
+    }
+    if (arg == "-c" || arg == "--continue") {
+      options.continue_latest = true;
+      continue;
+    }
+    if (arg == "--list-sessions") {
+      options.list_sessions = true;
+      continue;
+    }
+    if (arg == "--no-thinking") {
+      options.thinking = false;
+      continue;
+    }
+    if (arg == "--thinking") {
+      options.thinking = true;
+      continue;
+    }
+    if (arg == "--") {
+      for (++i; i < argc; ++i) {
+        positional.emplace_back(argv[i]);
+      }
+      break;
+    }
+
+    int matched = 0;
+    if ((matched = take_value("--mode", options.mode)) != 0) {
+      if (matched < 0) {
+        return result;
+      }
+      continue;
+    }
+    if ((matched = take_value("--api", options.api)) != 0) {
+      if (matched < 0) {
+        return result;
+      }
+      continue;
+    }
+    if ((matched = take_value("--model", options.model)) != 0) {
+      if (matched < 0) {
+        return result;
+      }
+      continue;
+    }
+    if ((matched = take_value("--base-url", options.base_url)) != 0) {
+      if (matched < 0) {
+        return result;
+      }
+      continue;
+    }
+    if ((matched = take_value("--api-key", options.api_key)) != 0) {
+      if (matched < 0) {
+        return result;
+      }
+      continue;
+    }
+    if ((matched = take_value("--system", options.system)) != 0) {
+      if (matched < 0) {
+        return result;
+      }
+      continue;
+    }
+    if ((matched = take_value("--effort", options.effort)) != 0) {
+      if (matched < 0) {
+        return result;
+      }
+      continue;
+    }
+
+    {
+      std::string text;
+      if ((matched = take_value("--session", text)) != 0) {
+        if (matched < 0) {
+          return result;
+        }
+        options.session_path = text;
+        continue;
+      }
+      if ((matched = take_value("--cwd", text)) != 0) {
+        if (matched < 0) {
+          return result;
+        }
+        options.cwd = text;
+        continue;
+      }
+      if ((matched = take_value("--session-dir", text)) != 0) {
+        if (matched < 0) {
+          return result;
+        }
+        options.session_dir = text;
+        continue;
+      }
+      if ((matched = take_value("--max-turns", text)) != 0) {
+        if (matched < 0) {
+          return result;
+        }
+        if (!parse_int(text, options.max_turns)) {
+          result.error = "--max-turns 必须是整数";
+          return result;
+        }
+        continue;
+      }
+    }
+
+    if (!arg.empty() && arg[0] == '-') {
+      result.error = "未知选项: " + arg;
+      return result;
+    }
+    positional.push_back(arg);
+  }
+
+  for (const auto& part : positional) {
+    if (!options.prompt.empty()) {
+      options.prompt.push_back(' ');
+    }
+    options.prompt += part;
+  }
+
+  if (options.mode != "print" && options.mode != "json") {
+    result.error = "--mode 只支持 print 或 json";
+  } else if (options.api != "openai" && options.api != "anthropic") {
+    result.error = "--api 只支持 openai 或 anthropic";
+  } else if (options.max_turns <= 0) {
+    result.error = "--max-turns 必须是正整数";
+  } else if (options.continue_latest && !options.session_path.empty()) {
+    result.error = "--continue 与 --session 不能同时使用";
+  }
+
+  return result;
+}
+
+std::string help_text() {
+  return R"(pi_cpp —— pi 的 C++ 移植
+
+用法：
+  pi [选项] "prompt"
+  echo "prompt" | pi
+
+选项：
+  -p, --print             一次性执行并输出最终回答（默认）
+  --mode <print|json>     输出模式；json 逐行输出事件
+  --api <openai|anthropic>  provider 协议，默认 openai
+  --model <id>            模型，默认 deepseek-flash
+  --base-url <url>        API 地址，默认 https://api.deepseek.com
+  --api-key <key>         API key，默认读 DEEPSEEK_API_KEY
+  --system <text>         追加系统提示
+  --no-thinking           关闭思考模式
+  --effort <low|high|max> 思考强度，默认 high
+  --max-turns <n>         最大轮数，默认 50
+  --cwd <dir>             工具与相对路径的基准目录
+  --session <path>        指定会话文件（不存在则创建）
+  -c, --continue          继续当前目录最近的会话
+  --list-sessions         列出当前目录的会话
+  --session-dir <dir>     会话根目录，默认 ~/.pi/agent/sessions
+  --selftest              运行内部冒烟测试
+  -h, --help              显示帮助
+  --version               显示版本
+)";
+}
+
+} // namespace pi::cli

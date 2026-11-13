@@ -154,11 +154,21 @@ ToolResult AgentLoop::execute_tool(const provider::ToolCall& call, const ToolCon
 }
 
 RunResult AgentLoop::run(std::string user_text, AgentEventCallback on_event) {
+  {
+    AgentEvent event;
+    event.kind = AgentEvent::Kind::AgentStart;
+    emit(on_event, event);
+  }
   append_user_message(user_text, on_event);
   return run_loop(on_event);
 }
 
 RunResult AgentLoop::continue_run(AgentEventCallback on_event) {
+  {
+    AgentEvent event;
+    event.kind = AgentEvent::Kind::AgentStart;
+    emit(on_event, event);
+  }
   return run_loop(on_event);
 }
 
@@ -171,12 +181,6 @@ RunResult AgentLoop::run_loop(const AgentEventCallback& on_event) {
     result.pending_follow_up = take_follow_up();
     emit(on_event, agent_end_event("aborted", ""));
     return result;
-  }
-
-  {
-    AgentEvent event;
-    event.kind = AgentEvent::Kind::AgentStart;
-    emit(on_event, event);
   }
 
   ToolContext context;

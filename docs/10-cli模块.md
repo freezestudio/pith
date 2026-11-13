@@ -1,0 +1,126 @@
+# cli：print / json 模式
+
+> 把 session + agent + provider + 工具收成一个可脚本化的命令行。默认行为即 print，`--mode json` 输出事件流。
+
+## 一、用法
+
+```bash
+# 一次性问答
+pi -p "解释一下 src/agent/loop.cpp"
+
+# 管道输入
+git diff | pi "总结这个改动"
+
+# 事件流（给脚本/上层 UI）
+pi --mode json "用 bash 执行 pwd"
+
+# 继续当前目录最近的会话
+pi -c "继续刚才的任务"
+
+# 指定会话文件
+pi --session /tmp/demo.jsonl "你好"
+
+# 列出当前目录的会话
+pi --list-sessions
+```
+
+## 二、选项
+
+| 选项 | 说明 |
+|---|---|
+| `-p, --print` | print 模式（默认）；不会覆盖显式 `--mode json` |
+| `--mode <print\|json>` | 输出模式 |
+| `--api <openai\|anthropic>` | 协议，默认 `openai`（DeepSeek Chat Completions） |
+| `--model <id>` | 默认 `deepseek-flash` |
+| `--base-url <url>` | 默认 `https://api.deepseek.com` |
+| `--api-key <key>` | 默认读环境变量 `DEEPSEEK_API_KEY` |
+| `--system <text>` | 追加系统提示 |
+| `--no-thinking` | 关闭思考模式 |
+| `--effort <low\|high\|max>` | 思考强度，默认 `high` |
+| `--max-turns <n>` | agent 最大轮数，默认 50 |
+| `--cwd <dir>` | 工具与相对路径基准目录 |
+| `--session <path>` | 指定会话；不存在则创建 |
+| `-c, --continue` | 继续当前目录最近的会话 |
+| `--session-dir <dir>` | 会话根目录，默认 `~/.pi/agent/sessions` |
+| `--list-sessions` | 列出当前目录的会话文件 |
+| `--selftest` | 内部冒烟（SSE / UTF-8 / stdexec） |
+| `-h, --help` / `--version` | 帮助 / 版本 |
+
+## 三、会话路径（与 pi 一致）
+
+```
+~/.pi/agent/sessions/--home-freeze-Codes-pith--/2026-11-13T08-42-33-107Z_<uuid>.jsonl
+```
+
+- 目录名 = cwd 去掉开头 `/`、`/` 换成 `-`、前后加 `--`。
+- 文件名 = UTC 时间戳（`:` 和 `.` 换成 `-`）+ `_` + UUID + `.jsonl`。
+- `-c` 取该目录下文件名最大的会话（时间戳前缀可排序）。
+
+因此 pi_cpp 与 pi 可以互相接手同一份会话文件；`session` 模块保证读写逐字节兼容。
+
+## 四、json 模式事件
+
+每行一个 JSON 对象：
+
+```json
+{"type":"agent_start"}
+{"type":"message_end","message":{"role":"user","content":[...]}}
+{"type":"turn_start","turn":0}
+{"type":"message_start","message":{"role":"assistant","content":[]}}
+{"type":"message_update","delta":{"type":"text_delta","text":"..."}}
+{"type":"message_update","delta":{"type":"thinking_delta","text":"..."}}
+{"type":"message_update","delta":{"type":"tool_call_delta","id":"...","name":"bash","argumentsDelta":"{\"comm"}}
+{"type":"message_end","message":{"role":"assistant","content":[...],"usage":{...},"stopReason":"toolUse"}}
+{"type":"tool_execution_start","toolCallId":"...","toolName":"bash","args":{"command":"pwd"}}
+{"type":"tool_execution_end","toolCallId":"...","toolName":"bash","result":{...},"isError":false}
+{"type":"agent_end","reason":"completed"}
+```
+
+`agent_end.reason`：`completed` / `aborted` / `error`。
+
+## 五、退出码
+
+| 码 | 含义 |
+|---|---|
+| 0 | 完成 |
+| 1 | provider/工具/会话错误，或 `--continue` 找不到会话 |
+| 2 | 参数错误、缺少 prompt、缺少 API key |
+| 130 | 被 SIGINT 中止 |
+
+SIGINT 通过 `AgentLoop::abort()` 取消当前请求或工具，已产生的消息仍会保留在会话里。
+
+## 六、测试
+
+```bash
+ctest --test-dir build --output-on-failure   # 含 cli 参数与路径单测
+
+# 真实运行
+DEEPSEEK_API_KEY=... ./build/pi --session-dir /tmp/pi-sessions -p "只回复：你好"
+```
+
+2026-11-13 实测：
+
+```
+$ ./build/pi --session-dir /tmp/opencode/pi-sessions -p "只回复两个字：你好"
+你好
+
+$ ./build/pi --mode json --no-thinking -p "只回复：OK"
+{"type":"agent_start"}
+{"type":"message_end","message":{"role":"user",...}}
+{"type":"turn_start","turn":0}
+...
+{"type":"agent_end","reason":"completed"}
+
+$ ./build/pi --cwd /tmp/opencode/cli-work -p "用 bash 执行 pwd..."
+/tmp/opencode/cli-work
+
+$ ./build/pi --continue -p "上一轮我让你执行了什么命令？"
+pwd
+```
+
+## 七、限制
+
+- 没有交互式 TUI；不带 prompt 且 stdin 是 TTY 时打印帮助。
+- 没有会话选择器（`--resume` 的交互列表），只能 `-c` 或显式 `--session`。
+- `--mode json` 的事件字段是本实现自定义的稳定子集，尚未与 pi 的 json 模式逐字段对拍。
+- 每次运行只处理一轮用户输入；真正的 REPL/交互循环留给 TUI。

@@ -25,6 +25,10 @@ add_library(pi_core STATIC
   src/agent/loop.cpp
   src/agent/tool.cpp
   src/async/runtime.cpp
+  src/cli/args.cpp
+  src/cli/paths.cpp
+  src/cli/run.cpp
+  src/cli/selftest.cpp
   src/provider/anthropic.cpp
   src/provider/http.cpp
   src/provider/openai.cpp

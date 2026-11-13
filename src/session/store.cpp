@@ -31,6 +31,9 @@ std::string require_string(const Json& obj, const char* key, const std::filesyst
   return it->get<std::string>();
 }
 
+
+} // namespace
+
 // pi 的 session id 是 UUID 形态（v7），这里生成 v4 即可，仅要求唯一。
 std::string generate_session_id() {
   auto hex = [] {
@@ -52,8 +55,6 @@ std::string generate_session_id() {
   id += hex() + hex() + hex();
   return id;
 }
-
-} // namespace
 
 SessionHeader Session::parse_header(const Json& raw, const std::filesystem::path& path) {
   if (!raw.is_object()) {

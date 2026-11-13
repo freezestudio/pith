@@ -1,0 +1,164 @@
+#include "cli/args.hpp"
+#include "cli/paths.hpp"
+#include "session/store.hpp"
+
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <vector>
+
+namespace {
+
+int g_failures = 0;
+
+void check(bool cond, const char* what) {
+  if (!cond) {
+    std::fprintf(stderr, "FAIL: %s\n", what);
+    ++g_failures;
+  }
+}
+
+pi::cli::ParseResult parse(std::vector<std::string> args) {
+  std::vector<char*> argv;
+  argv.push_back(const_cast<char*>("pi"));
+  for (auto& arg : args) {
+    argv.push_back(arg.data());
+  }
+  return pi::cli::parse_args(static_cast<int>(argv.size()), argv.data());
+}
+
+struct TempDir {
+  std::filesystem::path path;
+
+  TempDir() {
+    path = std::filesystem::temp_directory_path() /
+           ("pi-cli-test-" + pi::session::generate_entry_id());
+    std::filesystem::create_directories(path);
+  }
+  ~TempDir() {
+    std::error_code ec;
+    std::filesystem::remove_all(path, ec);
+  }
+};
+
+void test_basic_args() {
+  auto result = parse({"hello"});
+  check(result.error.empty(), "args: 基本 prompt 无错误");
+  check(result.options.prompt == "hello", "args: prompt");
+  check(result.options.mode == "print", "args: 默认 print");
+  check(result.options.api == "openai", "args: 默认 api");
+  check(result.options.model == "deepseek-flash", "args: 默认模型");
+  check(result.options.thinking, "args: 默认开启 thinking");
+
+  result = parse({"-p", "你好", "世界"});
+  check(result.options.prompt == "你好 世界", "args: 多段 prompt 拼接");
+
+  result = parse({"--mode=json", "hi"});
+  check(result.options.mode == "json", "args: --mode=json");
+
+  result = parse({"--mode", "json", "-p", "hi"});
+  check(result.options.mode == "json", "args: -p 不覆盖 --mode json");
+
+  result = parse({"--api", "anthropic", "hi"});
+  check(result.options.api == "anthropic", "args: --api anthropic");
+
+  result = parse({"--no-thinking", "hi"});
+  check(!result.options.thinking, "args: --no-thinking");
+
+  result = parse({"--model", "m1", "--base-url", "http://x", "--api-key", "k", "--system", "sys",
+                  "--effort", "low", "--max-turns", "7", "hi"});
+  check(result.options.model == "m1", "args: model");
+  check(result.options.base_url == "http://x", "args: base-url");
+  check(result.options.api_key == "k", "args: api-key");
+  check(result.options.system == "sys", "args: system");
+  check(result.options.effort == "low", "args: effort");
+  check(result.options.max_turns == 7, "args: max-turns");
+
+  result = parse({"--session", "/tmp/a.jsonl", "hi"});
+  check(result.options.session_path == "/tmp/a.jsonl", "args: session");
+
+  result = parse({"-c", "hi"});
+  check(result.options.continue_latest, "args: continue");
+
+  result = parse({"--list-sessions"});
+  check(result.options.list_sessions, "args: list-sessions");
+
+  result = parse({"--", "-p", "--mode"});
+  check(result.options.prompt == "-p --mode", "args: -- 后全部作为 prompt");
+}
+
+void test_arg_errors() {
+  check(!parse({"--nope"}).error.empty(), "args: 未知选项报错");
+  check(!parse({"--mode"}).error.empty(), "args: 缺值报错");
+  check(!parse({"--mode", "xml", "hi"}).error.empty(), "args: 非法 mode");
+  check(!parse({"--api", "google", "hi"}).error.empty(), "args: 非法 api");
+  check(!parse({"--max-turns", "abc", "hi"}).error.empty(), "args: 非法 max-turns");
+  check(!parse({"--max-turns", "0", "hi"}).error.empty(), "args: 零 max-turns");
+  check(!parse({"-c", "--session", "/tmp/a", "hi"}).error.empty(),
+        "args: continue 与 session 互斥");
+}
+
+void test_paths() {
+  check(pi::cli::encode_cwd("/home/freeze/Codes/pith") == "--home-freeze-Codes-pith--",
+        "paths: cwd 编码");
+  check(pi::cli::encode_cwd("/") == "----", "paths: 根目录编码");
+
+  TempDir dir;
+  const auto code = pi::cli::encode_cwd("/tmp/example");
+  check(code == "--tmp-example--", "paths: 示例编码");
+
+  const auto new_path = pi::cli::new_session_path(dir.path, "/tmp/example");
+  check(new_path.parent_path() == dir.path / code, "paths: 会话目录");
+  check(new_path.extension() == ".jsonl", "paths: 扩展名");
+
+  const std::string name = new_path.filename().native();
+  check(name.size() > 45, "paths: 文件名长度");
+  check(name.find('_') != std::string::npos, "paths: 时间戳与 id 分隔");
+  check(name.find(':') == std::string::npos, "paths: 文件名不含冒号");
+
+  // latest_session：按文件名排序取最后一个
+  const auto cwd = std::filesystem::path{"/tmp/example"};
+  const auto session_dir = dir.path / code;
+  std::filesystem::create_directories(session_dir);
+
+  auto write_empty = [&](const std::string& file) {
+    std::ofstream out(session_dir / file, std::ios::binary);
+    out << "";
+  };
+  write_empty("2026-01-01T00-00-00-000Z_aaa.jsonl");
+  write_empty("2026-02-01T00-00-00-000Z_bbb.jsonl");
+  write_empty("ignore.txt");
+
+  const auto all = pi::cli::list_sessions(dir.path, cwd);
+  check(all.size() == 2, "paths: list_sessions 过滤扩展名");
+  check(all.back().filename() == "2026-02-01T00-00-00-000Z_bbb.jsonl", "paths: 排序与最新会话");
+
+  const auto latest = pi::cli::latest_session(dir.path, cwd);
+  check(latest.has_value() && latest->filename() == "2026-02-01T00-00-00-000Z_bbb.jsonl",
+        "paths: latest_session");
+
+  check(!pi::cli::latest_session(dir.path, "/tmp/other").has_value(), "paths: 无会话目录返回空");
+}
+
+void test_help() {
+  const auto text = pi::cli::help_text();
+  check(text.find("--mode") != std::string::npos, "help: 包含 --mode");
+  check(text.find("--session") != std::string::npos, "help: 包含 --session");
+}
+
+} // namespace
+
+int main() {
+  test_basic_args();
+  test_arg_errors();
+  test_paths();
+  test_help();
+
+  if (g_failures != 0) {
+    std::fprintf(stderr, "%d 项失败\n", g_failures);
+    return 1;
+  }
+  std::puts("cli: all checks passed");
+  return 0;
+}

@@ -21,3 +21,7 @@ add_test(NAME agent COMMAND test_agent)
 add_executable(test_tool test_tool.cpp)
 target_link_libraries(test_tool PRIVATE pi_core)
 add_test(NAME tool COMMAND test_tool)
+
+add_executable(test_cli test_cli.cpp)
+target_link_libraries(test_cli PRIVATE pi_core)
+add_test(NAME cli COMMAND test_cli)

@@ -15,6 +15,7 @@ pi（https://pi.dev）核心功能的 C++ 移植版。保留上游 MIT 声明，
 - [x] provider（OpenAI 兼容 + Anthropic 兼容，DeepSeek 实测；llama.cpp 走兼容端点）
 - [x] 工具四件套（read/write/edit/bash，含单测与真实闭环）
 - [ ] 工具其余（grep/find/ls）
+- [x] CLI（print / json、会话续写、SIGINT 中止）
 - [ ] RPC 模式
 - [ ] TUI（main-screen 优先）
 
@@ -39,7 +40,8 @@ cmake -S . -B build \
 
 cmake --build build -j
 ctest --test-dir build --output-on-failure
-./build/pi
+./build/pi --selftest        # 骨架冒烟
+./build/pi -p "你好"          # 需要 DEEPSEEK_API_KEY
 
 # 可选：用本机真实 pi 会话做兼容性回归
 PI_CPP_PI_SESSION_DIR=~/.pi/agent/sessions ./build/tests/test_session
@@ -49,6 +51,8 @@ PI_CPP_LIVE_TESTS=1 DEEPSEEK_API_KEY=... ./build/tests/test_provider
 PI_CPP_LIVE_TESTS=1 DEEPSEEK_API_KEY=... ./build/tests/test_agent
 PI_CPP_LIVE_TESTS=1 DEEPSEEK_API_KEY=... ./build/tests/test_tool
 ```
+
+CLI 用法详见 `docs/10-cli模块.md`：`-p`、`--mode json`、`-c`、`--session`。
 
 `cmake/Dependencies.cmake` 默认通过 `PICPP_GITHUB_MIRROR` 走镜像拉取 stdexec。
 置空可直连：`-DPICPP_GITHUB_MIRROR=`。
