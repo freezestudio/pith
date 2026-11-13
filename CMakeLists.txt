@@ -31,6 +31,12 @@ add_library(pi_core STATIC
   src/provider/types.cpp
   src/session/entry.cpp
   src/session/store.cpp
+  src/tool/bash.cpp
+  src/tool/builtin.cpp
+  src/tool/edit.cpp
+  src/tool/fs.cpp
+  src/tool/read.cpp
+  src/tool/write.cpp
   src/util/sse.cpp
   src/util/utf8.cpp)
 

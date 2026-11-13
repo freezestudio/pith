@@ -17,6 +17,7 @@
 #include "session/store.hpp"
 
 #include <atomic>
+#include <filesystem>
 #include <functional>
 #include <mutex>
 #include <string>
@@ -61,6 +62,8 @@ struct AgentOptions {
   std::string effort = "high";
   std::int64_t max_tokens = 0;
   int max_turns = 50;
+  // 工具的工作目录；空表示进程当前目录。
+  std::filesystem::path cwd;
 };
 
 struct RunResult {

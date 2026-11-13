@@ -17,3 +17,7 @@ add_test(NAME provider COMMAND test_provider)
 add_executable(test_agent test_agent.cpp)
 target_link_libraries(test_agent PRIVATE pi_core)
 add_test(NAME agent COMMAND test_agent)
+
+add_executable(test_tool test_tool.cpp)
+target_link_libraries(test_tool PRIVATE pi_core)
+add_test(NAME tool COMMAND test_tool)
