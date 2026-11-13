@@ -12,7 +12,7 @@ pi（https://pi.dev）核心功能的 C++ 移植版。保留上游 MIT 声明，
 - [x] UTF-8 显示宽度（CJK / emoji / 组合字符，含单测）
 - [x] 会话树（JSONL v3，读写/分支/逐字节兼容，含单测）
 - [ ] agent loop
-- [ ] provider（OpenAI / Anthropic / llama.cpp）
+- [x] provider（OpenAI 兼容 + Anthropic 兼容，DeepSeek 实测；llama.cpp 走兼容端点）
 - [ ] 工具（read/write/edit/bash/grep/find/ls）
 - [ ] RPC 模式
 - [ ] TUI（main-screen 优先）
@@ -42,6 +42,9 @@ ctest --test-dir build --output-on-failure
 
 # 可选：用本机真实 pi 会话做兼容性回归
 PI_CPP_PI_SESSION_DIR=~/.pi/agent/sessions ./build/tests/test_session
+
+# 可选：真实 provider 回归（DeepSeek，消耗额度）
+PI_CPP_LIVE_TESTS=1 DEEPSEEK_API_KEY=... ./build/tests/test_provider
 ```
 
 `cmake/Dependencies.cmake` 默认通过 `PICPP_GITHUB_MIRROR` 走镜像拉取 stdexec。

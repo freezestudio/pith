@@ -23,6 +23,10 @@ include(cmake/Dependencies.cmake)
 
 add_library(pi_core STATIC
   src/async/runtime.cpp
+  src/provider/anthropic.cpp
+  src/provider/http.cpp
+  src/provider/openai.cpp
+  src/provider/types.cpp
   src/session/entry.cpp
   src/session/store.cpp
   src/util/sse.cpp

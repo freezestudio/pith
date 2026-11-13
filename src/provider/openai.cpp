@@ -1,0 +1,395 @@
+#include "provider/openai.hpp"
+
+#include "provider/http.hpp"
+
+#include <stdexcept>
+#include <string>
+#include <utility>
+
+namespace pi::provider {
+
+namespace {
+
+std::string blocks_text(const Json& content) {
+  if (content.is_string()) {
+    return content.get<std::string>();
+  }
+  if (!content.is_array()) {
+    return {};
+  }
+  std::string out;
+  for (const auto& block : content) {
+    if (block.value("type", "") == "text") {
+      out += block.value("text", "");
+    }
+  }
+  return out;
+}
+
+std::string blocks_thinking(const Json& content) {
+  if (!content.is_array()) {
+    return {};
+  }
+  std::string out;
+  for (const auto& block : content) {
+    if (block.value("type", "") == "thinking") {
+      out += block.value("thinking", "");
+    }
+  }
+  return out;
+}
+
+bool has_image(const Json& content) {
+  if (!content.is_array()) {
+    return false;
+  }
+  for (const auto& block : content) {
+    if (block.value("type", "") == "image") {
+      return true;
+    }
+  }
+  return false;
+}
+
+Json tool_calls_of(const Json& content) {
+  Json calls = Json::array();
+  if (!content.is_array()) {
+    return calls;
+  }
+  for (const auto& block : content) {
+    if (block.value("type", "") != "toolCall") {
+      continue;
+    }
+    Json call = Json::object();
+    call["id"] = block.value("id", "");
+    call["type"] = "function";
+    Json function = Json::object();
+    function["name"] = block.value("name", "");
+    const auto it = block.find("arguments");
+    if (it != block.end() && it->is_string()) {
+      function["arguments"] = it->get<std::string>();
+    } else if (it != block.end()) {
+      function["arguments"] = it->dump();
+    } else {
+      function["arguments"] = "{}";
+    }
+    call["function"] = std::move(function);
+    calls.push_back(std::move(call));
+  }
+  return calls;
+}
+
+} // namespace
+
+Json to_openai_message(const Json& pi_message) {
+  const std::string role = pi_message.value("role", "");
+  const Json content = pi_message.value("content", Json::array());
+
+  Json out = Json::object();
+
+  if (role == "assistant") {
+    out["role"] = "assistant";
+    const std::string text = blocks_text(content);
+    out["content"] = text.empty() ? Json(nullptr) : Json(text);
+
+    const std::string thinking = blocks_thinking(content);
+    if (!thinking.empty()) {
+      out["reasoning_content"] = thinking;
+    }
+
+    Json calls = tool_calls_of(content);
+    if (!calls.empty()) {
+      out["tool_calls"] = std::move(calls);
+    }
+    return out;
+  }
+
+  if (role == "toolResult") {
+    out["role"] = "tool";
+    out["tool_call_id"] = pi_message.value("toolCallId", "");
+    out["content"] = blocks_text(content);
+    return out;
+  }
+
+  out["role"] = role.empty() ? "user" : role;
+  if (!has_image(content)) {
+    out["content"] = blocks_text(content);
+    return out;
+  }
+
+  Json parts = Json::array();
+  for (const auto& block : content) {
+    const std::string type = block.value("type", "");
+    if (type == "text") {
+      parts.push_back(Json{{"type", "text"}, {"text", block.value("text", "")}});
+    } else if (type == "image") {
+      const std::string mime = block.value("mimeType", "image/png");
+      const std::string data = block.value("data", "");
+      parts.push_back(Json{{"type", "image_url"},
+                           {"image_url", Json{{"url", "data:" + mime + ";base64," + data}}}});
+    }
+  }
+  out["content"] = std::move(parts);
+  return out;
+}
+
+Json build_openai_body(const Config& config, const ChatRequest& request) {
+  Json messages = Json::array();
+  if (!request.system.empty()) {
+    messages.push_back(Json{{"role", "system"}, {"content", request.system}});
+  }
+  for (const auto& message : request.messages) {
+    messages.push_back(to_openai_message(message));
+  }
+
+  Json body = Json::object();
+  body["model"] = config.model;
+  body["messages"] = std::move(messages);
+  body["stream"] = true;
+  body["thinking"] = Json{{"type", request.thinking ? "enabled" : "disabled"}};
+  if (request.thinking && !request.effort.empty()) {
+    body["reasoning_effort"] = request.effort;
+  }
+  if (request.max_tokens > 0) {
+    body["max_tokens"] = request.max_tokens;
+  }
+  if (request.temperature.has_value()) {
+    body["temperature"] = *request.temperature;
+  }
+
+  if (!request.tools.empty()) {
+    Json tools = Json::array();
+    for (const auto& tool : request.tools) {
+      Json function = Json::object();
+      function["name"] = tool.name;
+      function["description"] = tool.description;
+      function["parameters"] = tool.parameters;
+      tools.push_back(Json{{"type", "function"}, {"function", std::move(function)}});
+    }
+    body["tools"] = std::move(tools);
+  }
+
+  return body;
+}
+
+OpenAiStreamParser::OpenAiStreamParser(EventCallback on_event) : on_event_(std::move(on_event)) {}
+
+void OpenAiStreamParser::feed(std::string_view bytes) {
+  sse_.feed(bytes, [this](pi::sse::Event&& event) { handle_sse(std::move(event)); });
+}
+
+void OpenAiStreamParser::emit(const StreamEvent& event) {
+  if (on_event_) {
+    on_event_(event);
+  }
+}
+
+void OpenAiStreamParser::parse_usage(const Json& usage) {
+  const auto prompt = usage.value("prompt_tokens", std::int64_t{0});
+  const auto completion = usage.value("completion_tokens", std::int64_t{0});
+
+  std::int64_t cached = usage.value("prompt_cache_hit_tokens", std::int64_t{0});
+  if (const auto it = usage.find("prompt_tokens_details"); it != usage.end() && it->is_object()) {
+    cached = it->value("cached_tokens", cached);
+  }
+
+  std::int64_t reasoning = 0;
+  if (const auto it = usage.find("completion_tokens_details");
+      it != usage.end() && it->is_object()) {
+    reasoning = it->value("reasoning_tokens", std::int64_t{0});
+  }
+
+  result_.usage.input_tokens = prompt - cached;
+  result_.usage.output_tokens = completion;
+  result_.usage.cache_read_tokens = cached;
+  result_.usage.reasoning_tokens = reasoning;
+  result_.usage.total_tokens =
+      usage.value("total_tokens", result_.usage.input_tokens + cached + completion);
+}
+
+void OpenAiStreamParser::handle_sse(pi::sse::Event&& event) {
+  if (done_) {
+    return;
+  }
+  if (event.is_done()) {
+    done_ = true;
+    return;
+  }
+
+  const Json chunk = Json::parse(event.data, nullptr, false);
+  if (chunk.is_discarded()) {
+    throw std::runtime_error("OpenAI 流: 无法解析 data 片段: " + event.data.substr(0, 200));
+  }
+
+  if (const auto it = chunk.find("error"); it != chunk.end()) {
+    throw std::runtime_error("OpenAI 流返回错误: " + it->dump());
+  }
+
+  if (const auto it = chunk.find("id"); it != chunk.end() && it->is_string()) {
+    result_.response_id = it->get<std::string>();
+  }
+  if (const auto it = chunk.find("model"); it != chunk.end() && it->is_string()) {
+    result_.model = it->get<std::string>();
+  }
+  if (const auto it = chunk.find("usage"); it != chunk.end() && it->is_object()) {
+    parse_usage(*it);
+  }
+
+  const auto choices_it = chunk.find("choices");
+  if (choices_it == chunk.end() || !choices_it->is_array() || choices_it->empty()) {
+    return;
+  }
+  const Json& choice = (*choices_it)[0];
+
+  if (const auto finish = choice.find("finish_reason");
+      finish != choice.end() && finish->is_string()) {
+    result_.stop_reason = map_stop_reason(Api::OpenAiCompletions, finish->get<std::string>());
+  }
+
+  const auto delta_it = choice.find("delta");
+  if (delta_it == choice.end() || !delta_it->is_object()) {
+    return;
+  }
+  const Json& delta = *delta_it;
+
+  if (const auto it = delta.find("content"); it != delta.end() && it->is_string()) {
+    std::string piece = it->get<std::string>();
+    if (!piece.empty()) {
+      result_.text += piece;
+      StreamEvent ev;
+      ev.kind = StreamEvent::Kind::TextDelta;
+      ev.text = std::move(piece);
+      emit(ev);
+    }
+  }
+
+  if (const auto it = delta.find("reasoning_content"); it != delta.end() && it->is_string()) {
+    std::string piece = it->get<std::string>();
+    if (!piece.empty()) {
+      result_.thinking += piece;
+      StreamEvent ev;
+      ev.kind = StreamEvent::Kind::ThinkingDelta;
+      ev.text = std::move(piece);
+      emit(ev);
+    }
+  }
+
+  const auto calls_it = delta.find("tool_calls");
+  if (calls_it == delta.end() || !calls_it->is_array()) {
+    return;
+  }
+
+  for (const auto& delta_call : *calls_it) {
+    const int index = delta_call.value("index", 0);
+    if (index < 0) {
+      continue;
+    }
+    if (static_cast<std::size_t>(index) >= result_.tool_calls.size()) {
+      result_.tool_calls.resize(static_cast<std::size_t>(index) + 1);
+    }
+    ToolCall& call = result_.tool_calls[static_cast<std::size_t>(index)];
+    call.index = index;
+
+    if (const auto it = delta_call.find("id"); it != delta_call.end() && it->is_string()) {
+      call.id = it->get<std::string>();
+    }
+
+    std::string arguments_delta;
+    if (const auto fn = delta_call.find("function"); fn != delta_call.end() && fn->is_object()) {
+      if (const auto it = fn->find("name"); it != fn->end() && it->is_string()) {
+        call.name = it->get<std::string>();
+      }
+      if (const auto it = fn->find("arguments"); it != fn->end() && it->is_string()) {
+        arguments_delta = it->get<std::string>();
+        call.arguments += arguments_delta;
+      }
+    }
+
+    StreamEvent ev;
+    ev.kind = StreamEvent::Kind::ToolCallDelta;
+    ev.tool_index = index;
+    ev.tool_id = call.id;
+    ev.tool_name = call.name;
+    ev.arguments_delta = std::move(arguments_delta);
+    emit(ev);
+  }
+}
+
+void OpenAiStreamParser::finish() {
+  result_.api = "openai-completions";
+
+  // 工具 index 跳变时可能留下空槽位，剔除。
+  std::erase_if(result_.tool_calls, [](const ToolCall& call) {
+    return call.id.empty() && call.name.empty() && call.arguments.empty();
+  });
+
+  if (result_.stop_reason.empty()) {
+    result_.stop_reason = result_.has_tool_calls() ? "toolUse" : "stop";
+  }
+
+  StreamEvent ev;
+  ev.kind = StreamEvent::Kind::Stop;
+  ev.stop_reason = result_.stop_reason;
+  ev.usage = result_.usage;
+  emit(ev);
+}
+
+namespace {
+
+class OpenAiProvider final : public Provider {
+public:
+  explicit OpenAiProvider(Config config) : config_(std::move(config)) {}
+
+  [[nodiscard]] Api api() const noexcept override { return Api::OpenAiCompletions; }
+
+  ChatResult chat(const ChatRequest& request, const EventCallback& on_event,
+                  const std::atomic_bool* cancel) override {
+    if (config_.api_key.empty()) {
+      throw std::runtime_error("OpenAI provider: 缺少 api_key");
+    }
+
+    std::string url = config_.base_url;
+    while (!url.empty() && url.back() == '/') {
+      url.pop_back();
+    }
+    url += "/chat/completions";
+
+    const Json body = build_openai_body(config_, request);
+
+    const std::vector<std::string> headers{
+        "Authorization: Bearer " + config_.api_key,
+        "Content-Type: application/json",
+        "Accept: text/event-stream",
+    };
+
+    OpenAiStreamParser parser(on_event);
+    const HttpResponse response = post_json_stream(
+        url, headers, body.dump(), [&parser](std::string_view bytes) { parser.feed(bytes); },
+        config_.timeout_ms, cancel);
+
+    if (!response.ok()) {
+      throw std::runtime_error(describe_http_error(response));
+    }
+
+    parser.finish();
+
+    ChatResult result = parser.result();
+    result.provider = config_.provider;
+    result.api = "openai-completions";
+    if (result.model.empty()) {
+      result.model = config_.model;
+    }
+    return result;
+  }
+
+private:
+  Config config_;
+};
+
+} // namespace
+
+std::unique_ptr<Provider> make_openai_provider(Config config) {
+  return std::make_unique<OpenAiProvider>(std::move(config));
+}
+
+} // namespace pi::provider

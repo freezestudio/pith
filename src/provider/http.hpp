@@ -1,0 +1,38 @@
+#pragma once
+
+// libcurl 的薄封装：只做"POST 一段 JSON，把响应字节实时交给回调"。
+//
+// 每个请求独立 easy handle，不跨线程共享；不包装 curl multi。
+// 响应头到达后即可判定状态码：非 2xx 时字节只进错误缓冲，不喂给
+// 解析器，避免把错误 JSON 当成事件流。
+
+#include <atomic>
+#include <cstdint>
+#include <functional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace pi::provider {
+
+using StreamSink = std::function<void(std::string_view bytes)>;
+
+struct HttpResponse {
+  long status = 0;
+  std::string error; // libcurl 错误信息；空表示传输完成
+  std::string body;  // 非 2xx 时收集的响应体（最多 64 KiB）
+
+  [[nodiscard]] bool ok() const noexcept { return error.empty() && status >= 200 && status < 300; }
+};
+
+// 阻塞调用。sink 仅在 2xx 时被调用。
+[[nodiscard]] HttpResponse post_json_stream(const std::string& url,
+                                            const std::vector<std::string>& headers,
+                                            const std::string& body, const StreamSink& sink,
+                                            std::int64_t timeout_ms,
+                                            const std::atomic_bool* cancel = nullptr);
+
+// 可读的错误描述，包含状态码与响应体摘要。
+[[nodiscard]] std::string describe_http_error(const HttpResponse& response);
+
+} // namespace pi::provider

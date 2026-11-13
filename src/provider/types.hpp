@@ -1,0 +1,123 @@
+#pragma once
+
+// provider 公共类型。
+//
+// 只描述"与模型的一次对话"，不绑定具体协议。OpenAI 兼容与 Anthropic
+// Messages 两种实现各自负责请求编码与流式解码，最终都产出 ChatResult，
+// 并可直接转成 pi 会话格式的 assistant message。
+
+#include <nlohmann/json.hpp>
+
+#include <atomic>
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace pi::provider {
+
+using Json = nlohmann::ordered_json;
+
+struct Usage {
+  std::int64_t input_tokens = 0;
+  std::int64_t output_tokens = 0;
+  std::int64_t cache_read_tokens = 0;
+  std::int64_t cache_write_tokens = 0;
+  std::int64_t reasoning_tokens = 0;
+  std::int64_t total_tokens = 0;
+  double cost = 0.0;
+};
+
+struct ToolSpec {
+  std::string name;
+  std::string description;
+  Json parameters = Json::object();
+};
+
+struct ToolCall {
+  int index = 0;
+  std::string id;
+  std::string name;
+  // 模型返回的原始 JSON 文本（流式增量拼接后的结果）。
+  std::string arguments;
+
+  // 解析失败时返回 {"__raw": "..."}，交由工具层报错，不在这里抛异常。
+  [[nodiscard]] Json parsed_arguments() const;
+};
+
+struct StreamEvent {
+  enum class Kind { TextDelta, ThinkingDelta, ToolCallDelta, Stop, Error };
+
+  Kind kind = Kind::TextDelta;
+  std::string text; // TextDelta / ThinkingDelta / Error
+  int tool_index = 0;
+  std::string tool_id;
+  std::string tool_name;
+  std::string arguments_delta; // 本次增量，不是累计值
+  std::string stop_reason;     // 已映射为 pi 风格（toolUse/stop/...）
+  Usage usage;
+};
+
+using EventCallback = std::function<void(const StreamEvent&)>;
+
+struct ChatRequest {
+  std::string system;
+  // pi 会话里的 message 对象（role/content/toolCallId/...）。
+  std::vector<Json> messages;
+  std::vector<ToolSpec> tools;
+
+  bool thinking = true;
+  // low / high / max；空串表示不发送。
+  std::string effort = "high";
+  // 0 表示使用服务端默认值。
+  std::int64_t max_tokens = 0;
+  std::optional<double> temperature;
+};
+
+struct ChatResult {
+  std::string text;
+  std::string thinking;
+  std::string thinking_signature;
+  std::vector<ToolCall> tool_calls;
+  Usage usage;
+  std::string stop_reason;
+  std::string response_id;
+  std::string model;
+  std::string provider;
+  std::string api; // openai-completions / anthropic-messages
+
+  [[nodiscard]] bool has_tool_calls() const noexcept { return !tool_calls.empty(); }
+
+  // 生成 pi 会话格式的 assistant message。
+  [[nodiscard]] Json to_session_message(std::int64_t timestamp_ms) const;
+};
+
+struct Config {
+  std::string base_url{"https://api.deepseek.com"};
+  std::string api_key;
+  std::string model{"deepseek-flash"};
+  std::string provider{"deepseek"};
+  std::int64_t timeout_ms{180000};
+};
+
+enum class Api { OpenAiCompletions, AnthropicMessages };
+
+class Provider {
+public:
+  virtual ~Provider() = default;
+  virtual ChatResult chat(const ChatRequest& request, const EventCallback& on_event = {},
+                          const std::atomic_bool* cancel = nullptr) = 0;
+  [[nodiscard]] virtual Api api() const noexcept = 0;
+};
+
+[[nodiscard]] std::unique_ptr<Provider> make_openai_provider(Config config);
+[[nodiscard]] std::unique_ptr<Provider> make_anthropic_provider(Config config);
+[[nodiscard]] std::unique_ptr<Provider> make_provider(Api api, Config config);
+
+// 原始 stop reason → pi 的 stopReason。
+[[nodiscard]] std::string map_stop_reason(Api api, std::string_view raw);
+
+} // namespace pi::provider

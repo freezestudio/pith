@@ -1,0 +1,150 @@
+#include "provider/http.hpp"
+
+#include <curl/curl.h>
+
+#include <algorithm>
+#include <cstdlib>
+#include <mutex>
+#include <stdexcept>
+
+namespace pi::provider {
+
+namespace {
+
+std::once_flag g_curl_init;
+
+void ensure_curl() {
+  std::call_once(g_curl_init, [] { curl_global_init(CURL_GLOBAL_DEFAULT); });
+}
+
+struct TransferContext {
+  const StreamSink* sink = nullptr;
+  const std::atomic_bool* cancel = nullptr;
+  long status = 0;
+  std::string error_body;
+  std::string curl_error;
+  bool aborted = false;
+
+  static constexpr std::size_t kMaxErrorBody = 64 * 1024;
+};
+
+bool cancelled(const TransferContext& ctx) {
+  return ctx.cancel != nullptr && ctx.cancel->load(std::memory_order_relaxed);
+}
+
+std::size_t header_callback(char* buffer, std::size_t size, std::size_t nitems, void* userdata) {
+  auto* ctx = static_cast<TransferContext*>(userdata);
+  const std::string_view line{buffer, size * nitems};
+
+  // 只关心状态行，例如 "HTTP/1.1 200 OK"。
+  if (line.starts_with("HTTP/")) {
+    const auto first_space = line.find(' ');
+    if (first_space != std::string_view::npos) {
+      const auto rest = line.substr(first_space + 1);
+      ctx->status = std::strtol(std::string{rest.substr(0, rest.find(' '))}.c_str(), nullptr, 10);
+    }
+  }
+  return size * nitems;
+}
+
+std::size_t write_callback(char* ptr, std::size_t size, std::size_t nmemb, void* userdata) {
+  auto* ctx = static_cast<TransferContext*>(userdata);
+  if (cancelled(*ctx)) {
+    ctx->aborted = true;
+    return 0;
+  }
+
+  const std::size_t total = size * nmemb;
+  if (ctx->status >= 200 && ctx->status < 300) {
+    (*ctx->sink)(std::string_view{ptr, total});
+    return total;
+  }
+
+  // 错误响应：只保留前缀，供上层拼错误信息。
+  const std::size_t room = TransferContext::kMaxErrorBody - ctx->error_body.size();
+  if (room > 0) {
+    ctx->error_body.append(ptr, std::min(total, room));
+  }
+  return total;
+}
+
+int progress_callback(void* userdata, curl_off_t, curl_off_t, curl_off_t, curl_off_t) {
+  auto* ctx = static_cast<TransferContext*>(userdata);
+  if (cancelled(*ctx)) {
+    ctx->aborted = true;
+    return 1;
+  }
+  return 0;
+}
+
+} // namespace
+
+HttpResponse post_json_stream(const std::string& url, const std::vector<std::string>& headers,
+                              const std::string& body, const StreamSink& sink,
+                              std::int64_t timeout_ms, const std::atomic_bool* cancel) {
+  ensure_curl();
+
+  CURL* curl = curl_easy_init();
+  if (curl == nullptr) {
+    throw std::runtime_error("libcurl: curl_easy_init 失败");
+  }
+
+  curl_slist* header_list = nullptr;
+  for (const auto& header : headers) {
+    header_list = curl_slist_append(header_list, header.c_str());
+  }
+
+  TransferContext ctx;
+  ctx.sink = &sink;
+  ctx.cancel = cancel;
+
+  curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
+  curl_easy_setopt(curl, CURLOPT_POST, 1L);
+  curl_easy_setopt(curl, CURLOPT_POSTFIELDS, body.data());
+  curl_easy_setopt(curl, CURLOPT_POSTFIELDSIZE_LARGE, static_cast<curl_off_t>(body.size()));
+  curl_easy_setopt(curl, CURLOPT_HTTPHEADER, header_list);
+  curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, write_callback);
+  curl_easy_setopt(curl, CURLOPT_WRITEDATA, &ctx);
+  curl_easy_setopt(curl, CURLOPT_HEADERFUNCTION, header_callback);
+  curl_easy_setopt(curl, CURLOPT_HEADERDATA, &ctx);
+  curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
+  curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 0L);
+  curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT_MS, 10000L);
+  curl_easy_setopt(curl, CURLOPT_TIMEOUT_MS, static_cast<long>(timeout_ms));
+  curl_easy_setopt(curl, CURLOPT_ACCEPT_ENCODING, "");
+  curl_easy_setopt(curl, CURLOPT_USERAGENT, "pi_cpp/0.1");
+  curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
+  curl_easy_setopt(curl, CURLOPT_XFERINFOFUNCTION, progress_callback);
+  curl_easy_setopt(curl, CURLOPT_XFERINFODATA, &ctx);
+
+  const CURLcode code = curl_easy_perform(curl);
+
+  HttpResponse response;
+  response.status = ctx.status;
+  if (code != CURLE_OK) {
+    response.error = ctx.aborted ? "aborted" : curl_easy_strerror(code);
+  }
+  if (!response.ok()) {
+    response.body = std::move(ctx.error_body);
+  }
+
+  curl_slist_free_all(header_list);
+  curl_easy_cleanup(curl);
+  return response;
+}
+
+std::string describe_http_error(const HttpResponse& response) {
+  std::string out = "HTTP 请求失败";
+  if (!response.error.empty()) {
+    out += "（" + response.error + "）";
+  }
+  if (response.status != 0) {
+    out += "，状态码 " + std::to_string(response.status);
+  }
+  if (!response.body.empty()) {
+    out += "，响应: " + response.body.substr(0, 2048);
+  }
+  return out;
+}
+
+} // namespace pi::provider

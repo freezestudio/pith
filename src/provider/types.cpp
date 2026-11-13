@@ -1,0 +1,120 @@
+#include "provider/types.hpp"
+
+#include "provider/anthropic.hpp"
+#include "provider/openai.hpp"
+
+#include <stdexcept>
+#include <utility>
+
+namespace pi::provider {
+
+Json ToolCall::parsed_arguments() const {
+  if (arguments.empty()) {
+    return Json::object();
+  }
+  Json parsed = Json::parse(arguments, nullptr, false);
+  if (parsed.is_discarded() || !parsed.is_object()) {
+    return Json{{"__raw", arguments}};
+  }
+  return parsed;
+}
+
+Json ChatResult::to_session_message(std::int64_t timestamp_ms) const {
+  Json content = Json::array();
+
+  if (!thinking.empty() || !thinking_signature.empty()) {
+    Json block = Json::object();
+    block["type"] = "thinking";
+    block["thinking"] = thinking;
+    if (!thinking_signature.empty()) {
+      block["thinkingSignature"] = thinking_signature;
+    }
+    content.push_back(std::move(block));
+  }
+
+  if (!text.empty()) {
+    Json block = Json::object();
+    block["type"] = "text";
+    block["text"] = text;
+    content.push_back(std::move(block));
+  }
+
+  for (const auto& call : tool_calls) {
+    Json block = Json::object();
+    block["type"] = "toolCall";
+    block["id"] = call.id;
+    block["name"] = call.name;
+    block["arguments"] = call.parsed_arguments();
+    content.push_back(std::move(block));
+  }
+
+  Json usage_json = Json::object();
+  usage_json["input"] = usage.input_tokens;
+  usage_json["output"] = usage.output_tokens;
+  usage_json["cacheRead"] = usage.cache_read_tokens;
+  usage_json["cacheWrite"] = usage.cache_write_tokens;
+  usage_json["reasoning"] = usage.reasoning_tokens;
+  usage_json["totalTokens"] = usage.total_tokens;
+  usage_json["cost"] = Json::object({{"total", usage.cost}});
+
+  Json message = Json::object();
+  message["role"] = "assistant";
+  message["content"] = std::move(content);
+  message["api"] = api;
+  message["provider"] = provider;
+  message["model"] = model;
+  message["usage"] = std::move(usage_json);
+  message["stopReason"] = stop_reason;
+  if (!response_id.empty()) {
+    message["responseId"] = response_id;
+  }
+  message["timestamp"] = timestamp_ms;
+  return message;
+}
+
+std::string map_stop_reason(Api api, std::string_view raw) {
+  if (api == Api::OpenAiCompletions) {
+    if (raw == "tool_calls") {
+      return "toolUse";
+    }
+    if (raw == "stop") {
+      return "stop";
+    }
+    if (raw == "length") {
+      return "length";
+    }
+    if (raw == "aborted") {
+      return "aborted";
+    }
+    if (raw == "insufficient_system_resource") {
+      return "error";
+    }
+    return std::string{raw};
+  }
+
+  if (raw == "tool_use") {
+    return "toolUse";
+  }
+  if (raw == "end_turn" || raw == "stop_sequence") {
+    return "stop";
+  }
+  if (raw == "max_tokens") {
+    return "length";
+  }
+  if (raw == "refusal") {
+    return "error";
+  }
+  return std::string{raw};
+}
+
+std::unique_ptr<Provider> make_provider(Api api, Config config) {
+  switch (api) {
+  case Api::OpenAiCompletions:
+    return make_openai_provider(std::move(config));
+  case Api::AnthropicMessages:
+    return make_anthropic_provider(std::move(config));
+  }
+  throw std::invalid_argument("未知的 provider API");
+}
+
+} // namespace pi::provider
