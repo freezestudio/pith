@@ -11,6 +11,29 @@ namespace pi::tui {
 
 namespace {
 
+std::string one_line(std::string_view text) {
+  std::string out;
+  out.reserve(text.size());
+  for (char c : text) {
+    out.push_back(c == '\n' || c == '\r' || c == '\t' ? ' ' : c);
+  }
+  return out;
+}
+
+std::string clip_codepoints(std::string_view text, std::size_t max_chars) {
+  std::size_t count = 0;
+  for (std::size_t i = 0; i < text.size(); ++i) {
+    if ((static_cast<unsigned char>(text[i]) & 0xC0) == 0x80) {
+      continue;
+    }
+    if (count == max_chars) {
+      return std::string{text.substr(0, i)} + "\u2026";
+    }
+    ++count;
+  }
+  return std::string{text};
+}
+
 std::size_t width_of(std::string_view text) {
   return pi::utf8::display_width(text);
 }
@@ -191,6 +214,59 @@ std::string format_duration(double seconds) {
     std::snprintf(buffer, sizeof(buffer), "%.1fs", seconds);
   }
   return buffer;
+}
+
+std::string format_output_preview(std::string_view text, std::size_t max_lines,
+                                  std::size_t max_columns) {
+  std::string out;
+  std::size_t start = 0;
+  std::size_t lines = 0;
+  while (start <= text.size() && lines < max_lines) {
+    const std::size_t end = text.find('\n', start);
+    const std::size_t stop = end == std::string_view::npos ? text.size() : end;
+    std::string line = clip_codepoints(one_line(text.substr(start, stop - start)), max_columns);
+    if (!line.empty()) {
+      if (!out.empty()) {
+        out.push_back('\n');
+      }
+      out += line;
+      ++lines;
+    }
+    if (end == std::string_view::npos) {
+      break;
+    }
+    start = end + 1;
+  }
+  if (out.empty()) {
+    return "(no output)";
+  }
+  if (lines >= max_lines && start < text.size()) {
+    const std::string_view rest = text.substr(start);
+    const bool has_content =
+        std::any_of(rest.begin(), rest.end(), [](char c) { return c != '\n' && c != '\r'; });
+    if (has_content) {
+      out += "\n\u2026";
+    }
+  }
+  return out;
+}
+
+std::vector<std::string> format_indented_lines(std::string_view text) {
+  std::vector<std::string> out;
+  std::size_t start = 0;
+  while (start < text.size()) {
+    const std::size_t end = text.find('\n', start);
+    const std::size_t stop = end == std::string_view::npos ? text.size() : end;
+    out.push_back(" " + std::string{text.substr(start, stop - start)});
+    if (end == std::string_view::npos) {
+      break;
+    }
+    start = end + 1;
+  }
+  if (out.empty()) {
+    out.push_back(" ");
+  }
+  return out;
 }
 
 } // namespace pi::tui

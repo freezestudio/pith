@@ -272,6 +272,23 @@ void test_theme() {
   std::filesystem::remove_all(dir, ec);
 }
 
+void test_output_format() {
+  const std::string preview = pi::tui::format_output_preview("a\nb\nc\nd\ne\nf\ng\nh\n");
+  check(preview.find("g") == std::string::npos, "format: 预览截断");
+  check(preview.find("\u2026") != std::string::npos, "format: 预览省略号");
+  check(pi::tui::format_output_preview("a\nb\nc\nd\ne\nf\n").find("\u2026") == std::string::npos,
+        "format: 六行无省略号");
+  check(pi::tui::format_output_preview("\n\n") == "(no output)", "format: 空输出");
+
+  const auto lines = pi::tui::format_indented_lines("a\n\nb\n");
+  check(lines.size() == 3, "format: 行数");
+  if (lines.size() == 3) {
+    check(lines[0] == " a" && lines[1] == " " && lines[2] == " b", "format: 缩进与空行");
+  }
+  const auto long_line = pi::tui::format_output_preview(std::string(300, 'x'), 6, 10);
+  check(long_line.find("\u2026") != std::string::npos, "format: 长行截断");
+}
+
 void test_clipboard() {
   const auto dir = std::filesystem::temp_directory_path() /
                    ("pith-clip-test-" +
@@ -549,6 +566,7 @@ int main() {
   test_keybindings();
   test_external_editor();
   test_clipboard();
+  test_output_format();
   test_completion();
   test_file_index();
   test_format();

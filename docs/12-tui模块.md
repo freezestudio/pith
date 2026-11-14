@@ -110,6 +110,7 @@ pith @README.md "总结这个项目"
 | `Ctrl-P` | 循环切换模型（`--models` 限定集合） |
 | `Ctrl-G` | 用 `$VISUAL`/`$EDITOR` 编辑当前输入 |
 | `Ctrl-X` | 复制上一条 assistant 文本到剪贴板（失败时 OSC 52） |
+| `Ctrl-O` | 展开/折叠最后一条工具输出（fullscreen 可折叠；regular 仅追加） |
 | `/image <path>` | 附加图片到下一轮（视觉模型） |
 | `Tab` / `Esc` | 应用补全 / 关闭补全 |
 | `PgUp` / `PgDn` | fullscreen 模式翻阅 transcript |

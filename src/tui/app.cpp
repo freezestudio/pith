@@ -33,6 +33,7 @@ namespace pi::tui {
 namespace {
 
 const char* kReset = "\x1b[0m";
+constexpr std::size_t kMaxTranscriptLines = 5000;
 
 std::atomic_bool g_resize_pending{false};
 std::atomic_bool g_terminate_requested{false};
@@ -140,36 +141,6 @@ std::string message_text(const agent::Json& message) {
     if (block.is_object() && block.value("type", "") == "text") {
       out += block.value("text", "");
     }
-  }
-  return out;
-}
-
-// 工具结果预览：最多 6 行，每行 200 字符。
-std::string output_preview(std::string_view text) {
-  std::string out;
-  std::size_t start = 0;
-  int lines = 0;
-  while (start <= text.size() && lines < 6) {
-    const std::size_t end = text.find('\n', start);
-    const std::size_t stop = end == std::string_view::npos ? text.size() : end;
-    std::string line = clip(one_line(std::string_view{text}.substr(start, stop - start)), 200);
-    if (!line.empty()) {
-      if (!out.empty()) {
-        out.push_back('\n');
-      }
-      out += line;
-      ++lines;
-    }
-    if (end == std::string_view::npos) {
-      break;
-    }
-    start = end + 1;
-  }
-  if (out.empty()) {
-    return "(no output)";
-  }
-  if (text.size() > out.size() && lines >= 6) {
-    out += "\n\u2026";
   }
   return out;
 }
@@ -611,11 +582,11 @@ void App::append_fullscreen(std::string_view text) {
   if (start > 0) {
     fullscreen_pending_.erase(0, start);
   }
-  constexpr std::size_t kMaxLines = 5000;
-  if (fullscreen_lines_.size() > kMaxLines) {
-    fullscreen_lines_.erase(fullscreen_lines_.begin(),
-                            fullscreen_lines_.begin() +
-                                static_cast<std::ptrdiff_t>(fullscreen_lines_.size() - kMaxLines));
+  if (fullscreen_lines_.size() > kMaxTranscriptLines) {
+    fullscreen_lines_.erase(
+        fullscreen_lines_.begin(),
+        fullscreen_lines_.begin() +
+            static_cast<std::ptrdiff_t>(fullscreen_lines_.size() - kMaxTranscriptLines));
   }
   at_line_start_ = fullscreen_pending_.empty();
 }
@@ -1118,6 +1089,9 @@ void App::handle_idle_key(const Key& key) {
   } else if (match("app.message.copy")) {
     copy_last_message();
     return;
+  } else if (match("app.tools.expand")) {
+    toggle_tool_output();
+    return;
   } else if (match("tui.editor.deleteCharBackward")) {
     editor_.backspace();
   } else if (match("tui.editor.deleteCharForward")) {
@@ -1227,6 +1201,65 @@ void App::open_external_editor() {
   }
   refresh_completion();
   draw_footer();
+}
+
+void App::toggle_tool_output() {
+  if (!last_tool_output_.valid) {
+    emit_line(paint("\u00b7 没有可展开的工具输出", c_dim()));
+    ensure_blank_line();
+    return;
+  }
+
+  const char* color = last_tool_output_.is_error ? c_error() : c_dim();
+  if (!fullscreen_) {
+    if (last_tool_output_.expanded) {
+      emit_line(paint("\u00b7 输出已展开（regular 模式无法折叠）", c_dim()));
+      ensure_blank_line();
+      return;
+    }
+    last_tool_output_.expanded = true;
+    emit_line(paint("\u00b7\u00b7\u00b7 full output \u00b7\u00b7\u00b7", c_dim()));
+    emit_indented(last_tool_output_.text, color);
+    ensure_newline();
+    ensure_blank_line();
+    return;
+  }
+
+  std::vector<std::string> block;
+  if (last_tool_output_.expanded) {
+    block = last_tool_output_.collapsed_lines;
+  } else {
+    auto raw = format_indented_lines(last_tool_output_.text);
+    if (raw.size() > 4000) {
+      raw.resize(4000);
+      raw.emplace_back(" \u2026");
+    }
+    block.reserve(raw.size());
+    for (const auto& line : raw) {
+      block.push_back(paint(line, color));
+    }
+  }
+
+  {
+    std::lock_guard lock(io_);
+    std::size_t start = std::min(last_tool_output_.start_line, fullscreen_lines_.size());
+    const std::size_t end =
+        std::min(start + last_tool_output_.line_count, fullscreen_lines_.size());
+    fullscreen_lines_.erase(fullscreen_lines_.begin() + static_cast<std::ptrdiff_t>(start),
+                            fullscreen_lines_.begin() + static_cast<std::ptrdiff_t>(end));
+    fullscreen_lines_.insert(fullscreen_lines_.begin() + static_cast<std::ptrdiff_t>(start),
+                             block.begin(), block.end());
+    std::size_t erased = 0;
+    if (fullscreen_lines_.size() > kMaxTranscriptLines) {
+      erased = fullscreen_lines_.size() - kMaxTranscriptLines;
+      fullscreen_lines_.erase(fullscreen_lines_.begin(),
+                              fullscreen_lines_.begin() + static_cast<std::ptrdiff_t>(erased));
+    }
+    last_tool_output_.start_line = start > erased ? start - erased : 0;
+    last_tool_output_.line_count = block.size();
+    last_tool_output_.expanded = !last_tool_output_.expanded;
+  }
+  render_fullscreen();
 }
 
 void App::handle_mouse(const MouseEvent& event) {
@@ -1674,6 +1707,7 @@ void App::submit() {
     emit_line(paint("\u2191/\u2193 历史  \u00b7  \u2190/\u2192 移动  \u00b7  Ctrl-A/E 行首/行尾",
                     c_dim()));
     emit_line(paint("Ctrl-K/U 删到行尾/行首  \u00b7  Ctrl-W 删词", c_dim()));
+    emit_line(paint("Ctrl-O 展开/折叠工具输出  \u00b7  Ctrl-X 复制上一条回复", c_dim()));
     emit_line(paint("/ 命令  \u00b7  @ 文件补全  \u00b7  ! bash", c_dim()));
     if (fullscreen_) {
       emit_line(paint(
@@ -1866,7 +1900,7 @@ void App::run_shell(std::string command) {
     const double seconds =
         std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
     emit_line(" " + format_tool_header("bash", agent::Json{{"command", command}}));
-    emit_indented(output_preview(result.text), result.is_error ? c_error() : c_dim());
+    emit_indented(format_output_preview(result.text), result.is_error ? c_error() : c_dim());
     ensure_newline();
     emit_line(paint(" Took " + format_duration(seconds), c_dim()));
     ensure_blank_line();
@@ -1946,8 +1980,42 @@ void App::render_event(const agent::AgentEvent& event) {
   case Kind::ToolEnd: {
     ensure_newline();
     const bool is_error = event.tool_message.value("isError", false);
-    const std::string preview = output_preview(message_text(event.tool_message));
-    emit_indented(preview, is_error ? c_error() : c_dim());
+    const std::string full = message_text(event.tool_message);
+    const std::string preview = format_output_preview(full);
+    const char* color = is_error ? c_error() : c_dim();
+
+    last_tool_output_ = LastToolOutput{};
+    last_tool_output_.valid = true;
+    last_tool_output_.is_error = is_error;
+    last_tool_output_.text = full;
+
+    if (fullscreen_) {
+      const auto raw = format_indented_lines(preview);
+      std::vector<std::string> painted;
+      painted.reserve(raw.size());
+      for (const auto& line : raw) {
+        painted.push_back(paint(line, color));
+      }
+      {
+        std::lock_guard lock(io_);
+        const std::size_t start = fullscreen_lines_.size();
+        last_tool_output_.collapsed_lines = painted;
+        for (auto& line : painted) {
+          fullscreen_lines_.push_back(std::move(line));
+        }
+        std::size_t erased = 0;
+        if (fullscreen_lines_.size() > kMaxTranscriptLines) {
+          erased = fullscreen_lines_.size() - kMaxTranscriptLines;
+          fullscreen_lines_.erase(fullscreen_lines_.begin(),
+                                  fullscreen_lines_.begin() + static_cast<std::ptrdiff_t>(erased));
+        }
+        last_tool_output_.start_line = start > erased ? start - erased : 0;
+        last_tool_output_.line_count = last_tool_output_.collapsed_lines.size();
+      }
+      render_fullscreen();
+    } else {
+      emit_indented(preview, color);
+    }
     ensure_newline();
     const auto details = event.tool_message.find("details");
     if (details != event.tool_message.end() && details->is_object()) {

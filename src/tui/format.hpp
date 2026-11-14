@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace pi::tui {
 
@@ -35,5 +36,12 @@ struct StatusInfo {
 [[nodiscard]] std::string format_tool_header(std::string_view name, const provider::Json& args);
 
 [[nodiscard]] std::string format_duration(double seconds);
+
+// 工具输出预览：最多 max_lines 行、每行 max_columns 个码点；超出加 `…`。
+[[nodiscard]] std::string format_output_preview(std::string_view text, std::size_t max_lines = 6,
+                                                std::size_t max_columns = 200);
+
+// 把多行文本渲染为带一列缩进的 transcript 行（保留空行）。
+[[nodiscard]] std::vector<std::string> format_indented_lines(std::string_view text);
 
 } // namespace pi::tui

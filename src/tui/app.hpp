@@ -59,6 +59,7 @@ private:
   void handle_mouse(const MouseEvent& event);
   void open_external_editor();
   void copy_last_message();
+  void toggle_tool_output();
 
   void refresh_completion();
   void move_completion(int delta);
@@ -172,6 +173,16 @@ private:
   std::vector<std::string> fullscreen_lines_;
   std::string fullscreen_pending_;
   std::size_t scroll_offset_ = 0;
+  struct LastToolOutput {
+    bool valid = false;
+    bool expanded = false;
+    bool is_error = false;
+    std::string text;
+    std::size_t start_line = 0;
+    std::size_t line_count = 0;
+    std::vector<std::string> collapsed_lines;
+  };
+  LastToolOutput last_tool_output_;
   // 最近一次 fullscreen 渲染的脚注顶部行（1-based）与命中表。
   std::size_t footer_top_row_ = 0;
   std::vector<FooterHit> footer_hits_;
