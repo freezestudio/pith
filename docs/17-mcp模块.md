@@ -1,7 +1,7 @@
 # mcp：stdio / streamable HTTP 客户端
 
 > M4 的 MCP 部分：从 `mcp.json` 启动 stdio server，把 MCP tools 暴露给 agent。
-> MCP resources/prompts、OAuth 尚未实现。
+> MCP prompts 与 OAuth 尚未实现。
 
 ## 一、配置
 
@@ -79,6 +79,20 @@ HTTP 使用 streamable HTTP：
 - 工具执行支持 `ToolContext.abort`：发送 `notifications/cancelled` 并返回错误。
 - 启动失败、解析失败、工具列表失败只警告并跳过该 server，不影响主流程。
 
+## 四之二、Resources
+
+server 在 initialize 中声明 `resources` capability 时，自动注册三个只读工具：
+
+| 工具 | 说明 |
+|---|---|
+| `list_mcp_resources` | 列出资源；可选 `server`/`cursor`，返回 JSON |
+| `list_mcp_resource_templates` | 列出 URI 模板 |
+| `read_mcp_resource` | 按 `server` + `uri` 读取；文本直接返回，二进制给占位说明 |
+
+- 不指定 `server` 时聚合所有支持 resources 的 server，并为每个资源补充 `server` 字段。
+- 读取结果支持 `contents[].text` 与 `contents[].blob`（二进制仅显示 mime/长度）。
+- 这些工具标记为只读（当前 Tool 接口没有额外的 permission hint）。
+
 ## 五、CLI / 接口
 
 ```bash
@@ -105,6 +119,7 @@ ctest --test-dir build --output-on-failure
 - `env` 传递
 - 项目配置禁用/重新启用
 - HTTP initialize/tools/list/tools/call（JSON 与 SSE 响应、session id）
+- resources/list、resources/templates/list、resources/read 与三个通用工具
 
 真实冒烟：
 
@@ -116,7 +131,8 @@ echo: HELLO
 ## 七、限制
 
 - HTTP 只支持 streamable HTTP（POST + JSON/SSE 响应）；旧 SSE transport 不支持。
-- 不支持 MCP resources、prompts、sampling、roots、elicitation。
+- 不支持 MCP prompts、sampling、roots、elicitation。
+- resources 只支持 list/templates/read；资源内容中的二进制不落盘。
 - 不支持 OAuth；HTTP 鉴权仅静态/`${ENV}` headers。
 - 工具结果只保留文本，图片以占位符表示。
 - 未做 MCP server 健康检查/自动重连；stdio 进程崩溃或 HTTP 断连后该 server 的工具调用会失败。

@@ -62,6 +62,14 @@ public:
   [[nodiscard]] CallResult call_tool(const std::string& name, const agent::Json& arguments,
                                      const std::atomic_bool* abort);
 
+  [[nodiscard]] const std::string& name() const noexcept { return name_; }
+  [[nodiscard]] bool resources_capable() const noexcept { return resources_capable_; }
+  [[nodiscard]] agent::Json list_resources(const std::string& cursor,
+                                           const std::atomic_bool* abort);
+  [[nodiscard]] agent::Json list_resource_templates(const std::string& cursor,
+                                                    const std::atomic_bool* abort);
+  [[nodiscard]] agent::Json read_resource(const std::string& uri, const std::atomic_bool* abort);
+
   void stop();
 
 private:
@@ -81,6 +89,7 @@ private:
   std::string url_;
   std::vector<std::pair<std::string, std::string>> headers_;
   std::string session_id_;
+  bool resources_capable_ = false;
   pid_t pid_ = -1;
   int to_child_ = -1;
   int from_child_ = -1;

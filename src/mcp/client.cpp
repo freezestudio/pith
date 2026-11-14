@@ -493,7 +493,12 @@ std::shared_ptr<Client> Client::start(const ServerConfig& config,
       params["protocolVersion"] = "2024-11-05";
       params["capabilities"] = Json::object();
       params["clientInfo"] = Json{{"name", "pi_cpp"}, {"version", "0.1.0"}};
-      (void)client->http_request("initialize", std::move(params), kHandshakeTimeoutMs, nullptr);
+      const Json init =
+          client->http_request("initialize", std::move(params), kHandshakeTimeoutMs, nullptr);
+      if (const auto capabilities = init.find("capabilities");
+          capabilities != init.end() && capabilities->is_object()) {
+        client->resources_capable_ = capabilities->contains("resources");
+      }
       client->http_notification("notifications/initialized", nullptr);
       return client;
     } catch (const std::exception& e) {
@@ -559,7 +564,12 @@ std::shared_ptr<Client> Client::start(const ServerConfig& config,
     params["protocolVersion"] = "2024-11-05";
     params["capabilities"] = Json::object();
     params["clientInfo"] = Json{{"name", "pi_cpp"}, {"version", "0.1.0"}};
-    (void)client->request("initialize", std::move(params), kHandshakeTimeoutMs, nullptr);
+    const Json init =
+        client->request("initialize", std::move(params), kHandshakeTimeoutMs, nullptr);
+    if (const auto capabilities = init.find("capabilities");
+        capabilities != init.end() && capabilities->is_object()) {
+      client->resources_capable_ = capabilities->contains("resources");
+    }
     client->write_line(Json{{"jsonrpc", "2.0"}, {"method", "notifications/initialized"}}.dump());
     return client;
   } catch (const std::exception& e) {
@@ -633,6 +643,26 @@ CallResult Client::call_tool(const std::string& name, const Json& arguments,
   return call;
 }
 
+Json Client::list_resources(const std::string& cursor, const std::atomic_bool* abort) {
+  Json params = Json::object();
+  if (!cursor.empty()) {
+    params["cursor"] = cursor;
+  }
+  return request("resources/list", std::move(params), kHandshakeTimeoutMs, abort);
+}
+
+Json Client::list_resource_templates(const std::string& cursor, const std::atomic_bool* abort) {
+  Json params = Json::object();
+  if (!cursor.empty()) {
+    params["cursor"] = cursor;
+  }
+  return request("resources/templates/list", std::move(params), kHandshakeTimeoutMs, abort);
+}
+
+Json Client::read_resource(const std::string& uri, const std::atomic_bool* abort) {
+  return request("resources/read", Json{{"uri", uri}}, kToolCallTimeoutMs, abort);
+}
+
 void Client::stop() {
   closed_.store(true);
   if (to_child_ >= 0) {
@@ -699,6 +729,186 @@ private:
   Json parameters_;
 };
 
+using ResourceClients = std::vector<std::pair<std::string, std::shared_ptr<Client>>>;
+
+Json resource_list_result(const ResourceClients& clients, const std::string& server,
+                          const std::string& cursor, const std::atomic_bool* abort,
+                          const char* method) {
+  Json resources = Json::array();
+  std::string next_cursor;
+  auto append = [&](const std::string& name, const Json& result) {
+    const auto list = result.find(method);
+    if (list == result.end() || !list->is_array()) {
+      return;
+    }
+    for (const auto& item : *list) {
+      Json copy = item;
+      if (copy.is_object() && !copy.contains("server")) {
+        copy["server"] = name;
+      }
+      resources.push_back(std::move(copy));
+    }
+    const std::string next = result.value("nextCursor", "");
+    if (next_cursor.empty() && !next.empty()) {
+      next_cursor = next;
+    }
+  };
+
+  if (!server.empty()) {
+    for (const auto& [name, client] : clients) {
+      if (name != server) {
+        continue;
+      }
+      const Json result = std::string_view{method} == "resources"
+                              ? client->list_resources(cursor, abort)
+                              : client->list_resource_templates(cursor, abort);
+      append(name, result);
+      break;
+    }
+  } else {
+    for (const auto& [name, client] : clients) {
+      const Json result = std::string_view{method} == "resources"
+                              ? client->list_resources("", abort)
+                              : client->list_resource_templates("", abort);
+      append(name, result);
+    }
+  }
+
+  const char* key = std::string_view{method} == "resources" ? "resources" : "resourceTemplates";
+  Json out = Json::object();
+  out[key] = std::move(resources);
+  if (!next_cursor.empty()) {
+    out["nextCursor"] = next_cursor;
+  }
+  return out;
+}
+
+class ListResourcesTool final : public agent::Tool {
+public:
+  explicit ListResourcesTool(ResourceClients clients) : clients_(std::move(clients)) {}
+
+  [[nodiscard]] std::string_view name() const noexcept override { return "list_mcp_resources"; }
+  [[nodiscard]] std::string_view description() const noexcept override {
+    return "List MCP resources. Optionally filter by server and continue with cursor.";
+  }
+  [[nodiscard]] agent::Json parameters() const override {
+    return Json::parse(
+        R"({"type":"object","properties":{"server":{"type":"string"},"cursor":{"type":"string"}}})");
+  }
+
+  agent::ToolResult execute(const Json& arguments, const agent::ToolContext& context) override {
+    try {
+      const std::string server = arguments.value("server", "");
+      const std::string cursor = arguments.value("cursor", "");
+      return agent::ToolResult{
+          resource_list_result(clients_, server, cursor, context.abort, "resources").dump(2), false,
+          Json::object()};
+    } catch (const std::exception& e) {
+      return agent::ToolResult{std::string{"MCP resources/list 失败: "} + e.what(), true,
+                               Json::object()};
+    }
+  }
+
+private:
+  ResourceClients clients_;
+};
+
+class ListResourceTemplatesTool final : public agent::Tool {
+public:
+  explicit ListResourceTemplatesTool(ResourceClients clients) : clients_(std::move(clients)) {}
+
+  [[nodiscard]] std::string_view name() const noexcept override {
+    return "list_mcp_resource_templates";
+  }
+  [[nodiscard]] std::string_view description() const noexcept override {
+    return "List MCP resource URI templates.";
+  }
+  [[nodiscard]] agent::Json parameters() const override {
+    return Json::parse(
+        R"({"type":"object","properties":{"server":{"type":"string"},"cursor":{"type":"string"}}})");
+  }
+
+  agent::ToolResult execute(const Json& arguments, const agent::ToolContext& context) override {
+    try {
+      const std::string server = arguments.value("server", "");
+      const std::string cursor = arguments.value("cursor", "");
+      return agent::ToolResult{
+          resource_list_result(clients_, server, cursor, context.abort, "resourceTemplates")
+              .dump(2),
+          false, Json::object()};
+    } catch (const std::exception& e) {
+      return agent::ToolResult{std::string{"MCP resources/templates/list 失败: "} + e.what(), true,
+                               Json::object()};
+    }
+  }
+
+private:
+  ResourceClients clients_;
+};
+
+class ReadResourceTool final : public agent::Tool {
+public:
+  explicit ReadResourceTool(ResourceClients clients) : clients_(std::move(clients)) {}
+
+  [[nodiscard]] std::string_view name() const noexcept override { return "read_mcp_resource"; }
+  [[nodiscard]] std::string_view description() const noexcept override {
+    return "Read one MCP resource by server and uri.";
+  }
+  [[nodiscard]] agent::Json parameters() const override {
+    return Json::parse(
+        R"({"type":"object","properties":{"server":{"type":"string"},"uri":{"type":"string"}},"required":["server","uri"]})");
+  }
+
+  agent::ToolResult execute(const Json& arguments, const agent::ToolContext& context) override {
+    const std::string server = arguments.value("server", "");
+    const std::string uri = arguments.value("uri", "");
+    if (server.empty() || uri.empty()) {
+      return agent::ToolResult{"缺少 server 或 uri", true, Json::object()};
+    }
+    for (const auto& [name, client] : clients_) {
+      if (name != server) {
+        continue;
+      }
+      try {
+        const Json result = client->read_resource(uri, context.abort);
+        std::string text;
+        if (const auto contents = result.find("contents");
+            contents != result.end() && contents->is_array()) {
+          for (const auto& item : *contents) {
+            if (!item.is_object()) {
+              continue;
+            }
+            if (const auto value = item.find("text"); value != item.end() && value->is_string()) {
+              if (!text.empty()) {
+                text.push_back('\n');
+              }
+              text += value->get<std::string>();
+            } else if (const auto blob = item.find("blob");
+                       blob != item.end() && blob->is_string()) {
+              if (!text.empty()) {
+                text.push_back('\n');
+              }
+              text += "[binary resource: " + item.value("mimeType", std::string{"unknown"}) + ", " +
+                      std::to_string(blob->get_ref<const std::string&>().size()) + " base64 chars]";
+            }
+          }
+        }
+        if (text.empty()) {
+          text = result.dump(2);
+        }
+        return agent::ToolResult{std::move(text), false, Json::object()};
+      } catch (const std::exception& e) {
+        return agent::ToolResult{std::string{"MCP resources/read 失败: "} + e.what(), true,
+                                 Json::object()};
+      }
+    }
+    return agent::ToolResult{"未知 MCP server: " + server, true, Json::object()};
+  }
+
+private:
+  ResourceClients clients_;
+};
+
 Manager::~Manager() {
   stop();
 }
@@ -752,6 +962,18 @@ std::shared_ptr<Manager> Manager::start(const std::filesystem::path& agent_dir,
       manager->tools_.push_back(
           std::make_shared<McpTool>(client, exposed, remote, description, std::move(parameters)));
     }
+  }
+
+  ResourceClients resource_clients;
+  for (const auto& client : manager->clients_) {
+    if (client && client->resources_capable()) {
+      resource_clients.emplace_back(client->name(), client);
+    }
+  }
+  if (!resource_clients.empty()) {
+    manager->tools_.push_back(std::make_shared<ListResourcesTool>(resource_clients));
+    manager->tools_.push_back(std::make_shared<ListResourceTemplatesTool>(resource_clients));
+    manager->tools_.push_back(std::make_shared<ReadResourceTool>(std::move(resource_clients)));
   }
   return manager;
 }

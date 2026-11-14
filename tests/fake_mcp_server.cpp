@@ -25,9 +25,10 @@ Json handle(const Json& request) {
   response["id"] = *id;
 
   if (method == "initialize") {
-    response["result"] = Json{{"protocolVersion", "2024-11-05"},
-                              {"capabilities", Json{{"tools", Json::object()}}},
-                              {"serverInfo", Json{{"name", "fake"}, {"version", "1.0"}}}};
+    response["result"] =
+        Json{{"protocolVersion", "2024-11-05"},
+             {"capabilities", Json{{"tools", Json::object()}, {"resources", Json::object()}}},
+             {"serverInfo", Json{{"name", "fake"}, {"version", "1.0"}}}};
     return response;
   }
   if (method == "tools/list") {
@@ -42,6 +43,24 @@ Json handle(const Json& request) {
               Json{{"name", "env"},
                    {"description", "Return test env"},
                    {"inputSchema", env_schema}}})}};
+    return response;
+  }
+  if (method == "resources/list") {
+    response["result"] = Json{{"resources", Json::array({Json{{"uri", "file:///a.txt"},
+                                                              {"name", "a.txt"},
+                                                              {"mimeType", "text/plain"}}})}};
+    return response;
+  }
+  if (method == "resources/templates/list") {
+    response["result"] =
+        Json{{"resourceTemplates",
+              Json::array({Json{{"uriTemplate", "file:///{path}"}, {"name", "file"}}})}};
+    return response;
+  }
+  if (method == "resources/read") {
+    response["result"] = Json{{"contents", Json::array({Json{{"uri", "file:///a.txt"},
+                                                             {"mimeType", "text/plain"},
+                                                             {"text", "resource body"}}})}};
     return response;
   }
   if (method == "tools/call") {

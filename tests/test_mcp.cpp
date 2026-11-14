@@ -182,14 +182,20 @@ void test_mcp_stdio() {
   std::vector<std::string> warnings;
   auto manager = pi::mcp::Manager::start(agent, dir.path, true, warnings);
   check(warnings.empty(), "mcp: 无启动警告");
-  check(manager->tools().size() == 3, "mcp: 加载三个工具");
+  check(manager->tools().size() == 6, "mcp: 加载工具与 resource 工具");
 
   auto* echo = find_tool(manager->tools(), "mcp__fake__echo");
   auto* fail = find_tool(manager->tools(), "mcp__fake__fail");
   auto* env = find_tool(manager->tools(), "mcp__fake__env");
+  auto* list_resources = find_tool(manager->tools(), "list_mcp_resources");
+  auto* list_templates = find_tool(manager->tools(), "list_mcp_resource_templates");
+  auto* read_resource = find_tool(manager->tools(), "read_mcp_resource");
   check(echo != nullptr, "mcp: echo 工具");
   check(fail != nullptr, "mcp: fail 工具");
   check(env != nullptr, "mcp: env 工具");
+  check(list_resources != nullptr, "mcp: list resources 工具");
+  check(list_templates != nullptr, "mcp: resource templates 工具");
+  check(read_resource != nullptr, "mcp: read resource 工具");
   if (echo != nullptr) {
     check(echo->description() == "Echo text", "mcp: 工具描述");
     check(echo->parameters().value("type", "") == "object", "mcp: inputSchema");
@@ -203,6 +209,21 @@ void test_mcp_stdio() {
   if (env != nullptr) {
     const auto result = env->execute(Json::object(), ToolContext{});
     check(!result.is_error && result.text == "hello-mcp", "mcp: env 传递");
+  }
+  if (list_resources != nullptr) {
+    const auto result = list_resources->execute(Json::object(), ToolContext{});
+    check(!result.is_error && result.text.find("file:///a.txt") != std::string::npos,
+          "mcp: resources/list");
+  }
+  if (list_templates != nullptr) {
+    const auto result = list_templates->execute(Json::object(), ToolContext{});
+    check(!result.is_error && result.text.find("file:///{path}") != std::string::npos,
+          "mcp: resources/templates/list");
+  }
+  if (read_resource != nullptr) {
+    const auto result = read_resource->execute(
+        Json::parse(R"({"server":"fake","uri":"file:///a.txt"})"), ToolContext{});
+    check(!result.is_error && result.text == "resource body", "mcp: resources/read");
   }
   manager->stop();
 }
