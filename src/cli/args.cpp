@@ -198,6 +198,21 @@ ParseResult parse_args(int argc, char** argv) {
       options.load_themes = false;
       continue;
     }
+    {
+      std::string text;
+      int binding_match = take_value("--keybindings", text);
+      if (binding_match != 0) {
+        if (binding_match < 0) {
+          return result;
+        }
+        options.keybinding_paths.push_back(text);
+        continue;
+      }
+    }
+    if (arg == "--no-keybindings") {
+      options.load_keybindings = false;
+      continue;
+    }
     if (arg == "--no-prompt-templates" || arg == "-np") {
       options.load_prompt_templates = false;
       continue;
@@ -615,6 +630,8 @@ std::string help_text() {
   --theme <path>          加载主题文件/目录（可重复）
   --use-theme <name>      选择主题名（dark/light/自定义）
   --no-themes             关闭主题目录发现
+  --keybindings <path>    加载 keybindings.json（可重复）
+  --no-keybindings        关闭 keybindings 发现
   --prompt-template <path> 加载 prompt 模板（可重复）
   --no-prompt-templates, -np
                           关闭模板发现

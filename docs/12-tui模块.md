@@ -130,6 +130,45 @@ pith @README.md "总结这个项目"
 | `/name [name]` | 查看或设置会话名；`/name ` 清空 |
 | `/sessions` | 列出当前目录最近会话（只读） |
 
+### 自定义键位
+
+来源与优先级（后者覆盖前者）：
+
+1. 内置默认绑定
+2. `~/.pi/agent/keybindings.json`
+3. `<cwd>/.pi/keybindings.json`（需要项目 trust）
+4. `--keybindings <path>`（可重复）
+
+`--no-keybindings` 关闭文件发现，保留内置默认。格式为 pi 风格的
+action → 字符串或数组：
+
+```json
+{
+  "app.model.cycleForward": "ctrl+y",
+  "tui.input.submit": ["enter"],
+  "tui.select.cancel": ["escape", "ctrl+c"]
+}
+```
+
+支持的 action：
+
+- `app.clear`、`app.exit`、`app.interrupt`、`app.model.cycleForward`
+- `tui.editor.*`：cursorUp/Down/Left/Right、cursorLineStart/End、
+  deleteCharBackward/Forward、deleteWordBackward、deleteToLineStart/End、
+  historyPrevious/Next、pageUp/pageDown
+- `tui.input.submit`、`tui.input.tab`
+- `tui.select.up/down/confirm/cancel`
+
+按键写法：`ctrl+<a-z>` 与命名键 `enter`/`escape`/`tab`/`backspace`/
+`delete`/`up`/`down`/`left`/`right`/`home`/`end`/`pageup`/`pagedown`
+（`pgup`/`pgdn` 等别名可用）。
+
+限制：
+
+- 暂不支持 `alt+`、`shift+` 组合；遇到会打印警告并忽略该项。
+- 普通可打印字符不能作为绑定（避免与输入冲突）。
+- 未知 action、非法值会警告并保留原绑定。
+
 输入框按显示宽度水平滚动，CJK/emoji 不会被截断或错位。
 
 ## 五、实现结构

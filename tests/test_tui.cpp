@@ -1,6 +1,7 @@
 #include "tui/completion.hpp"
 #include "tui/format.hpp"
 #include "tui/key_parser.hpp"
+#include "tui/keybindings.hpp"
 #include "tui/line_editor.hpp"
 #include "tui/markdown.hpp"
 #include "tui/theme.hpp"
@@ -157,6 +158,10 @@ void test_key_parser() {
   keys = feed(parser, "\x03");
   check(keys.size() == 1 && keys[0].kind == Key::Kind::CtrlC, "keys: Ctrl-C");
 
+  keys = feed(parser, "\x19");
+  check(keys.size() == 1 && keys[0].kind == Key::Kind::CtrlOther && keys[0].ctrl == 'y',
+        "keys: 通用 Ctrl+字母");
+
   keys = feed(parser, "\r");
   check(keys.size() == 1 && keys[0].kind == Key::Kind::Enter, "keys: Enter");
 
@@ -262,6 +267,64 @@ void test_theme() {
   check(found.has_value() && found->name == "custom", "theme: find_theme");
   std::error_code ec;
   std::filesystem::remove_all(dir, ec);
+}
+
+struct StdFsGuard {
+  std::filesystem::path path;
+  ~StdFsGuard() {
+    std::error_code ec;
+    std::filesystem::remove_all(path, ec);
+  }
+};
+
+void test_keybindings() {
+  using pi::tui::Key;
+  using pi::tui::Keybindings;
+
+  Keybindings defaults;
+  check(defaults.matches("app.model.cycleForward", Key{Key::Kind::CtrlP, {}}), "keybind: ctrl+p");
+  check(defaults.matches("tui.input.submit", Key{Key::Kind::Enter, {}}), "keybind: enter");
+  check(defaults.matches("tui.editor.historyPrevious", Key{Key::Kind::Up, {}}), "keybind: up");
+  check(defaults.matches("tui.select.cancel", Key{Key::Kind::Escape, {}}), "keybind: esc cancel");
+  check(!defaults.matches("tui.input.submit", Key{Key::Kind::Tab, {}}), "keybind: 不匹配");
+  check(!defaults.matches("app.model.cycleForward", Key{Key::Kind::Char, "p"}),
+        "keybind: 普通字符不可绑定");
+  check(Keybindings::key_id(Key{Key::Kind::Char, "x"}).empty(), "keybind: char id");
+  check(Keybindings::key_id(Key{Key::Kind::CtrlU, {}}) == "ctrl+u", "keybind: ctrl id");
+
+  check(Keybindings::parse_binding("Ctrl+P") == "ctrl+p", "keybind: 解析大小写");
+  check(Keybindings::parse_binding("pgup") == "pageup", "keybind: 解析 pgup");
+  check(Keybindings::parse_binding("shift+tab").empty(), "keybind: 拒绝 shift");
+  check(Keybindings::parse_binding("alt+enter").empty(), "keybind: 拒绝 alt");
+
+  const auto dir = std::filesystem::temp_directory_path() /
+                   ("pith-keybind-test-" +
+                    std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+  std::filesystem::create_directories(dir);
+  {
+    std::ofstream out(dir / "keybindings.json", std::ios::binary);
+    out << R"({"app.model.cycleForward":"ctrl+y","tui.input.submit":["enter","alt+enter"],"unknown.action":"ctrl+x"})";
+  }
+  std::vector<std::string> warnings;
+  Keybindings custom = Keybindings::load(dir, {}, false, true, warnings);
+  check(custom.matches("app.model.cycleForward", Key{Key::Kind::CtrlP, {}}) == false,
+        "keybind: 覆盖后旧键失效");
+  check(custom.matches("app.model.cycleForward", Key{Key::Kind::CtrlOther, {}, 'y'}),
+        "keybind: ctrl+y 生效");
+  check(custom.matches("app.model.cycleForward", Key{Key::Kind::Char, "y"}) == false,
+        "keybind: 普通字符不匹配 ctrl");
+  check(warnings.size() == 2, "keybind: 非法项警告");
+
+  {
+    std::ofstream out(dir / "extra.json", std::ios::binary);
+    out << R"({"app.clear":"ctrl+x"})";
+  }
+  custom.merge_file(dir / "extra.json", warnings);
+  check(custom.matches("app.clear", Key{Key::Kind::CtrlC, {}}) == false,
+        "keybind: merge 覆盖 app.clear");
+  check(custom.matches("app.clear", Key{Key::Kind::Char, "x"}) == false, "keybind: 字符仍不可绑定");
+
+  StdFsGuard guard{dir};
 }
 
 void test_completion() {
@@ -414,6 +477,7 @@ int main() {
   test_key_parser();
   test_markdown();
   test_theme();
+  test_keybindings();
   test_completion();
   test_file_index();
   test_format();

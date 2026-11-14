@@ -70,6 +70,8 @@ pith --list-sessions
 | `--theme <path>` | 加载主题文件/目录（可重复） |
 | `--use-theme <name>` | 选择主题名（dark/light/自定义） |
 | `--no-themes` | 关闭主题目录发现 |
+| `--keybindings <path>` | 加载 keybindings.json（可重复） |
+| `--no-keybindings` | 关闭 keybindings 文件发现 |
 | `--prompt-template <path>` | 加载模板（可重复） |
 | `--no-prompt-templates`, `-np` | 关闭模板发现 |
 | `--no-mcp` | 不启动 MCP servers |

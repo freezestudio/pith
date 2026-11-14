@@ -47,12 +47,16 @@ struct Key {
     Escape,
     Tab,
     Mouse,
+    // 未单独列出的 Ctrl+字母（CtrlOther 时 ctrl 为 'a'..'z'）。
+    CtrlOther,
     Unknown,
   };
 
   Kind kind = Kind::Unknown;
   // Char 的文本（一个码点，或粘贴的整段文本）。
   std::string text;
+  // CtrlOther 对应的字母。
+  char ctrl = 0;
   // Mouse 事件（其余 Kind 忽略）。
   MouseEvent mouse{};
 };

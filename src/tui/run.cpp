@@ -4,6 +4,7 @@
 #include "cli/paths.hpp"
 #include "cli/runtime.hpp"
 #include "tui/app.hpp"
+#include "tui/keybindings.hpp"
 #include "tui/terminal.hpp"
 #include "tui/theme.hpp"
 
@@ -73,6 +74,25 @@ Theme resolve_theme(const cli::Options& options, const cli::Runtime& runtime) {
   return builtin_theme(name);
 }
 
+Keybindings resolve_keybindings(const cli::Options& options, const cli::Runtime& runtime) {
+  std::vector<std::string> warnings;
+  Keybindings bindings = Keybindings::load(runtime.agent_dir, runtime.cwd, runtime.project_trusted,
+                                           options.load_keybindings, warnings);
+  for (const auto& raw : options.keybinding_paths) {
+    std::filesystem::path path{raw};
+    std::error_code ec;
+    if (std::filesystem::is_regular_file(path, ec)) {
+      bindings.merge_file(path, warnings);
+    } else {
+      warnings.push_back("keybindings 路径不存在: " + raw);
+    }
+  }
+  for (const auto& warning : warnings) {
+    std::fprintf(stderr, "pith: %s\n", warning.c_str());
+  }
+  return bindings;
+}
+
 } // namespace
 
 int run(const cli::Options& options) {
@@ -136,7 +156,8 @@ int run(const cli::Options& options) {
 
     App app(loop, *runtime->session, *runtime, runtime->resources, runtime->model.id, runtime->cwd,
             std::move(initial_prompt), open_resume_picker, first, std::move(note), fullscreen,
-            std::move(initial_images), resolve_theme(current, *runtime));
+            std::move(initial_images), resolve_theme(current, *runtime),
+            resolve_keybindings(current, *runtime));
     const int code = app.run();
 
     const App::SessionRequest request = app.take_session_request();

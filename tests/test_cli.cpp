@@ -219,6 +219,9 @@ void test_thinking_and_files() {
         "args: theme");
   result = parse({"--no-themes"});
   check(!result.options.load_themes, "args: --no-themes");
+  result = parse({"--keybindings", "keys.json", "--no-keybindings"});
+  check(result.options.keybinding_paths.size() == 1 && !result.options.load_keybindings,
+        "args: keybindings");
 }
 
 void test_file_args_expand() {

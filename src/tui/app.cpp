@@ -213,12 +213,12 @@ App::App(agent::AgentLoop& loop, session::Session& session, cli::Runtime& runtim
          context::Resources resources, std::string model, std::filesystem::path cwd,
          std::string initial_prompt, bool open_resume_picker, bool show_startup,
          std::string session_note, bool fullscreen, std::vector<provider::Json> initial_images,
-         Theme theme)
+         Theme theme, Keybindings keybindings)
     : loop_(loop), session_(session), runtime_(runtime), resources_(std::move(resources)),
       model_(std::move(model)), cwd_(std::move(cwd)), initial_prompt_(std::move(initial_prompt)),
       pending_images_(std::move(initial_images)), theme_(std::move(theme)),
-      open_resume_picker_(open_resume_picker), show_startup_(show_startup),
-      session_note_(std::move(session_note)), fullscreen_(fullscreen) {
+      keybindings_(std::move(keybindings)), open_resume_picker_(open_resume_picker),
+      show_startup_(show_startup), session_note_(std::move(session_note)), fullscreen_(fullscreen) {
   color_ = std::getenv("NO_COLOR") == nullptr;
   markdown_.set_color(color_);
   markdown_.set_theme(theme_);
@@ -997,19 +997,22 @@ void App::run_branch_switch(std::string target_id, bool summarize) {
 
 void App::handle_idle_key(const Key& key) {
   using Kind = Key::Kind;
+  const auto match = [this, &key](std::string_view action) {
+    return keybindings_.matches(action, key);
+  };
 
   if (tree_picker_.active) {
-    if (key.kind == Kind::Up) {
+    if (match("tui.select.up")) {
       move_tree_picker(-1);
       draw_footer();
-    } else if (key.kind == Kind::Down) {
+    } else if (match("tui.select.down")) {
       move_tree_picker(1);
       draw_footer();
-    } else if (key.kind == Kind::Enter) {
+    } else if (match("tui.select.confirm")) {
       apply_tree_picker(true);
-    } else if (key.kind == Kind::Tab) {
+    } else if (match("tui.input.tab")) {
       apply_tree_picker(false);
-    } else if (key.kind == Kind::Escape || key.kind == Kind::CtrlC) {
+    } else if (match("tui.select.cancel")) {
       tree_picker_.active = false;
       draw_footer();
     }
@@ -1017,15 +1020,15 @@ void App::handle_idle_key(const Key& key) {
   }
 
   if (session_picker_.active) {
-    if (key.kind == Kind::Up) {
+    if (match("tui.select.up")) {
       move_session_picker(-1);
       draw_footer();
-    } else if (key.kind == Kind::Down) {
+    } else if (match("tui.select.down")) {
       move_session_picker(1);
       draw_footer();
-    } else if (key.kind == Kind::Enter) {
+    } else if (match("tui.select.confirm")) {
       apply_session_picker();
-    } else if (key.kind == Kind::Escape || key.kind == Kind::CtrlC) {
+    } else if (match("tui.select.cancel")) {
       session_picker_.active = false;
       draw_footer();
     }
@@ -1033,45 +1036,43 @@ void App::handle_idle_key(const Key& key) {
   }
 
   if (model_picker_.active) {
-    if (key.kind == Kind::Up) {
+    if (match("tui.select.up")) {
       move_model_picker(-1);
       draw_footer();
-    } else if (key.kind == Kind::Down) {
+    } else if (match("tui.select.down")) {
       move_model_picker(1);
       draw_footer();
-    } else if (key.kind == Kind::Enter) {
+    } else if (match("tui.select.confirm")) {
       apply_model_picker();
-    } else if (key.kind == Kind::Escape || key.kind == Kind::CtrlC) {
+    } else if (match("tui.select.cancel")) {
       model_picker_.active = false;
       draw_footer();
     }
     return;
   }
 
-  const bool menu = !completion_.items.empty();
-
-  if (menu) {
-    if (key.kind == Kind::Up) {
+  if (!completion_.items.empty()) {
+    if (match("tui.select.up")) {
       move_completion(-1);
       draw_footer();
       return;
     }
-    if (key.kind == Kind::Down) {
+    if (match("tui.select.down")) {
       move_completion(1);
       draw_footer();
       return;
     }
-    if (key.kind == Kind::Tab) {
+    if (match("tui.input.tab")) {
       apply_selected_completion();
       draw_footer();
       return;
     }
-    if (key.kind == Kind::Escape) {
+    if (match("tui.select.cancel")) {
       completion_ = CompletionState{};
       draw_footer();
       return;
     }
-    if (key.kind == Kind::Enter) {
+    if (match("tui.select.confirm")) {
       const CompletionItem item = completion_.items[completion_.selected];
       const bool command = !item.is_directory && !item.value.empty() && item.value.front() == '/';
       apply_selected_completion();
@@ -1084,93 +1085,68 @@ void App::handle_idle_key(const Key& key) {
     }
   }
 
-  bool redraw = true;
-
-  switch (key.kind) {
-  case Kind::Char:
+  if (key.kind == Kind::Char) {
     editor_.insert(key.text);
-    break;
-  case Kind::Enter:
+    refresh_completion();
+    draw_footer();
+    return;
+  }
+
+  if (match("tui.input.submit")) {
     submit();
     return;
-  case Kind::Backspace:
-    editor_.backspace();
-    break;
-  case Kind::Delete:
-    editor_.delete_forward();
-    break;
-  case Kind::Left:
-    editor_.move_left();
-    break;
-  case Kind::Right:
-    editor_.move_right();
-    break;
-  case Kind::Up:
-    redraw = editor_.history_prev();
-    break;
-  case Kind::Down:
-    redraw = editor_.history_next();
-    break;
-  case Kind::Home:
-    editor_.move_home();
-    break;
-  case Kind::End:
-    editor_.move_end();
-    break;
-  case Kind::CtrlA:
-    editor_.move_home();
-    break;
-  case Kind::CtrlE:
-    editor_.move_end();
-    break;
-  case Kind::CtrlB:
-    editor_.move_left();
-    break;
-  case Kind::CtrlF:
-    editor_.move_right();
-    break;
-  case Kind::CtrlK:
-    editor_.delete_to_end();
-    break;
-  case Kind::CtrlU:
-    editor_.delete_to_start();
-    break;
-  case Kind::CtrlW:
-    editor_.delete_word_backward();
-    break;
-  case Kind::CtrlP:
-    cycle_model(1);
-    break;
-  case Kind::CtrlN:
-    redraw = editor_.history_next();
-    break;
-  case Kind::PageUp:
-    if (fullscreen_) {
-      scroll_fullscreen(static_cast<int>(std::max<std::size_t>(1, terminal_height() / 2)));
-    }
-    break;
-  case Kind::PageDown:
-    if (fullscreen_) {
-      scroll_fullscreen(-static_cast<int>(std::max<std::size_t>(1, terminal_height() / 2)));
-    }
-    break;
-  case Kind::CtrlC:
-    editor_.clear();
-    completion_ = CompletionState{};
-    break;
-  case Kind::CtrlD:
+  }
+
+  bool redraw = true;
+  if (match("app.exit")) {
     if (editor_.empty()) {
       quit_ = true;
       return;
     }
     editor_.delete_forward();
-    break;
-  case Kind::Escape:
+  } else if (match("app.clear")) {
+    editor_.clear();
     completion_ = CompletionState{};
-    break;
-  default:
+  } else if (match("app.interrupt")) {
+    completion_ = CompletionState{};
+  } else if (match("tui.editor.deleteCharBackward")) {
+    editor_.backspace();
+  } else if (match("tui.editor.deleteCharForward")) {
+    editor_.delete_forward();
+  } else if (match("tui.editor.cursorLeft")) {
+    editor_.move_left();
+  } else if (match("tui.editor.cursorRight")) {
+    editor_.move_right();
+  } else if (match("tui.editor.historyPrevious") || match("tui.editor.cursorUp")) {
+    if (!editor_.history_prev()) {
+      return;
+    }
+  } else if (match("tui.editor.historyNext") || match("tui.editor.cursorDown")) {
+    if (!editor_.history_next()) {
+      return;
+    }
+  } else if (match("tui.editor.cursorLineStart")) {
+    editor_.move_home();
+  } else if (match("tui.editor.cursorLineEnd")) {
+    editor_.move_end();
+  } else if (match("tui.editor.deleteWordBackward")) {
+    editor_.delete_word_backward();
+  } else if (match("tui.editor.deleteToLineStart")) {
+    editor_.delete_to_start();
+  } else if (match("tui.editor.deleteToLineEnd")) {
+    editor_.delete_to_end();
+  } else if (match("tui.editor.pageUp")) {
+    if (fullscreen_) {
+      scroll_fullscreen(static_cast<int>(std::max<std::size_t>(1, terminal_height() / 2)));
+    }
+  } else if (match("tui.editor.pageDown")) {
+    if (fullscreen_) {
+      scroll_fullscreen(-static_cast<int>(std::max<std::size_t>(1, terminal_height() / 2)));
+    }
+  } else if (match("app.model.cycleForward")) {
+    cycle_model(1);
+  } else {
     redraw = false;
-    break;
   }
 
   if (redraw) {
@@ -1304,7 +1280,7 @@ void App::handle_key(const Key& key) {
     return;
   }
   if (running_) {
-    if (key.kind == Key::Kind::CtrlC) {
+    if (keybindings_.matches("app.clear", key) || keybindings_.matches("app.interrupt", key)) {
       loop_.abort();
       shell_abort_.store(true, std::memory_order_relaxed);
       notify_abort();
@@ -1582,6 +1558,7 @@ void App::submit() {
           "fullscreen：PgUp/PgDn 或滚轮翻阅  \u00b7  点击选择器条目  \u00b7  点击内容回到最新",
           c_dim()));
     }
+    emit_line(paint("自定义键位：~/.pi/agent/keybindings.json 或 --keybindings <path>", c_dim()));
     command_handled = true;
     return;
   }

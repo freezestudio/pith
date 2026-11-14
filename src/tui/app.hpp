@@ -10,6 +10,7 @@
 #include "tui/completion.hpp"
 #include "tui/format.hpp"
 #include "tui/key_parser.hpp"
+#include "tui/keybindings.hpp"
 #include "tui/line_editor.hpp"
 #include "tui/markdown.hpp"
 #include "tui/terminal.hpp"
@@ -36,7 +37,8 @@ public:
       context::Resources resources, std::string model, std::filesystem::path cwd,
       std::string initial_prompt = {}, bool open_resume_picker = false, bool show_startup = true,
       std::string session_note = {}, bool fullscreen = false,
-      std::vector<provider::Json> initial_images = {}, Theme theme = builtin_theme("dark"));
+      std::vector<provider::Json> initial_images = {}, Theme theme = builtin_theme("dark"),
+      Keybindings keybindings = Keybindings{});
   ~App();
 
   App(const App&) = delete;
@@ -117,6 +119,7 @@ private:
   std::string initial_prompt_;
   std::vector<provider::Json> pending_images_;
   Theme theme_;
+  Keybindings keybindings_;
   std::string last_delta_channel_;
 
   RawTerminal terminal_;

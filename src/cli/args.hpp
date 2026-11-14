@@ -74,6 +74,8 @@ struct Options {
   std::string use_theme;
   std::vector<std::string> theme_paths;
   bool load_themes = true;
+  std::vector<std::string> keybinding_paths;
+  bool load_keybindings = true;
   bool thinking = true;
   // 用户是否显式指定了 thinking（--thinking/--effort/--no-thinking）。
   bool thinking_set = false;

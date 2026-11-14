@@ -138,7 +138,7 @@ std::vector<Key> KeyParser::feed(std::string_view bytes) {
           mouse.button = values[0];
           mouse.x = values[1];
           mouse.y = values[2];
-          keys.push_back(Key{Kind::Mouse, {}, mouse});
+          keys.push_back(Key{Kind::Mouse, {}, 0, mouse});
         } else {
           keys.push_back(Key{Kind::Unknown, {}, {}});
         }
@@ -219,7 +219,12 @@ std::vector<Key> KeyParser::feed(std::string_view bytes) {
       continue;
     }
     if (byte < 0x20) {
-      keys.push_back(Key{control_key(byte), {}});
+      const Kind kind = control_key(byte);
+      if (kind == Kind::Unknown && byte >= 0x01 && byte <= 0x1A) {
+        keys.push_back(Key{Kind::CtrlOther, {}, static_cast<char>('a' + byte - 1)});
+      } else {
+        keys.push_back(Key{kind, {}});
+      }
       ++i;
       continue;
     }
