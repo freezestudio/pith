@@ -38,8 +38,13 @@ add_library(pi_core STATIC
   src/tool/bash.cpp
   src/tool/builtin.cpp
   src/tool/edit.cpp
+  src/tool/find.cpp
   src/tool/fs.cpp
+  src/tool/glob.cpp
+  src/tool/grep.cpp
+  src/tool/ls.cpp
   src/tool/read.cpp
+  src/tool/walk.cpp
   src/tool/write.cpp
   src/util/sse.cpp
   src/util/utf8.cpp)

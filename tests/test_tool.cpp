@@ -5,6 +5,10 @@
 #include "tool/bash.hpp"
 #include "tool/builtin.hpp"
 #include "tool/edit.hpp"
+#include "tool/find.hpp"
+#include "tool/glob.hpp"
+#include "tool/grep.hpp"
+#include "tool/ls.hpp"
 #include "tool/read.hpp"
 #include "tool/write.hpp"
 
@@ -66,13 +70,16 @@ ToolContext context_for(const std::filesystem::path& dir) {
 void test_registry() {
   ToolRegistry registry;
   pi::tool::register_builtin_tools(registry);
-  check(registry.size() == 4, "registry: 四个内置工具");
+  check(registry.size() == 7, "registry: 七个内置工具");
   check(registry.find("read") != nullptr, "registry: read");
   check(registry.find("write") != nullptr, "registry: write");
   check(registry.find("edit") != nullptr, "registry: edit");
   check(registry.find("bash") != nullptr, "registry: bash");
+  check(registry.find("grep") != nullptr, "registry: grep");
+  check(registry.find("find") != nullptr, "registry: find");
+  check(registry.find("ls") != nullptr, "registry: ls");
   check(registry.find("nope") == nullptr, "registry: 未知工具返回空");
-  check(registry.specs().size() == 4, "registry: specs 数量");
+  check(registry.specs().size() == 7, "registry: specs 数量");
 }
 
 void test_read() {
@@ -185,7 +192,7 @@ void test_bash() {
   check(!result.is_error && result.text == "(no output)", "bash: 空输出");
 
   result = bash.execute(Json::parse(R"({"command":"pwd"})"), ctx);
-  check(result.text == dir.path.native() + "\n", "bash: cwd");
+  check(result.text == std::filesystem::canonical(dir.path).native() + "\n", "bash: cwd");
 
   result = bash.execute(Json::parse(R"({"command":"echo out; echo err >&2"})"), ctx);
   check(result.text.find("out") != std::string::npos &&
@@ -206,6 +213,162 @@ void test_bash() {
   check(result.text.find("输出已截断") != std::string::npos, "bash: 大输出截断");
   check(result.text.size() < 100000, "bash: 截断后体积受限");
   check(!result.text.empty(), "bash: 大输出非空");
+}
+
+void test_glob() {
+  using pi::tool::glob_match;
+  check(glob_match("*.ts", "a.ts"), "glob: 单层星号");
+  check(!glob_match("*.ts", "a/b.ts"), "glob: 星号不跨越分隔符");
+  check(glob_match("**/*.ts", "a.ts"), "glob: ** 允许零层目录");
+  check(glob_match("**/*.ts", "a/b.ts"), "glob: ** 跨层");
+  check(glob_match("src/**/*.spec.ts", "src/a/b.spec.ts"), "glob: 中间 **");
+  check(!glob_match("src/**/*.spec.ts", "lib/a.spec.ts"), "glob: 前缀锚定");
+  check(glob_match("{a,b}.txt", "b.txt"), "glob: 花括号候选");
+  check(glob_match("file?.[ch]", "file1.c"), "glob: ? 与字符类");
+  check(!glob_match("file?.[ch]", "file12.c"), "glob: ? 只匹配一个字符");
+  check(glob_match("[!a]*", "bc"), "glob: 字符类取反");
+  check(!glob_match("[!a]*", "ab"), "glob: 字符类取反不匹配");
+  check(glob_match("a\\*b", "a*b"), "glob: 转义星号");
+}
+
+void test_find() {
+  TempDir dir;
+  pi::tool::FindTool find;
+  const auto ctx = context_for(dir.path);
+
+  write_file(dir.path / "src/main.cpp", "int main() {}\n");
+  write_file(dir.path / "src/nested/deep.cpp", "");
+  write_file(dir.path / "src/util.hpp", "");
+  write_file(dir.path / "tests/a_test.cpp", "");
+  write_file(dir.path / ".hidden/file.cpp", "");
+  write_file(dir.path / "docs/readme.md", "");
+  write_file(dir.path / "build/out.cpp", "");
+  write_file(dir.path / "debug.log", "");
+  write_file(dir.path / "keep.log", "");
+  write_file(dir.path / ".gitignore", "build/\n*.log\n!keep.log\n");
+
+  auto result = find.execute(Json::parse(R"({"pattern":"*.cpp"})"), ctx);
+  check(!result.is_error, "find: 成功");
+  const std::string expected =
+      ".hidden/file.cpp\nsrc/main.cpp\nsrc/nested/deep.cpp\ntests/a_test.cpp";
+  check(result.text == expected, "find: 文件名匹配与 gitignore");
+  check(result.text.find("build/out.cpp") == std::string::npos, "find: 忽略目录");
+
+  result = find.execute(Json::parse(R"({"pattern":"src/**/*.cpp"})"), ctx);
+  check(!result.is_error, "find: 路径模式成功");
+  check(result.text == "src/main.cpp\nsrc/nested/deep.cpp", "find: 路径模式结果");
+
+  result = find.execute(Json::parse(R"({"pattern":"*.cpp","limit":1})"), ctx);
+  check(!result.is_error, "find: limit 成功");
+  check(result.text.find(".hidden/file.cpp") == 0, "find: limit 保留首条");
+  check(result.text.find("1 results limit reached. Use limit=2") != std::string::npos,
+        "find: limit 提示");
+
+  result = find.execute(Json::parse(R"({"pattern":"*.rs"})"), ctx);
+  check(!result.is_error && result.text == "No files found matching pattern", "find: 无结果");
+
+  result = find.execute(Json::parse(R"({"pattern":"*.cpp","path":"missing"})"), ctx);
+  check(result.is_error && result.text.find("Path not found") != std::string::npos,
+        "find: 路径不存在");
+
+  result = find.execute(Json::parse(R"({"pattern":"*.cpp","path":"src/main.cpp"})"), ctx);
+  check(result.is_error && result.text.find("Not a directory") != std::string::npos,
+        "find: 非目录报错");
+}
+
+void test_ls() {
+  TempDir dir;
+  pi::tool::LsTool ls;
+  const auto ctx = context_for(dir.path);
+
+  write_file(dir.path / "b.txt", "");
+  write_file(dir.path / "a.txt", "");
+  write_file(dir.path / ".hidden", "");
+  write_file(dir.path / "Dir/x", "");
+  write_file(dir.path / "dir2/y", "");
+
+  auto result = ls.execute(Json::parse(R"({})"), ctx);
+  check(!result.is_error, "ls: 成功");
+  check(result.text == ".hidden\na.txt\nb.txt\nDir/\ndir2/", "ls: 排序、目录后缀与点文件");
+
+  result = ls.execute(Json::parse(R"({"limit":2})"), ctx);
+  check(!result.is_error && result.text.starts_with(".hidden\na.txt"), "ls: limit 结果");
+  check(result.text.find("2 entries limit reached. Use limit=4") != std::string::npos,
+        "ls: limit 提示");
+
+  write_file(dir.path / "empty/.keep", "");
+  result = ls.execute(Json::parse(R"({"path":"empty"})"), ctx);
+  check(!result.is_error && result.text == ".keep", "ls: 子目录");
+
+  std::filesystem::create_directories(dir.path / "truly-empty");
+  result = ls.execute(Json::parse(R"({"path":"truly-empty"})"), ctx);
+  check(!result.is_error && result.text == "(empty directory)", "ls: 空目录");
+
+  result = ls.execute(Json::parse(R"({"path":"missing"})"), ctx);
+  check(result.is_error && result.text.find("Path not found") != std::string::npos,
+        "ls: 路径不存在");
+
+  result = ls.execute(Json::parse(R"({"path":"a.txt"})"), ctx);
+  check(result.is_error && result.text.find("Not a directory") != std::string::npos,
+        "ls: 非目录报错");
+}
+
+void test_grep() {
+  TempDir dir;
+  pi::tool::GrepTool grep;
+  const auto ctx = context_for(dir.path);
+
+  write_file(dir.path / "src/a.cpp", "int foo = 1;\nint bar = 2;\nFOO again\n");
+  write_file(dir.path / "src/b.ts", "const foo = 3;\n");
+  write_file(dir.path / "debug.log", "foo\n");
+  write_file(dir.path / "keep.log", "foo kept\n");
+  write_file(dir.path / "binary.bin", std::string_view{"foo\0bar", 7});
+  write_file(dir.path / ".gitignore", "*.log\n!keep.log\n");
+
+  auto result = grep.execute(Json::parse(R"({"pattern":"foo","literal":true})"), ctx);
+  check(!result.is_error, "grep: 字面量成功");
+  check(result.text ==
+            "keep.log:1: foo kept\nsrc/a.cpp:1: int foo = 1;\nsrc/b.ts:1: const foo = 3;",
+        "grep: 字面量结果与 gitignore/二进制过滤");
+
+  result = grep.execute(Json::parse(R"({"pattern":"fo+","ignoreCase":true,"glob":"*.cpp"})"), ctx);
+  check(!result.is_error, "grep: 正则/忽略大小写/glob");
+  check(result.text == "src/a.cpp:1: int foo = 1;\nsrc/a.cpp:3: FOO again", "grep: 正则结果");
+
+  result = grep.execute(Json::parse(R"({"pattern":"bar","path":"src/a.cpp"})"), ctx);
+  check(!result.is_error && result.text == "a.cpp:2: int bar = 2;", "grep: 单文件搜索");
+
+  write_file(dir.path / "ctx.txt", "before\nmatch\nafter\nfar\n");
+  result = grep.execute(Json::parse(R"({"pattern":"match","context":1})"), ctx);
+  check(result.text == "ctx.txt-1- before\nctx.txt:2: match\nctx.txt-3- after",
+        "grep: 上下文行格式");
+
+  write_file(dir.path / "f1.txt", "foo\nfoo\n");
+  write_file(dir.path / "f2.txt", "foo\n");
+  result =
+      grep.execute(Json::parse(R"({"pattern":"foo","literal":true,"limit":1,"path":"."})"), ctx);
+  check(result.text.find("1 matches limit reached. Use limit=2") != std::string::npos,
+        "grep: limit 提示");
+  check(result.text.find("f2.txt") == std::string::npos, "grep: 达到 limit 后停止");
+
+  result = grep.execute(Json::parse(R"({"pattern":"nope"})"), ctx);
+  check(!result.is_error && result.text == "No matches found", "grep: 无结果");
+
+  result = grep.execute(Json::parse(R"({"pattern":"["})"), ctx);
+  check(result.is_error && result.text.find("Invalid regex") != std::string::npos,
+        "grep: 非法正则");
+
+  result = grep.execute(Json::parse(R"({"pattern":"bar","path":"missing"})"), ctx);
+  check(result.is_error && result.text.find("Path not found") != std::string::npos,
+        "grep: 路径不存在");
+
+  write_file(dir.path / "long.txt",
+             std::string(600, 'a') + " needle " + std::string(100, 'b') + "\n");
+  result = grep.execute(Json::parse(R"({"pattern":"needle","path":"long.txt"})"), ctx);
+  check(!result.is_error, "grep: 长行成功");
+  check(result.text.find("... [truncated]") != std::string::npos, "grep: 长行截断");
+  check(result.text.find("Some lines truncated to 500 chars") != std::string::npos,
+        "grep: 长行提示");
 }
 
 void test_live_agent() {
@@ -253,6 +416,10 @@ int main() {
   test_write();
   test_edit();
   test_bash();
+  test_glob();
+  test_find();
+  test_ls();
+  test_grep();
   test_live_agent();
 
   if (g_failures != 0) {

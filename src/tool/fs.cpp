@@ -1,8 +1,11 @@
 #include "tool/fs.hpp"
 
+#include <cstddef>
+#include <cstdio>
 #include <cstdlib>
 #include <fstream>
 #include <iterator>
+#include <string>
 #include <system_error>
 
 namespace pi::tool {
@@ -68,6 +71,55 @@ std::string read_text_file(const std::filesystem::path& path, std::string& error
     return {};
   }
   return data;
+}
+
+TruncatedHead truncate_head(std::string_view text, std::size_t max_bytes) {
+  TruncatedHead result;
+  result.total_bytes = text.size();
+  if (text.size() <= max_bytes) {
+    result.content = std::string{text};
+    return result;
+  }
+
+  result.truncated = true;
+  std::size_t cut = max_bytes;
+  const std::size_t newline = text.rfind('\n', cut);
+  cut = newline == std::string_view::npos ? 0 : newline;
+  result.content = std::string{text.substr(0, cut)};
+  // 去掉裁剪点前多余的换行，保持与"整行"一致。
+  while (!result.content.empty() && result.content.back() == '\n') {
+    result.content.pop_back();
+  }
+  return result;
+}
+
+std::string format_size(std::size_t bytes) {
+  constexpr double kKiB = 1024.0;
+  constexpr double kMiB = 1024.0 * 1024.0;
+  char buffer[32];
+  if (static_cast<double>(bytes) < kKiB) {
+    std::snprintf(buffer, sizeof(buffer), "%zuB", bytes);
+  } else if (static_cast<double>(bytes) < kMiB) {
+    std::snprintf(buffer, sizeof(buffer), "%.1fKB", static_cast<double>(bytes) / kKiB);
+  } else {
+    std::snprintf(buffer, sizeof(buffer), "%.1fMB", static_cast<double>(bytes) / kMiB);
+  }
+  return buffer;
+}
+
+std::string truncate_chars(std::string_view text, std::size_t max_chars) {
+  std::size_t count = 0;
+  for (std::size_t i = 0; i < text.size(); ++i) {
+    // 只在 UTF-8 起始字节处计数，避免切断多字节序列。
+    if ((static_cast<unsigned char>(text[i]) & 0xC0) == 0x80) {
+      continue;
+    }
+    if (count == max_chars) {
+      return std::string{text.substr(0, i)} + "... [truncated]";
+    }
+    ++count;
+  }
+  return std::string{text};
 }
 
 } // namespace pi::tool
