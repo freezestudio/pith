@@ -1,0 +1,109 @@
+#pragma once
+
+// MCP stdio 客户端与工具适配。
+//
+// 支持 mcp.json 的 stdio server（command/args/env），实现 initialize、
+// tools/list、tools/call；HTTP server 暂不支持，会打印警告并跳过。
+
+#include "agent/tool.hpp"
+
+#include <sys/types.h>
+
+#include <atomic>
+#include <condition_variable>
+#include <cstdint>
+#include <filesystem>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <unordered_map>
+#include <utility>
+#include <vector>
+
+namespace pi::mcp {
+
+struct ServerConfig {
+  std::string name;
+  std::string command;
+  std::vector<std::string> args;
+  std::vector<std::pair<std::string, std::string>> env;
+  bool enabled = true;
+};
+
+// 读取 ~/.pi/agent/mcp.json 与 <cwd>/.pi/mcp.json；后者同名覆盖。
+[[nodiscard]] std::vector<ServerConfig> load_configs(const std::filesystem::path& agent_dir,
+                                                     const std::filesystem::path& cwd,
+                                                     std::vector<std::string>& warnings);
+
+struct CallResult {
+  std::string text;
+  bool is_error = false;
+};
+
+class Client {
+public:
+  ~Client();
+
+  Client(const Client&) = delete;
+  Client& operator=(const Client&) = delete;
+
+  [[nodiscard]] static std::shared_ptr<Client> start(const ServerConfig& config,
+                                                     std::vector<std::string>& warnings);
+
+  [[nodiscard]] std::vector<agent::Json> list_tools();
+
+  [[nodiscard]] CallResult call_tool(const std::string& name, const agent::Json& arguments,
+                                     const std::atomic_bool* abort);
+
+  void stop();
+
+private:
+  Client() = default;
+
+  struct Pending;
+  [[nodiscard]] agent::Json request(const std::string& method, agent::Json params,
+                                    std::int64_t timeout_ms, const std::atomic_bool* abort);
+  void write_line(const std::string& line);
+  void reader_loop();
+
+  std::string name_;
+  pid_t pid_ = -1;
+  int to_child_ = -1;
+  int from_child_ = -1;
+  std::atomic_bool closed_{false};
+  std::int64_t next_id_ = 1;
+
+  std::mutex write_mutex_;
+  std::mutex pending_mutex_;
+  std::condition_variable pending_cv_;
+  std::unordered_map<std::int64_t, std::shared_ptr<Pending>> pending_;
+  std::thread reader_;
+};
+
+class Manager {
+public:
+  ~Manager();
+
+  Manager(const Manager&) = delete;
+  Manager& operator=(const Manager&) = delete;
+
+  [[nodiscard]] static std::shared_ptr<Manager> start(const std::filesystem::path& agent_dir,
+                                                      const std::filesystem::path& cwd,
+                                                      bool enabled,
+                                                      std::vector<std::string>& warnings);
+
+  [[nodiscard]] const std::vector<std::shared_ptr<agent::Tool>>& tools() const noexcept {
+    return tools_;
+  }
+
+  void stop();
+
+private:
+  Manager() = default;
+
+  std::vector<std::shared_ptr<Client>> clients_;
+  std::vector<std::shared_ptr<agent::Tool>> tools_;
+};
+
+} // namespace pi::mcp

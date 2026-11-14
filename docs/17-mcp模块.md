@@ -1,0 +1,110 @@
+# mcp：stdio MCP 客户端
+
+> M4 的 MCP 部分：从 `mcp.json` 启动 stdio server，把 MCP tools 暴露给 agent。
+> HTTP transport、MCP resources/prompts、OAuth 尚未实现。
+
+## 一、配置
+
+```json
+{
+  "mcpServers": {
+    "filesystem": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-filesystem", "."],
+      "env": {"API_KEY": "..."}
+    }
+  }
+}
+```
+
+来源与优先级：
+
+1. `~/.pi/agent/mcp.json`（或 `PI_CODING_AGENT_DIR`）
+2. `<cwd>/.pi/mcp.json`
+
+同名 server 由项目配置整体覆盖；项目条目只写 `enabled` 时仅覆盖开关：
+
+```json
+{"mcpServers": {"filesystem": {"enabled": false}}}
+```
+
+- `command` + `args` + `env`：stdio server。
+- `enabled` 默认 `true`。
+- `url`（HTTP）暂不支持，会打印警告并跳过。
+- `--no-mcp` 完全禁用。
+
+## 二、协议
+
+启动后执行：
+
+1. `initialize`（protocolVersion `2024-11-05`、clientInfo `pi_cpp/0.1.0`）
+2. `notifications/initialized`
+3. `tools/list`（支持 `nextCursor` 分页）
+4. 每个工具注册为 `mcp__<server>__<tool>`
+5. `tools/call` 按需调用
+
+JSON-RPC 使用换行分隔（stdio 标准）。请求 id 自增，后台读线程按 id 关联响应；
+通知（无 id）忽略。工具调用超时 300s，握手/列表 20s。
+
+## 三、工具映射
+
+- 名称：`mcp__<server>__<tool>`（保留原始字符）。
+- 描述：MCP `description`，缺失时用默认文案。
+- 参数：MCP `inputSchema` 直接作为 JSON Schema；缺失时用空 object schema。
+- 返回值：
+  - `content[].type=text` → 拼接文本
+  - `image` → `[image: mime]` 占位（暂不支持多模态结果）
+  - `resource` → 文本或 URI
+  - `isError=true` → `ToolResult.is_error`
+- 工具名冲突时保留第一个，并打印警告。
+- MCP 工具自动进入 system prompt 的 `<tools>` 列表与 agent 工具注册表。
+
+## 四、生命周期与取消
+
+- 每个 server 独立子进程（`setsid`），stdin/stdout 走管道；stderr 继承，便于诊断。
+- `Manager` 由 Runtime 持有，进程退出时关闭 stdin、等待子进程，超时后 SIGKILL 进程组。
+- 工具执行支持 `ToolContext.abort`：发送 `notifications/cancelled` 并返回错误。
+- 启动失败、解析失败、工具列表失败只警告并跳过该 server，不影响主流程。
+
+## 五、CLI / 接口
+
+```bash
+pi --no-mcp
+pi -p "用 mcp__filesystem__read_file 读取 README.md"
+```
+
+- print / json / rpc / tui 共用同一套 MCP 工具。
+- RPC `get_state` 不单独列 MCP；工具通过 system prompt 与模型请求声明。
+- TUI 中 MCP 工具与内置工具一样出现在 `⏺` 工具调用行。
+
+## 六、测试
+
+```bash
+./build/tests/test_mcp
+ctest --test-dir build --output-on-failure
+```
+
+测试使用一个 C++ 编写的假 MCP server（`tests/fake_mcp_server.cpp`），覆盖：
+
+- initialize / tools/list / tools/call
+- 工具名命名空间、inputSchema
+- `isError` 映射
+- `env` 传递
+- 项目配置禁用/重新启用
+- HTTP server 跳过与警告
+
+真实冒烟：
+
+```
+$ pi -p "请调用 mcp__fake__echo ..."
+echo: HELLO
+```
+
+## 七、限制
+
+- 只支持 stdio；HTTP/SSE transport 未实现。
+- 不支持 MCP resources、prompts、sampling、roots、elicitation。
+- 不支持 OAuth/鉴权配置，仅 `env` 与进程环境变量。
+- 工具结果只保留文本，图片以占位符表示。
+- 未做 MCP server 健康检查/自动重连；进程崩溃后该 server 的工具调用会失败。
+- 项目 `.pi/mcp.json` 未做 trust 门控。

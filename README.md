@@ -17,6 +17,7 @@ pi（https://pi.dev）核心功能的 C++ 移植版。保留上游 MIT 声明，
 - [x] 长会话（token 估算、自动/手动 compaction、溢出/长度恢复、provider 重试）
 - [x] 模型注册表（models.json、`--provider/--model/--list-models`）
 - [x] Skills 与 prompt templates（发现、system prompt、`/skill:name` 与模板展开）
+- [x] MCP stdio（mcp.json、initialize/tools/list/tools/call、`mcp__server__tool`）
 - [x] 工具七件套（read/write/edit/bash/grep/find/ls，含单测与真实闭环）
 - [x] CLI（print / json、会话续写、SIGINT 中止）
 - [x] RPC 模式（JSONL stdio，prompt/steer/abort/状态查询，含单测与真实冒烟）
@@ -61,6 +62,7 @@ TUI 详见 `docs/12-tui模块.md`：`--mode tui`（无 prompt 的终端默认进
 上下文与提示词详见 `docs/14-context模块.md`。
 长会话与重试详见 `docs/15-compaction模块.md`。
 模型与资源详见 `docs/16-models与资源.md`。
+MCP 详见 `docs/17-mcp模块.md`。
 与 pi 1.5.2 的功能对照与后续路线见 `docs/13-与pi对照与开发路线图.md`。
 
 `cmake/Dependencies.cmake` 默认通过 `PICPP_GITHUB_MIRROR` 走镜像拉取 stdexec。

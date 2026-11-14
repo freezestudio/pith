@@ -58,6 +58,7 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
   for (const auto& warning : warnings) {
     std::fprintf(stderr, "pi: %s\n", warning.c_str());
   }
+  warnings.clear();
 
   provider::ModelResolveResult resolved;
   if (options.provider_set && !options.model_set) {
@@ -125,6 +126,14 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
 
   runtime.tools = std::make_unique<agent::ToolRegistry>();
   tool::register_builtin_tools(*runtime.tools);
+
+  runtime.mcp = mcp::Manager::start(agent_dir, runtime.cwd, options.mcp_enabled, warnings);
+  for (const auto& tool : runtime.mcp->tools()) {
+    runtime.tools->add(tool);
+  }
+  for (const auto& warning : warnings) {
+    std::fprintf(stderr, "pi: %s\n", warning.c_str());
+  }
 
   const std::vector<provider::ToolSpec> tool_specs = runtime.tools->specs();
 

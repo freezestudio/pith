@@ -43,6 +43,7 @@ struct Options {
   // skills / prompt templates。
   bool load_skills = true;
   bool load_prompt_templates = true;
+  bool mcp_enabled = true;
   std::vector<std::string> skill_paths;
   std::vector<std::string> prompt_template_paths;
   bool thinking = true;

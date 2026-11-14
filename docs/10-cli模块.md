@@ -44,6 +44,7 @@ pi --list-sessions
 | `--no-skills`, `-ns` | 关闭 skills 发现 |
 | `--prompt-template <path>` | 加载模板（可重复） |
 | `--no-prompt-templates`, `-np` | 关闭模板发现 |
+| `--no-mcp` | 不启动 MCP servers |
 | `--no-thinking` | 关闭思考模式 |
 | `--effort <low\|high\|max>` | 思考强度，默认 `high` |
 | `--max-turns <n>` | agent 最大轮数，默认 50 |

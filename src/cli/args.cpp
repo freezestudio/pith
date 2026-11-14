@@ -90,6 +90,10 @@ ParseResult parse_args(int argc, char** argv) {
       options.load_prompt_templates = false;
       continue;
     }
+    if (arg == "--no-mcp") {
+      options.mcp_enabled = false;
+      continue;
+    }
     if (arg == "--no-thinking") {
       options.thinking = false;
       continue;
@@ -341,6 +345,7 @@ std::string help_text() {
   --prompt-template <path> 加载 prompt 模板（可重复）
   --no-prompt-templates, -np
                           关闭模板发现
+  --no-mcp                不启动 MCP servers
   --no-thinking           关闭思考模式
   --effort <low|high|max> 思考强度，默认 high
   --max-turns <n>         最大轮数，默认 50

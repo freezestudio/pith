@@ -49,3 +49,12 @@ add_test(NAME models COMMAND test_models)
 add_executable(test_resources test_resources.cpp)
 target_link_libraries(test_resources PRIVATE pi_core)
 add_test(NAME resources COMMAND test_resources)
+
+add_executable(fake_mcp_server fake_mcp_server.cpp)
+target_link_libraries(fake_mcp_server PRIVATE pi_core)
+
+add_executable(test_mcp test_mcp.cpp)
+target_link_libraries(test_mcp PRIVATE pi_core)
+target_compile_definitions(test_mcp PRIVATE FAKE_MCP_SERVER="$<TARGET_FILE:fake_mcp_server>")
+add_dependencies(test_mcp fake_mcp_server)
+add_test(NAME mcp COMMAND test_mcp)

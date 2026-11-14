@@ -36,6 +36,7 @@ add_library(pi_core STATIC
   src/context/resources.cpp
   src/context/tokens.cpp
   src/context/transcript.cpp
+  src/mcp/client.cpp
   src/provider/anthropic.cpp
   src/provider/http.cpp
   src/provider/models.cpp

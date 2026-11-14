@@ -6,6 +6,7 @@
 #include "agent/loop.hpp"
 #include "cli/args.hpp"
 #include "context/resources.hpp"
+#include "mcp/client.hpp"
 #include "provider/models.hpp"
 #include "provider/provider.hpp"
 #include "session/store.hpp"
@@ -22,6 +23,7 @@ struct Runtime {
   std::filesystem::path session_path;
   provider::ModelInfo model;
   context::Resources resources;
+  std::shared_ptr<mcp::Manager> mcp;
   std::unique_ptr<session::Session> session;
   std::unique_ptr<provider::Provider> provider;
   std::unique_ptr<agent::ToolRegistry> tools;
