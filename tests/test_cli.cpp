@@ -82,6 +82,14 @@ void test_basic_args() {
   check(result.options.effort == "low", "args: effort");
   check(result.options.max_turns == 7, "args: max-turns");
 
+  result = parse({"--system-prompt", "base", "--append-system-prompt", "one",
+                  "--append-system-prompt", "two"});
+  check(result.options.system_prompt == "base", "args: system-prompt");
+  check(result.options.system == "one\n\ntwo", "args: append-system-prompt 可重复");
+
+  result = parse({"--no-context-files", "hi"});
+  check(!result.options.load_context_files, "args: no-context-files");
+
   result = parse({"--session", "/tmp/a.jsonl", "hi"});
   check(result.options.session_path == "/tmp/a.jsonl", "args: session");
 

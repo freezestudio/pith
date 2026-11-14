@@ -1,7 +1,10 @@
 #include "cli/runtime.hpp"
 
 #include "cli/paths.hpp"
+#include "context/prompt.hpp"
+#include "context/transcript.hpp"
 
+#include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <string>
@@ -71,8 +74,26 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
   runtime.tools = std::make_unique<agent::ToolRegistry>();
   tool::register_builtin_tools(*runtime.tools);
 
+  const std::vector<provider::ToolSpec> tool_specs = runtime.tools->specs();
+
+  context::PromptOptions prompt_options;
+  prompt_options.cwd = runtime.cwd;
+  prompt_options.agent_dir = context::default_agent_dir();
+  prompt_options.custom_prompt = options.system_prompt;
+  prompt_options.append_system = options.system;
+  prompt_options.load_context_files = options.load_context_files;
+  prompt_options.tools = context::tool_infos(tool_specs);
+
+  const context::Prompt prompt = context::build_prompt(prompt_options);
+
+  const std::string provider_name = options.api == "anthropic" ? "anthropic" : "deepseek";
+  const std::string thinking_level = options.thinking ? options.effort : "off";
+
+  context::ensure_selection(*runtime.session, provider_name, options.model, thinking_level);
+  context::ensure_system_prompt(*runtime.session, prompt, tool_specs);
+
   agent::AgentOptions agent_options;
-  agent_options.system = options.system;
+  agent_options.system = prompt.render();
   agent_options.thinking = options.thinking;
   agent_options.effort = options.effort;
   agent_options.max_turns = options.max_turns;

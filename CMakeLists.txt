@@ -31,6 +31,8 @@ add_library(pi_core STATIC
   src/cli/run.cpp
   src/cli/runtime.cpp
   src/cli/selftest.cpp
+  src/context/prompt.cpp
+  src/context/transcript.cpp
   src/provider/anthropic.cpp
   src/provider/http.cpp
   src/provider/openai.cpp

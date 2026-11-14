@@ -34,7 +34,10 @@ pi --list-sessions
 | `--model <id>` | 默认 `deepseek-flash` |
 | `--base-url <url>` | 默认 `https://api.deepseek.com` |
 | `--api-key <key>` | 默认读环境变量 `DEEPSEEK_API_KEY` |
-| `--system <text>` | 追加系统提示 |
+| `--system-prompt <text>` | 替换默认 system preamble |
+| `--append-system-prompt <text>` | 追加系统提示，可重复 |
+| `--system <text>` | `--append-system-prompt` 的旧别名 |
+| `--no-context-files`, `-nc` | 不加载 AGENTS.md / CLAUDE.md |
 | `--no-thinking` | 关闭思考模式 |
 | `--effort <low\|high\|max>` | 思考强度，默认 `high` |
 | `--max-turns <n>` | agent 最大轮数，默认 50 |

@@ -81,6 +81,10 @@ ParseResult parse_args(int argc, char** argv) {
       options.thinking = true;
       continue;
     }
+    if (arg == "--no-context-files" || arg == "-nc") {
+      options.load_context_files = false;
+      continue;
+    }
     if (arg == "--") {
       for (++i; i < argc; ++i) {
         positional.emplace_back(argv[i]);
@@ -124,6 +128,25 @@ ParseResult parse_args(int argc, char** argv) {
         return result;
       }
       continue;
+    }
+    if ((matched = take_value("--system-prompt", options.system_prompt)) != 0) {
+      if (matched < 0) {
+        return result;
+      }
+      continue;
+    }
+    {
+      std::string text;
+      if ((matched = take_value("--append-system-prompt", text)) != 0) {
+        if (matched < 0) {
+          return result;
+        }
+        if (!options.system.empty()) {
+          options.system += "\n\n";
+        }
+        options.system += text;
+        continue;
+      }
     }
     if ((matched = take_value("--effort", options.effort)) != 0) {
       if (matched < 0) {
@@ -205,12 +228,17 @@ std::string help_text() {
 
 选项：
   -p, --print             一次性执行并输出最终回答（默认）
-  --mode <print|json|rpc|tui> 输出模式；rpc/tui 分别见 docs/11、docs/12
+  --mode <print|json|rpc|tui>
+                          输出模式；rpc/tui 分别见 docs/11、docs/12
   --api <openai|anthropic>  provider 协议，默认 openai
   --model <id>            模型，默认 deepseek-flash
   --base-url <url>        API 地址，默认 https://api.deepseek.com
   --api-key <key>         API key，默认读 DEEPSEEK_API_KEY
-  --system <text>         追加系统提示
+  --system-prompt <text>  替换默认 system preamble
+  --append-system-prompt <text>
+                          追加系统提示（可重复）
+  --system <text>         追加系统提示（--append-system-prompt 的别名）
+  --no-context-files, -nc 不加载 AGENTS.md / CLAUDE.md
   --no-thinking           关闭思考模式
   --effort <low|high|max> 思考强度，默认 high
   --max-turns <n>         最大轮数，默认 50

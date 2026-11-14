@@ -33,3 +33,7 @@ add_test(NAME rpc COMMAND test_rpc)
 add_executable(test_tui test_tui.cpp)
 target_link_libraries(test_tui PRIVATE pi_core)
 add_test(NAME tui COMMAND test_tui)
+
+add_executable(test_context test_context.cpp)
+target_link_libraries(test_context PRIVATE pi_core)
+add_test(NAME context COMMAND test_context)

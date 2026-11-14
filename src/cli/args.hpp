@@ -23,7 +23,12 @@ struct Options {
   std::string model = "deepseek-flash";
   std::string base_url = "https://api.deepseek.com";
   std::string api_key; // 空则读 DEEPSEEK_API_KEY
+  // 追加到 system prompt（--system / --append-system-prompt）。
   std::string system;
+  // 替换默认 preamble（--system-prompt）。
+  std::string system_prompt;
+  // 是否加载 AGENTS.md / CLAUDE.md。
+  bool load_context_files = true;
   bool thinking = true;
   std::string effort = "high";
   int max_turns = 50;

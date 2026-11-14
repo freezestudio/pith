@@ -119,6 +119,10 @@ provider::ChatRequest AgentLoop::build_request() const {
     if (!entry->is_message()) {
       continue;
     }
+    // system prompt 通过 request.system 发送；会话里的 system 消息用于回放/迁移。
+    if (entry->message().role() == "system") {
+      continue;
+    }
     request.messages.push_back(entry->message().raw());
   }
   request.tools = tools_.specs();

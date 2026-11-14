@@ -1,0 +1,273 @@
+#include "agent/loop.hpp"
+#include "context/prompt.hpp"
+#include "context/transcript.hpp"
+#include "provider/types.hpp"
+#include "session/store.hpp"
+#include "tool/builtin.hpp"
+
+#include <cstdint>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace {
+
+int g_failures = 0;
+
+void check(bool cond, const char* what) {
+  if (!cond) {
+    std::fprintf(stderr, "FAIL: %s\n", what);
+    ++g_failures;
+  }
+}
+
+using pi::agent::Json;
+using pi::context::ContextFile;
+using pi::context::Prompt;
+using pi::context::PromptOptions;
+using pi::context::ToolInfo;
+
+struct TempDir {
+  std::filesystem::path path;
+
+  TempDir() {
+    path = std::filesystem::temp_directory_path() /
+           ("pi-context-test-" + pi::session::generate_entry_id());
+    std::filesystem::create_directories(path);
+  }
+  ~TempDir() {
+    std::error_code ec;
+    std::filesystem::remove_all(path, ec);
+  }
+};
+
+void write_file(const std::filesystem::path& path, std::string_view content) {
+  std::filesystem::create_directories(path.parent_path());
+  std::ofstream out(path, std::ios::binary | std::ios::trunc);
+  out.write(content.data(), static_cast<std::streamsize>(content.size()));
+}
+
+std::vector<Json> read_lines(const std::filesystem::path& path) {
+  std::vector<Json> out;
+  std::ifstream in(path, std::ios::binary);
+  std::string line;
+  while (std::getline(in, line)) {
+    if (!line.empty()) {
+      out.push_back(Json::parse(line));
+    }
+  }
+  return out;
+}
+
+std::vector<pi::provider::ToolSpec> builtin_specs() {
+  pi::agent::ToolRegistry registry;
+  pi::tool::register_builtin_tools(registry);
+  return registry.specs();
+}
+
+const Json* find_entry(const std::vector<Json>& entries, std::string_view type) {
+  for (const auto& entry : entries) {
+    if (entry.value("type", "") == type) {
+      return &entry;
+    }
+  }
+  return nullptr;
+}
+
+void test_prompt_build() {
+  TempDir root;
+  const auto agent_dir = root.path / "agent";
+  const auto project = root.path / "project";
+  const auto cwd = project / "sub";
+
+  write_file(agent_dir / "AGENTS.md", "global instruction\n");
+  write_file(project / "AGENTS.md", "project instruction\n");
+  write_file(project / "AGENTS.override.md", "project override\n");
+  write_file(cwd / "CLAUDE.md", "sub instruction\n");
+
+  PromptOptions options;
+  options.cwd = cwd;
+  options.agent_dir = agent_dir;
+  options.tools = pi::context::tool_infos(builtin_specs());
+
+  const Prompt prompt = pi::context::build_prompt(options);
+  check(prompt.context_files.size() == 3, "context: 加载 agent + 父目录 + cwd");
+  if (prompt.context_files.size() == 3) {
+    check(prompt.context_files[0].content == "global instruction\n", "context: agent 目录优先");
+    check(prompt.context_files[1].content == "project override\n",
+          "context: override 覆盖 AGENTS.md");
+    check(prompt.context_files[2].content == "sub instruction\n", "context: cwd 最后加载");
+  }
+
+  const std::string rendered = prompt.render();
+  check(rendered.find("<tools>") != std::string::npos, "prompt: tools section");
+  check(rendered.find("- read: Read file contents") != std::string::npos, "prompt: 工具摘要");
+  check(rendered.find("<rules>") != std::string::npos, "prompt: rules section");
+  check(rendered.find("Use read to examine files") != std::string::npos, "prompt: read 规则");
+  check(rendered.find("<project_context>") != std::string::npos, "prompt: 项目上下文");
+  check(rendered.find("global instruction") != std::string::npos, "prompt: 全局指令");
+  check(rendered.find("<cwd>") != std::string::npos, "prompt: cwd section");
+  check(rendered.find(cwd.generic_string()) != std::string::npos, "prompt: cwd 内容");
+  check(prompt.find("addendum") == nullptr, "prompt: 默认无 addendum");
+
+  PromptOptions custom = options;
+  custom.custom_prompt = "CUSTOM PREAMBLE";
+  custom.append_system = "EXTRA RULE";
+  const Prompt custom_prompt = pi::context::build_prompt(custom);
+  check(custom_prompt.sections.front().second == "CUSTOM PREAMBLE", "prompt: 自定义 preamble");
+  const std::string* addendum = custom_prompt.find("addendum");
+  check(addendum != nullptr && addendum->find("EXTRA RULE") != std::string::npos,
+        "prompt: append_system");
+
+  PromptOptions no_files = options;
+  no_files.load_context_files = false;
+  const Prompt bare = pi::context::build_prompt(no_files);
+  check(bare.context_files.empty(), "prompt: 可关闭上下文文件");
+  check(bare.find("project_context") == nullptr, "prompt: 无 project_context");
+
+  const std::vector<ToolInfo> infos = pi::context::tool_infos(builtin_specs());
+  check(infos.size() == 7, "tools: 七个内置工具");
+  bool has_edit_guideline = false;
+  for (const auto& info : infos) {
+    if (info.name == "edit" && !info.guidelines.empty()) {
+      has_edit_guideline = true;
+    }
+  }
+  check(has_edit_guideline, "tools: edit 规则");
+}
+
+void test_session_entries() {
+  TempDir dir;
+  const auto path = dir.path / "s.jsonl";
+  auto session = pi::session::Session::create(path, dir.path.native());
+
+  PromptOptions options;
+  options.cwd = dir.path;
+  options.agent_dir = dir.path / "agent";
+  options.load_context_files = false;
+  options.tools = pi::context::tool_infos(builtin_specs());
+  const Prompt prompt = pi::context::build_prompt(options);
+  const auto specs = builtin_specs();
+
+  pi::context::ensure_selection(session, "deepseek", "deepseek-flash", "high");
+  pi::context::ensure_system_prompt(session, prompt, specs);
+
+  auto entries = read_lines(path);
+  check(entries.size() == 4, "transcript: header + model + thinking + system");
+  if (entries.size() == 4) {
+    check(entries[1].value("type", "") == "model_change", "transcript: model_change 顺序");
+    check(entries[1].value("provider", "") == "deepseek", "transcript: provider");
+    check(entries[1].value("modelId", "") == "deepseek-flash", "transcript: modelId");
+    check(entries[2].value("type", "") == "thinking_level_change", "transcript: thinking 顺序");
+    check(entries[2].value("thinkingLevel", "") == "high", "transcript: thinking level");
+
+    const auto& message = entries[3]["message"];
+    check(entries[3].value("type", "") == "message", "transcript: system 是 message");
+    check(message.value("role", "") == "system", "transcript: role=system");
+    check(message.value("content", "x").empty(), "transcript: content 为空");
+    check(message["sections"].is_object(), "transcript: sections");
+    check(message["sections"].contains("preamble"), "transcript: preamble section");
+    check(message["sections"].contains("tools"), "transcript: tools section");
+    check(message["sections"].contains("rules"), "transcript: rules section");
+    check(message["sections"].contains("cwd"), "transcript: cwd section");
+    check(message["toolsAdded"].size() == 7, "transcript: toolsAdded");
+    check(message.value("timestamp", std::int64_t{0}) > 0, "transcript: message timestamp");
+  }
+
+  // 相同输入不重复追加。
+  pi::context::ensure_selection(session, "deepseek", "deepseek-flash", "high");
+  pi::context::ensure_system_prompt(session, prompt, specs);
+  check(read_lines(path).size() == 4, "transcript: 幂等");
+
+  // 模型/thinking/preamble 变化只追加差异。
+  PromptOptions changed_options = options;
+  changed_options.custom_prompt = "NEW PREAMBLE";
+  const Prompt changed = pi::context::build_prompt(changed_options);
+  pi::context::ensure_selection(session, "deepseek", "deepseek-v4-pro", "low");
+  pi::context::ensure_system_prompt(session, changed, specs);
+
+  entries = read_lines(path);
+  check(entries.size() == 7, "transcript: 变化追加 model/thinking/system");
+  if (entries.size() == 7) {
+    check(entries[4].value("modelId", "") == "deepseek-v4-pro", "transcript: 新 model");
+    check(entries[5].value("thinkingLevel", "") == "low", "transcript: 新 thinking");
+    const auto& patch = entries[6]["message"];
+    check(patch["sections"].size() == 1, "transcript: 只写变化 section");
+    check(patch["sections"].value("preamble", "") == "NEW PREAMBLE", "transcript: patch 内容");
+    check(!patch.contains("toolsAdded"), "transcript: 工具未变不重复声明");
+  }
+
+  // 再次相同输入保持稳定。
+  pi::context::ensure_selection(session, "deepseek", "deepseek-v4-pro", "low");
+  pi::context::ensure_system_prompt(session, changed, specs);
+  check(read_lines(path).size() == 7, "transcript: 变化后幂等");
+}
+
+class CapturingProvider final : public pi::provider::Provider {
+public:
+  [[nodiscard]] pi::provider::Api api() const noexcept override {
+    return pi::provider::Api::OpenAiCompletions;
+  }
+
+  pi::provider::ChatResult chat(const pi::provider::ChatRequest& request,
+                                const pi::provider::EventCallback&,
+                                const std::atomic_bool*) override {
+    requests.push_back(request);
+    pi::provider::ChatResult result;
+    result.text = "ok";
+    result.stop_reason = "stop";
+    return result;
+  }
+
+  std::vector<pi::provider::ChatRequest> requests;
+};
+
+void test_loop_skips_system_messages() {
+  TempDir dir;
+  const auto path = dir.path / "s.jsonl";
+  auto session = pi::session::Session::create(path, dir.path.native());
+
+  Json system_message = Json::object();
+  system_message["role"] = "system";
+  system_message["content"] = "";
+  system_message["sections"] = Json{{"preamble", "FROM TRANSCRIPT"}};
+  system_message["timestamp"] = 1;
+  session.append_message(system_message);
+
+  CapturingProvider provider;
+  pi::agent::ToolRegistry tools;
+  pi::agent::AgentOptions options;
+  options.system = "REQUEST SYSTEM";
+  options.cwd = dir.path;
+  pi::agent::AgentLoop loop(provider, session, tools, options);
+
+  const auto result = loop.run("hello");
+  check(result.completed, "loop: 完成");
+  check(provider.requests.size() == 1, "loop: 一次请求");
+  if (!provider.requests.empty()) {
+    const auto& request = provider.requests.front();
+    check(request.system == "REQUEST SYSTEM", "loop: 使用 options.system");
+    check(request.messages.size() == 1, "loop: system message 不进入 messages");
+    if (!request.messages.empty()) {
+      check(request.messages.front().value("role", "") == "user", "loop: 首条是 user");
+    }
+  }
+}
+
+} // namespace
+
+int main() {
+  test_prompt_build();
+  test_session_entries();
+  test_loop_skips_system_messages();
+
+  if (g_failures != 0) {
+    std::fprintf(stderr, "%d 项失败\n", g_failures);
+    return 1;
+  }
+  std::puts("context: all checks passed");
+  return 0;
+}
