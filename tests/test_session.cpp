@@ -253,6 +253,40 @@ void test_leaf_and_branch_summary(const std::filesystem::path& dir) {
         "leaf: context_path 包含 branch_summary");
 }
 
+void test_switch_and_branched(const std::filesystem::path& dir) {
+  const auto path_a = dir / "switch-a.jsonl";
+  const auto path_b = dir / "switch-b.jsonl";
+  auto session = pi::session::Session::create(path_a, "/tmp/work");
+  const auto root = session.append_model_change("deepseek", "deepseek-flash");
+  auto user = [](std::string text) {
+    return pi::session::Json{
+        {"role", "user"},
+        {"content",
+         pi::session::Json::array({pi::session::Json{{"type", "text"}, {"text", text}}})},
+        {"timestamp", 1}};
+  };
+  const auto a = session.append_message(user("A"));
+  const auto c = session.append_message(user("C"));
+
+  session.switch_to(path_b, "/tmp/work");
+  check(session.path() == path_b, "switch: 新路径");
+  check(session.size() == 0, "switch: 新会话为空");
+  session.append_message(user("B"));
+
+  session.switch_to(path_a);
+  check(session.path() == path_a && session.size() == 3, "switch: 切回旧会话");
+  check(session.active_leaf().value_or("") == c, "switch: 旧 leaf 保持");
+
+  const auto branched = dir / "branched.jsonl";
+  session.create_branched_session(branched, c, "/tmp/work");
+  auto loaded = pi::session::Session::load(branched);
+  const auto branch = loaded.active_branch();
+  check(branch.size() == 3, "branched: root+A+C");
+  check(branch[1]->id() == a && branch[2]->id() == c, "branched: 内容");
+  check(loaded.header().id != session.header().id, "branched: 新 session id");
+  check(loaded.session_name().empty(), "branched: 无额外 session_info");
+}
+
 void test_compaction(const std::filesystem::path& dir) {
   const auto path = dir / "compact.jsonl";
   auto session = pi::session::Session::create(path, "/tmp/work");
@@ -407,6 +441,7 @@ int main() {
   test_session_name(dir.path);
   test_branch(dir.path);
   test_leaf_and_branch_summary(dir.path);
+  test_switch_and_branched(dir.path);
   test_compaction(dir.path);
   test_errors(dir.path);
   test_real_pi_sessions();

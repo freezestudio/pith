@@ -119,6 +119,13 @@ public:
   [[nodiscard]] static std::optional<std::string>
   read_session_name(const std::filesystem::path& path);
 
+  // 原地切换到另一个会话文件（存在则加载，不存在则创建）。失败抛异常。
+  void switch_to(const std::filesystem::path& path, std::string cwd = {}, std::string id = {});
+
+  // 把当前会话中 root→leaf 的路径导出为新的会话文件（保留 entry 原文）。
+  void create_branched_session(const std::filesystem::path& destination, std::string_view leaf_id,
+                               std::filesystem::path cwd) const;
+
   // 分支摘要：挂在 target 节点下，成为新的 leaf；summary 可为空字符串。
   std::string append_branch_summary(std::string summary, std::string from_id,
                                     std::optional<std::string> parent_id = std::nullopt,
@@ -137,6 +144,8 @@ private:
 
   void index_entry(Entry entry);
   void write_line(std::string_view line);
+  void open_existing(const std::filesystem::path& path);
+  void create_at(const std::filesystem::path& path, std::string cwd, std::string id);
 
   std::filesystem::path path_;
   SessionHeader header_;

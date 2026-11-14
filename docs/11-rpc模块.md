@@ -52,6 +52,11 @@ pith --mode rpc --session /tmp/demo.jsonl --cwd ./repo
 | `bash` | `command` 必填；异步执行，返回 output/exitCode/cancelled/truncated |
 | `abort_bash` | 中止正在运行的 `bash` |
 | `export_html` | `outputPath` 可选；导出当前会话为 HTML，返回 `{path}` |
+| `new_session` | 新建空会话并切换，返回 `{cancelled}` |
+| `clone` | 复制当前会话并切换 |
+| `fork` | `entryId` 可选；从指定 entry 分叉或复制当前会话 |
+| `switch_session` | `sessionPath` 必填；切换到当前 cwd 的已有会话 |
+| `get_fork_messages` | 返回当前分支中的 user 消息 `{entryId,text}` |
 | `get_available_models` | 返回注册表中的全部模型 |
 
 `prompt` 的响应：
@@ -151,8 +156,8 @@ EVENT agent_settled aborted=False
 
 ## 八、限制
 
-- 仅实现上表命令；`new_session`、`fork`、`bash`、扩展 UI 等返回
-  `Unsupported command`。
+- 仅实现上表命令；`bash` 已实现，`export`/`fork`/`clone`/`new_session` 已支持；
+  扩展 UI、commands 等仍返回 `Unsupported command`。
 - 事件字段是本实现的稳定子集，尚未与 pi 的 RPC 事件逐字段对拍。
 - 不支持图片输入、会话切换与按 `since` 增量拉取 entries。
 - `thinkingLevel` 只反映启动参数（`--no-thinking` → `off`），不支持运行时切换。

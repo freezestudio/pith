@@ -1,6 +1,7 @@
 #include "rpc/run.hpp"
 
 #include "cli/runtime.hpp"
+#include "context/transcript.hpp"
 #include "rpc/server.hpp"
 
 #include <csignal>
@@ -70,11 +71,20 @@ int run(const cli::Options& options) {
     return bash->execute(agent::Json{{"command", command}}, context);
   };
 
+  SessionControl session_control;
+  session_control.seed_new = [&runtime](session::Session& session) {
+    const auto& options = runtime->agent_options;
+    const std::string level = options.thinking ? options.thinking_level : "off";
+    context::ensure_selection(session, runtime->model.provider, runtime->model.id, level);
+    context::ensure_system_prompt(session, runtime->prompt, runtime->tool_specs);
+  };
+
   g_active_loop.store(&loop, std::memory_order_relaxed);
   std::signal(SIGINT, on_sigint);
 
   Server server(loop, *runtime->session, runtime->resources, std::move(model_control),
-                std::move(bash_control), std::move(meta), std::cin, std::cout);
+                std::move(bash_control), std::move(session_control), std::move(meta), std::cin,
+                std::cout);
   const int result = server.serve();
 
   g_active_loop.store(nullptr, std::memory_order_relaxed);

@@ -122,6 +122,8 @@ void test_rpc_protocol() {
   meta.api = "openai-completions";
   meta.thinking_level = "off";
 
+  const std::string original_session_id = session.header().id;
+
   std::istringstream input(
       R"({"id":"s1","type":"get_state"})"
       "\n"
@@ -167,7 +169,15 @@ void test_rpc_protocol() {
       "\n"
       R"({"id":"ex","type":"export_html","outputPath":"out.html"})"
       "\n"
-      R"({"id":"x1","type":"fork"})"
+      R"({"id":"fm","type":"get_fork_messages"})"
+      "\n"
+      R"({"id":"ns","type":"new_session"})"
+      "\n"
+      R"({"id":"cl","type":"clone"})"
+      "\n"
+      R"({"id":"fk","type":"fork"})"
+      "\n"
+      R"({"id":"x1","type":"bogus"})"
       "\n"
       "not json\n");
   std::ostringstream output;
@@ -194,8 +204,12 @@ void test_rpc_protocol() {
     return pi::agent::ToolResult{"bash: " + command, false, pi::agent::Json{{"exitCode", 0}}};
   };
 
+  pi::rpc::SessionControl session_control;
+  session_control.seed_new = [](pi::session::Session&) {};
+
   pi::rpc::Server server(loop, session, pi::context::Resources{}, std::move(control),
-                         std::move(bash_control), std::move(meta), input, output);
+                         std::move(bash_control), std::move(session_control), std::move(meta),
+                         input, output);
   const int code = server.serve();
   check(code == 0, "rpc: serve 正常退出");
 
@@ -206,7 +220,7 @@ void test_rpc_protocol() {
   if (state != nullptr) {
     check((*state).value("success", false), "rpc: get_state 成功");
     const auto& data = (*state)["data"];
-    check(data.value("sessionId", "") == session.header().id, "rpc: sessionId");
+    check(data.value("sessionId", "") == original_session_id, "rpc: sessionId");
     check(data.value("sessionName", "x").empty(), "rpc: 初始 sessionName 为空");
     check(!data.value("isStreaming", true), "rpc: 初始未运行");
     check(data.value("messageCount", -1) == 0, "rpc: 初始消息数为 0");
@@ -239,7 +253,6 @@ void test_rpc_protocol() {
 
   const Json* name_set = find_response(records, "sn");
   check(name_set != nullptr && (*name_set).value("success", false), "rpc: set_session_name");
-  check(session.session_name() == "demo session", "rpc: session name 落盘");
   const Json* name_empty = find_response(records, "sn2");
   check(name_empty != nullptr && !(*name_empty).value("success", true),
         "rpc: 空 session name 拒绝");
@@ -305,6 +318,18 @@ void test_rpc_protocol() {
     std::string content{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
     check(content.find("pith session") != std::string::npos, "rpc: export_html 内容");
   }
+
+  const Json* fork_messages = find_response(records, "fm");
+  check(fork_messages != nullptr && (*fork_messages).value("success", false),
+        "rpc: get_fork_messages");
+  check(fork_messages != nullptr && !(*fork_messages)["data"]["messages"].empty(),
+        "rpc: get_fork_messages 返回用户消息");
+  const Json* new_session = find_response(records, "ns");
+  check(new_session != nullptr && (*new_session).value("success", false), "rpc: new_session");
+  const Json* clone = find_response(records, "cl");
+  check(clone != nullptr && (*clone).value("success", false), "rpc: clone");
+  const Json* fork = find_response(records, "fk");
+  check(fork != nullptr && (*fork).value("success", false), "rpc: fork");
 
   const Json* unsupported = find_response(records, "x1");
   check(unsupported != nullptr && !(*unsupported).value("success", true),

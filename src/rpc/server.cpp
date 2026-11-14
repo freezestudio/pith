@@ -1,6 +1,7 @@
 #include "rpc/server.hpp"
 
 #include "agent/event_json.hpp"
+#include "cli/paths.hpp"
 #include "session/export_html.hpp"
 
 #include <algorithm>
@@ -95,11 +96,12 @@ bool read_message(const Json& command, std::string& out, std::string& error) {
 } // namespace
 
 Server::Server(agent::AgentLoop& loop, session::Session& session, context::Resources resources,
-               ModelControl model_control, BashControl bash_control, Meta meta, std::istream& input,
-               std::ostream& output)
+               ModelControl model_control, BashControl bash_control, SessionControl session_control,
+               Meta meta, std::istream& input, std::ostream& output)
     : loop_(loop), session_(session), resources_(std::move(resources)),
       model_control_(std::move(model_control)), bash_control_(std::move(bash_control)),
-      meta_(std::move(meta)), input_(input), output_(output) {}
+      session_control_(std::move(session_control)), meta_(std::move(meta)), input_(input),
+      output_(output) {}
 
 Server::~Server() {
   shutdown();
@@ -233,6 +235,16 @@ void Server::handle_command(const Json& command, const std::string& id, const st
     cmd_abort_bash(id);
   } else if (type == "export_html") {
     cmd_export_html(command, id);
+  } else if (type == "new_session") {
+    cmd_new_session(id);
+  } else if (type == "clone") {
+    cmd_clone(id);
+  } else if (type == "fork") {
+    cmd_fork(command, id);
+  } else if (type == "switch_session") {
+    cmd_switch_session(command, id);
+  } else if (type == "get_fork_messages") {
+    cmd_get_fork_messages(id);
   } else {
     respond_error(id, type, "Unsupported command: " + type);
   }
@@ -668,6 +680,145 @@ void Server::cmd_export_html(const Json& command, const std::string& id) {
   } catch (const std::exception& e) {
     respond_error(id, "export_html", e.what());
   }
+}
+
+void Server::refresh_meta_session() {
+  meta_.session_file = session_.path().native();
+  meta_.session_id = session_.header().id;
+  meta_.cwd = session_.header().cwd;
+}
+
+std::filesystem::path Server::new_session_file() const {
+  std::string stamp = session::utc_timestamp_now();
+  for (char& ch : stamp) {
+    if (ch == ':' || ch == '.') {
+      ch = '-';
+    }
+  }
+  std::filesystem::path dir = session_.path().parent_path();
+  if (dir.empty()) {
+    dir = std::filesystem::current_path();
+  }
+  return dir / (stamp + "_" + session::generate_session_id() + ".jsonl");
+}
+
+void Server::cmd_new_session(const std::string& id) {
+  if (busy_.load() || bash_busy_.load()) {
+    respond_error(id, "new_session", "Agent or bash is running. Abort or wait first.");
+    return;
+  }
+  const auto path = new_session_file();
+  try {
+    session_.switch_to(path, meta_.cwd);
+    if (session_control_.seed_new) {
+      session_control_.seed_new(session_);
+    }
+  } catch (const std::exception& e) {
+    respond_error(id, "new_session", e.what());
+    return;
+  }
+  (void)loop_.clear_queue();
+  loop_.clear_abort();
+  refresh_meta_session();
+  respond(id, "new_session", Json{{"cancelled", false}});
+}
+
+void Server::cmd_clone(const std::string& id) {
+  if (busy_.load() || bash_busy_.load()) {
+    respond_error(id, "clone", "Agent or bash is running. Abort or wait first.");
+    return;
+  }
+  const auto path = new_session_file();
+  try {
+    cli::fork_session(session_.path(), path, meta_.cwd);
+    session_.switch_to(path);
+  } catch (const std::exception& e) {
+    respond_error(id, "clone", e.what());
+    return;
+  }
+  (void)loop_.clear_queue();
+  loop_.clear_abort();
+  refresh_meta_session();
+  respond(id, "clone", Json{{"cancelled", false}});
+}
+
+void Server::cmd_fork(const Json& command, const std::string& id) {
+  if (busy_.load() || bash_busy_.load()) {
+    respond_error(id, "fork", "Agent or bash is running. Abort or wait first.");
+    return;
+  }
+  const std::string entry_id = command.value("entryId", "");
+  const auto path = new_session_file();
+  try {
+    if (entry_id.empty()) {
+      cli::fork_session(session_.path(), path, meta_.cwd);
+    } else {
+      session_.create_branched_session(path, entry_id, meta_.cwd);
+    }
+    session_.switch_to(path);
+  } catch (const std::exception& e) {
+    respond_error(id, "fork", e.what());
+    return;
+  }
+  (void)loop_.clear_queue();
+  loop_.clear_abort();
+  refresh_meta_session();
+  respond(id, "fork", Json{{"text", ""}, {"cancelled", false}});
+}
+
+void Server::cmd_switch_session(const Json& command, const std::string& id) {
+  if (busy_.load() || bash_busy_.load()) {
+    respond_error(id, "switch_session", "Agent or bash is running. Abort or wait first.");
+    return;
+  }
+  const std::string value = command.value("sessionPath", "");
+  if (value.empty()) {
+    respond_error(id, "switch_session", "缺少 sessionPath");
+    return;
+  }
+  std::filesystem::path path = value;
+  if (path.is_relative()) {
+    path = std::filesystem::path{meta_.cwd} / path;
+  }
+  std::error_code ec;
+  if (!std::filesystem::is_regular_file(path, ec)) {
+    respond_error(id, "switch_session", "会话文件不存在: " + path.native());
+    return;
+  }
+  try {
+    const auto probe = session::Session::load(path);
+    if (probe.header().cwd != meta_.cwd) {
+      respond_error(id, "switch_session", "会话 cwd 与当前不一致: " + probe.header().cwd);
+      return;
+    }
+    session_.switch_to(path);
+  } catch (const std::exception& e) {
+    respond_error(id, "switch_session", e.what());
+    return;
+  }
+  (void)loop_.clear_queue();
+  loop_.clear_abort();
+  refresh_meta_session();
+  respond(id, "switch_session", Json{{"cancelled", false}});
+}
+
+void Server::cmd_get_fork_messages(const std::string& id) {
+  Json messages = Json::array();
+  for (const auto* entry : session_.active_branch()) {
+    if (!entry->is_message()) {
+      continue;
+    }
+    const auto message = entry->message();
+    if (message.role() != "user") {
+      continue;
+    }
+    const std::string text = message.text();
+    if (text.empty()) {
+      continue;
+    }
+    messages.push_back(Json{{"entryId", std::string{entry->id()}}, {"text", text}});
+  }
+  respond(id, "get_fork_messages", Json{{"messages", std::move(messages)}});
 }
 
 void Server::cmd_get_available_models(const std::string& id) {

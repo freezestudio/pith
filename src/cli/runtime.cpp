@@ -357,6 +357,8 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
   }
 
   const context::Prompt prompt = context::build_prompt(prompt_options);
+  runtime.prompt = prompt;
+  runtime.tool_specs = tool_specs;
   runtime.context_files.reserve(prompt.context_files.size());
   for (const auto& file : prompt.context_files) {
     runtime.context_files.push_back(file.path);

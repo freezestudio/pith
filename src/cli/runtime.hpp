@@ -5,6 +5,7 @@
 
 #include "agent/loop.hpp"
 #include "cli/args.hpp"
+#include "context/prompt.hpp"
 #include "context/resources.hpp"
 #include "mcp/client.hpp"
 #include "provider/models.hpp"
@@ -39,6 +40,8 @@ struct Runtime {
   std::vector<const provider::ModelInfo*> model_cycle;
   Options options;
   context::Resources resources;
+  context::Prompt prompt;
+  std::vector<provider::ToolSpec> tool_specs;
   std::vector<std::filesystem::path> context_files;
   std::shared_ptr<mcp::Manager> mcp;
   std::unique_ptr<session::Session> session;

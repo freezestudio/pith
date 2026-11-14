@@ -16,6 +16,7 @@
 
 #include <atomic>
 #include <condition_variable>
+#include <filesystem>
 #include <functional>
 #include <iosfwd>
 #include <mutex>
@@ -34,6 +35,11 @@ struct ModelControl {
 
 struct BashControl {
   std::function<agent::ToolResult(const std::string& command, const std::atomic_bool* cancel)> run;
+};
+
+struct SessionControl {
+  // 新会话创建后写入 system/model/thinking entry。
+  std::function<void(session::Session&)> seed_new;
 };
 
 struct Meta {
@@ -56,8 +62,8 @@ struct Meta {
 class Server {
 public:
   Server(agent::AgentLoop& loop, session::Session& session, context::Resources resources,
-         ModelControl model_control, BashControl bash_control, Meta meta, std::istream& input,
-         std::ostream& output);
+         ModelControl model_control, BashControl bash_control, SessionControl session_control,
+         Meta meta, std::istream& input, std::ostream& output);
   ~Server();
 
   Server(const Server&) = delete;
@@ -88,6 +94,13 @@ private:
   void cmd_bash(const agent::Json& command, const std::string& id);
   void cmd_abort_bash(const std::string& id);
   void cmd_export_html(const agent::Json& command, const std::string& id);
+  void cmd_new_session(const std::string& id);
+  void cmd_clone(const std::string& id);
+  void cmd_fork(const agent::Json& command, const std::string& id);
+  void cmd_switch_session(const agent::Json& command, const std::string& id);
+  void cmd_get_fork_messages(const std::string& id);
+  void refresh_meta_session();
+  [[nodiscard]] std::filesystem::path new_session_file() const;
 
   void start_worker(std::string message);
   void run_worker(std::string message);
@@ -104,6 +117,7 @@ private:
   context::Resources resources_;
   ModelControl model_control_;
   BashControl bash_control_;
+  SessionControl session_control_;
   Meta meta_;
   std::istream& input_;
   std::ostream& output_;

@@ -122,13 +122,18 @@ Session& Session::operator=(Session&& other) noexcept {
 }
 
 Session Session::load(const std::filesystem::path& path) {
+  Session session;
+  session.open_existing(path);
+  return session;
+}
+
+void Session::open_existing(const std::filesystem::path& path) {
   std::ifstream in(path, std::ios::binary);
   if (!in) {
     throw std::runtime_error(describe(path, 0, "无法打开会话文件"));
   }
 
-  Session session;
-  session.path_ = path;
+  path_ = path;
 
   bool header_seen = false;
   std::string line;
@@ -151,7 +156,7 @@ Session Session::load(const std::filesystem::path& path) {
     }
 
     if (!header_seen) {
-      session.header_ = parse_header(raw, path);
+      header_ = parse_header(raw, path);
       header_seen = true;
       continue;
     }
@@ -172,7 +177,7 @@ Session Session::load(const std::filesystem::path& path) {
     if (parent_it != raw.end()) {
       if (parent_it->is_string()) {
         const std::string parent = parent_it->get<std::string>();
-        if (!session.index_.contains(parent)) {
+        if (!index_.contains(parent)) {
           throw std::runtime_error(
               describe(path, line_no, "parentId 指向不存在的 entry: " + parent));
         }
@@ -181,11 +186,11 @@ Session Session::load(const std::filesystem::path& path) {
       }
     }
 
-    if (session.index_.contains(id)) {
+    if (index_.contains(id)) {
       throw std::runtime_error(describe(path, line_no, "重复的 entry id: " + id));
     }
 
-    session.index_entry(Entry{std::move(raw), line});
+    index_entry(Entry{std::move(raw), line});
   }
 
   if (!header_seen) {
@@ -207,15 +212,19 @@ Session Session::load(const std::filesystem::path& path) {
     }
   }
 
-  session.out_.open(path, std::ios::binary | std::ios::app);
-  if (!session.out_) {
+  out_.open(path, std::ios::binary | std::ios::app);
+  if (!out_) {
     throw std::runtime_error(describe(path, 0, "无法以追加模式打开会话文件"));
   }
-
-  return session;
 }
 
 Session Session::create(const std::filesystem::path& path, std::string cwd, std::string id) {
+  Session session;
+  session.create_at(path, std::move(cwd), std::move(id));
+  return session;
+}
+
+void Session::create_at(const std::filesystem::path& path, std::string cwd, std::string id) {
   std::error_code ec;
   if (std::filesystem::exists(path, ec)) {
     throw std::runtime_error(describe(path, 0, "会话文件已存在"));
@@ -227,8 +236,7 @@ Session Session::create(const std::filesystem::path& path, std::string cwd, std:
     }
   }
 
-  Session session;
-  session.path_ = path;
+  path_ = path;
 
   Json header = Json::object();
   header["type"] = "session";
@@ -237,15 +245,74 @@ Session Session::create(const std::filesystem::path& path, std::string cwd, std:
   header["timestamp"] = utc_timestamp_now();
   header["cwd"] = std::move(cwd);
 
-  session.header_ = parse_header(header, path);
+  header_ = parse_header(header, path);
 
-  session.out_.open(path, std::ios::binary | std::ios::trunc);
-  if (!session.out_) {
+  out_.open(path, std::ios::binary | std::ios::trunc);
+  if (!out_) {
     throw std::runtime_error(describe(path, 0, "无法创建会话文件"));
   }
-  session.write_line(header.dump());
+  write_line(header.dump());
+}
 
-  return session;
+void Session::switch_to(const std::filesystem::path& path, std::string cwd, std::string id) {
+  if (path == path_ && !header_.id.empty()) {
+    return;
+  }
+  if (out_.is_open()) {
+    out_.close();
+  }
+  path_.clear();
+  header_ = SessionHeader{};
+  entries_.clear();
+  index_.clear();
+  children_.clear();
+  leaf_id_.clear();
+
+  std::error_code ec;
+  if (std::filesystem::exists(path, ec)) {
+    open_existing(path);
+  } else {
+    create_at(path, std::move(cwd), std::move(id));
+  }
+}
+
+void Session::create_branched_session(const std::filesystem::path& destination,
+                                      std::string_view leaf_id, std::filesystem::path cwd) const {
+  const auto path_entries = branch(leaf_id);
+  if (path_entries.empty()) {
+    throw std::runtime_error("分支 leaf 不存在: " + std::string{leaf_id});
+  }
+  std::error_code ec;
+  if (std::filesystem::exists(destination, ec)) {
+    throw std::runtime_error(describe(destination, 0, "会话文件已存在"));
+  }
+  if (destination.has_parent_path()) {
+    std::filesystem::create_directories(destination.parent_path(), ec);
+    if (ec) {
+      throw std::runtime_error("无法创建目录: " + ec.message());
+    }
+  }
+
+  Json header = Json::object();
+  header["type"] = "session";
+  header["version"] = kSessionVersion;
+  header["id"] = generate_session_id();
+  header["timestamp"] = utc_timestamp_now();
+  header["cwd"] = cwd.native();
+
+  std::ofstream out(destination, std::ios::binary | std::ios::trunc);
+  if (!out) {
+    throw std::runtime_error(describe(destination, 0, "无法创建会话文件"));
+  }
+  out << header.dump() << '\n';
+  for (const Entry* entry : path_entries) {
+    out.write(entry->raw_text().data(), static_cast<std::streamsize>(entry->raw_text().size()));
+    out << '\n';
+  }
+  out.flush();
+  if (!out) {
+    throw std::runtime_error(describe(destination, 0, "写入会话文件失败"));
+  }
 }
 
 void Session::index_entry(Entry entry) {
