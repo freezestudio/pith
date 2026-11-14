@@ -376,6 +376,73 @@ void test_follow_up() {
   check(provider.requests[1].messages.size() == 3, "follow: 第二次请求含 follow-up");
 }
 
+void test_steering_after_text_turn() {
+  TempDir dir;
+  auto session = pi::session::Session::create(dir.path / "steer-text.jsonl", "/tmp");
+  ToolRegistry tools;
+  MockProvider provider;
+
+  int requests = 0;
+  AgentLoop loop(provider, session, tools, AgentOptions{});
+  provider.handler = [&](const ChatRequest&, const std::atomic_bool*) {
+    ++requests;
+    if (requests == 1) {
+      // 模拟文本流式输出期间到达的 steering。
+      loop.steer("文本轮转向");
+      return text_reply("第一段");
+    }
+    return text_reply("第二段");
+  };
+
+  const auto result = loop.run("开始", {});
+
+  check(result.completed, "steer-text: 完成");
+  check(result.turns == 2, "steer-text: steering 开新一轮");
+  check(requests == 2, "steer-text: 两次请求");
+  check(session.size() == 4, "steer-text: user/assistant/steer/assistant");
+  check(loop.queued_count() == 0, "steer-text: steering 已消费");
+
+  const auto branch = session.active_branch();
+  if (branch.size() == 4) {
+    check(branch[2]->message().role() == "user", "steer-text: 第三条是 steering");
+    check(branch[2]->message().text() == "文本轮转向", "steer-text: steering 内容");
+    check(branch[3]->message().text() == "第二段", "steer-text: 第二轮回复");
+  }
+}
+
+void test_steering_before_follow_up() {
+  TempDir dir;
+  auto session = pi::session::Session::create(dir.path / "steer-follow.jsonl", "/tmp");
+  ToolRegistry tools;
+  MockProvider provider;
+
+  int requests = 0;
+  AgentLoop loop(provider, session, tools, AgentOptions{});
+  provider.handler = [&](const ChatRequest&, const std::atomic_bool*) {
+    ++requests;
+    if (requests == 1) {
+      loop.steer("先转向");
+      loop.follow_up("后补充");
+      return text_reply("A");
+    }
+    return text_reply(requests == 2 ? "B" : "C");
+  };
+
+  const auto result = loop.run("开始", {});
+
+  check(result.completed, "steer-follow: 完成");
+  check(result.turns == 3, "steer-follow: 三轮");
+  check(requests == 3, "steer-follow: 三次请求");
+  check(session.size() == 6, "steer-follow: 6 条消息");
+  check(loop.queued_count() == 0, "steer-follow: 队列清空");
+
+  const auto branch = session.active_branch();
+  if (branch.size() == 6) {
+    check(branch[2]->message().text() == "先转向", "steer-follow: steering 优先");
+    check(branch[4]->message().text() == "后补充", "steer-follow: follow-up 随后");
+  }
+}
+
 void test_abort() {
   TempDir dir;
   auto session = pi::session::Session::create(dir.path / "abort.jsonl", "/tmp");
@@ -563,6 +630,8 @@ int main() {
   test_bad_arguments();
   test_clear_queue();
   test_steering_interrupts_tools();
+  test_steering_after_text_turn();
+  test_steering_before_follow_up();
   test_follow_up();
   test_abort();
   test_abort_during_tools();

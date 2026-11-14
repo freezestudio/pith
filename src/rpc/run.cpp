@@ -39,7 +39,8 @@ int run(const cli::Options& options) {
   meta.model = runtime->model.id;
   meta.base_url = options.base_url_set ? options.base_url : runtime->model.base_url;
   meta.api = runtime->api;
-  meta.thinking_level = options.thinking ? options.effort : "off";
+  meta.thinking_level =
+      runtime->agent_options.thinking ? runtime->agent_options.thinking_level : "off";
   meta.context_window = runtime->model.context_window;
   meta.max_tokens = runtime->model.max_tokens;
   meta.reasoning = runtime->model.reasoning;

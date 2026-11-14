@@ -9,7 +9,9 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cerrno>
+#include <chrono>
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
@@ -25,15 +27,11 @@ namespace pi::tui {
 
 namespace {
 
-constexpr std::string_view kPrompt = "\x1b[36m\u203a \x1b[0m";
-constexpr std::size_t kPromptWidth = 2;
-
 const char* kDim = "\x1b[2m";
 const char* kCyan = "\x1b[36m";
 const char* kGreen = "\x1b[32m";
 const char* kRed = "\x1b[31m";
 const char* kYellow = "\x1b[33m";
-const char* kMagenta = "\x1b[35m";
 const char* kReset = "\x1b[0m";
 
 std::atomic_bool g_resize_pending{false};
@@ -73,6 +71,24 @@ std::string clip(std::string_view text, std::size_t max_chars) {
   return std::string{text};
 }
 
+std::string clip_display(std::string_view text, std::size_t max_width) {
+  if (max_width == 0) {
+    return {};
+  }
+  std::size_t width = 0;
+  std::size_t offset = 0;
+  while (offset < text.size()) {
+    const auto decoded = pi::utf8::decode(text, offset);
+    const std::size_t cell = static_cast<std::size_t>(pi::utf8::codepoint_width(decoded.codepoint));
+    if (width + cell > max_width) {
+      return std::string{text.substr(0, offset)} + "\u2026";
+    }
+    width += cell;
+    offset += decoded.length;
+  }
+  return std::string{text};
+}
+
 std::string one_line(std::string_view text) {
   std::string out;
   out.reserve(text.size());
@@ -96,16 +112,15 @@ std::string message_text(const agent::Json& message) {
   return out;
 }
 
-// 工具结果预览：最多 3 行，每行 160 字符。
-std::string tool_preview(const agent::Json& message) {
-  const std::string text = message_text(message);
+// 工具结果预览：最多 6 行，每行 200 字符。
+std::string output_preview(std::string_view text) {
   std::string out;
   std::size_t start = 0;
   int lines = 0;
-  while (start <= text.size() && lines < 3) {
+  while (start <= text.size() && lines < 6) {
     const std::size_t end = text.find('\n', start);
-    const std::size_t stop = end == std::string::npos ? text.size() : end;
-    std::string line = clip(one_line(std::string_view{text}.substr(start, stop - start)), 160);
+    const std::size_t stop = end == std::string_view::npos ? text.size() : end;
+    std::string line = clip(one_line(std::string_view{text}.substr(start, stop - start)), 200);
     if (!line.empty()) {
       if (!out.empty()) {
         out.push_back('\n');
@@ -113,7 +128,7 @@ std::string tool_preview(const agent::Json& message) {
       out += line;
       ++lines;
     }
-    if (end == std::string::npos) {
+    if (end == std::string_view::npos) {
       break;
     }
     start = end + 1;
@@ -121,19 +136,55 @@ std::string tool_preview(const agent::Json& message) {
   if (out.empty()) {
     return "(no output)";
   }
-  const std::size_t newlines = static_cast<std::size_t>(std::count(out.begin(), out.end(), '\n'));
-  if (text.size() > out.size() && newlines >= 2) {
+  if (text.size() > out.size() && lines >= 6) {
     out += "\n\u2026";
   }
   return out;
 }
 
+std::string trim_copy(std::string_view text) {
+  std::size_t begin = 0;
+  std::size_t end = text.size();
+  while (begin < end && (text[begin] == ' ' || text[begin] == '\t')) {
+    ++begin;
+  }
+  while (end > begin && (text[end - 1] == ' ' || text[end - 1] == '\t')) {
+    --end;
+  }
+  return std::string{text.substr(begin, end - begin)};
+}
+
+std::string lower_copy(std::string_view text) {
+  std::string out;
+  out.reserve(text.size());
+  for (unsigned char c : text) {
+    out.push_back(static_cast<char>(std::tolower(c)));
+  }
+  return out;
+}
+
+bool is_thinking_level(std::string_view level) {
+  return level == "off" || level == "minimal" || level == "low" || level == "medium" ||
+         level == "high" || level == "xhigh" || level == "max";
+}
+
+std::string provider_effort(std::string_view level) {
+  if (level == "minimal" || level == "low") {
+    return "low";
+  }
+  if (level == "xhigh" || level == "max") {
+    return "max";
+  }
+  return std::string{level};
+}
+
 } // namespace
 
 App::App(agent::AgentLoop& loop, session::Session& session, cli::Runtime& runtime,
-         context::Resources resources, std::string model, std::filesystem::path cwd)
+         context::Resources resources, std::string model, std::filesystem::path cwd,
+         std::string initial_prompt)
     : loop_(loop), session_(session), runtime_(runtime), resources_(std::move(resources)),
-      model_(std::move(model)), cwd_(std::move(cwd)) {
+      model_(std::move(model)), cwd_(std::move(cwd)), initial_prompt_(std::move(initial_prompt)) {
   color_ = std::getenv("NO_COLOR") == nullptr;
 }
 
@@ -161,28 +212,151 @@ void App::wake_main() const {
   }
 }
 
-void App::print_banner() {
-  std::lock_guard lock(io_);
-  std::cout << paint("pi_cpp", kCyan) << paint("  \u00b7  ", kDim) << model_
-            << paint("  \u00b7  ", kDim) << cwd_.native() << '\n';
-  std::cout << paint("Ctrl-C 中止  \u00b7  Ctrl-D 退出  \u00b7  /exit 退出  \u00b7  /compact "
-                     "压缩上下文  \u00b7  /session 状态",
-                     kDim)
-            << '\n';
-  std::cout.flush();
+std::size_t App::usable_width() const {
+  const std::size_t width = terminal_width();
+  return width > 1 ? width - 1 : 1;
+}
+
+StatusInfo App::status_info() const {
+  StatusInfo info;
+  const std::vector<agent::Json> messages = session_.message_snapshot();
+  for (const auto& message : messages) {
+    if (message.value("role", "") != "assistant") {
+      continue;
+    }
+    const auto usage = message.find("usage");
+    if (usage == message.end() || !usage->is_object()) {
+      continue;
+    }
+    info.input_tokens += usage->value("input", std::int64_t{0});
+    info.output_tokens += usage->value("output", std::int64_t{0});
+    info.cache_read_tokens += usage->value("cacheRead", std::int64_t{0});
+    const auto cost = usage->find("cost");
+    if (cost != usage->end() && cost->is_object()) {
+      info.cost += cost->value("total", 0.0);
+    }
+  }
+  info.context_tokens = loop_.estimated_context_tokens();
+  info.context_window = loop_.options().compaction.context_window;
+  info.auto_compaction = loop_.options().compaction.enabled;
+  info.provider = runtime_.model.provider;
+  info.model = model_;
+  info.thinking = loop_.options().thinking ? loop_.options().thinking_level : "off";
+  return info;
+}
+
+std::string App::status_line() const {
+  return format_status_line(status_info(), usable_width());
+}
+
+void App::print_resources() {
+  const std::size_t content_width = usable_width() > 2 ? usable_width() - 2 : 1;
+  const auto print_wrapped = [&](std::string_view label, const std::vector<std::string>& items) {
+    if (items.empty()) {
+      return;
+    }
+    emit_line(paint(label, kCyan));
+    std::string line = "  ";
+    bool first = true;
+    for (const auto& item : items) {
+      const std::string piece = first ? item : ", " + item;
+      if (line.size() > 2 && pi::utf8::display_width(line + piece) > content_width) {
+        emit_line(paint(line, kDim));
+        line = "  " + item;
+      } else {
+        line += piece;
+      }
+      first = false;
+    }
+    if (line != "  ") {
+      emit_line(paint(line, kDim));
+    }
+  };
+
+  if (!runtime_.context_files.empty()) {
+    emit_line(paint("[Context]", kCyan));
+    for (const auto& path : runtime_.context_files) {
+      emit_line(paint("  " + clip_display(path.native(), content_width), kDim));
+    }
+  }
+  std::vector<std::string> skills;
+  skills.reserve(resources_.skills.size());
+  for (const auto& skill : resources_.skills) {
+    skills.push_back(skill.name);
+  }
+  print_wrapped("[Skills]", skills);
+
+  std::vector<std::string> prompts;
+  prompts.reserve(resources_.templates.size());
+  for (const auto& tmpl : resources_.templates) {
+    prompts.push_back("/" + tmpl.name);
+  }
+  print_wrapped("[Prompts]", prompts);
+
+  if (runtime_.tools != nullptr) {
+    const auto specs = runtime_.tools->specs();
+    std::size_t mcp = 0;
+    for (const auto& spec : specs) {
+      if (spec.name.rfind("mcp__", 0) == 0) {
+        ++mcp;
+      }
+    }
+    if (mcp > 0) {
+      emit_line(paint("[Tools]", kCyan));
+      emit_line(paint("  " + std::to_string(specs.size() - mcp) + " built-in, " +
+                          std::to_string(mcp) + " MCP",
+                      kDim));
+    }
+  }
+  emit_line("");
+}
+
+void App::print_startup() {
+  emit_line(paint("pi_cpp", kCyan) + paint(" 0.1.0  \u00b7  ", kDim) +
+            paint(runtime_.model.provider + "/" + model_, kDim) + paint("  \u00b7  ", kDim) +
+            cwd_.native());
+  emit_line(paint(
+      "Ctrl-C 中止  \u00b7  Ctrl-D 退出  \u00b7  / 命令  \u00b7  @ 文件  \u00b7  ! bash", kDim));
+  print_resources();
+}
+
+void App::erase_footer_locked() {
+  if (working_line_) {
+    std::cout << "\r\x1b[2K";
+    working_line_ = false;
+    at_line_start_ = true;
+  }
+  if (!footer_drawn_) {
+    return;
+  }
+  // 光标停在输入行（footer 第二行）；上移一行清掉顶部分隔线与 footer。
+  std::cout << "\x1b[1A\r\x1b[J";
+  footer_drawn_ = false;
   at_line_start_ = true;
 }
 
-void App::redraw_prompt() {
+void App::draw_footer() {
   std::lock_guard lock(io_);
+  erase_footer_locked();
+  if (!at_line_start_) {
+    std::cout << '\n';
+    at_line_start_ = true;
+  }
 
-  const std::size_t width = terminal_width();
-  const std::size_t available = width > kPromptWidth ? width - kPromptWidth : 1;
+  const std::size_t width = usable_width();
+  std::string rule;
+  rule.reserve(width * 3);
+  for (std::size_t i = 0; i < width; ++i) {
+    rule += "\u2500";
+  }
+
+  std::cout << "\r\x1b[2K" << paint(rule, kDim) << '\n';
 
   const std::string& text = editor_.text();
   const std::size_t cursor = editor_.cursor();
+  const std::size_t prefix_width = 1;
+  const std::size_t available = width > prefix_width ? width - prefix_width : 1;
 
-  // 水平滚动：保证光标在可视窗口内。
   std::size_t start = 0;
   while (start < cursor && pi::utf8::display_width(
                                std::string_view{text}.substr(start, cursor - start)) >= available) {
@@ -201,58 +375,221 @@ void App::redraw_prompt() {
     end += decoded.length;
   }
 
-  std::cout << "\r\x1b[2K" << kPrompt << std::string_view{text}.substr(start, end - start);
-  const std::size_t cursor_prefix =
-      pi::utf8::display_width(std::string_view{text}.substr(start, cursor - start));
-  const std::size_t tail = used > cursor_prefix ? used - cursor_prefix : 0;
-  if (tail > 0) {
-    std::cout << "\x1b[" << tail << 'D';
+  std::cout << "\r\x1b[2K " << std::string_view{text}.substr(start, end - start) << '\n';
+  std::cout << "\r\x1b[2K" << paint(rule, kDim) << '\n';
+
+  std::size_t extra_lines = 0;
+  if (!completion_.items.empty()) {
+    const std::size_t visible = std::min<std::size_t>(completion_.items.size(), 6);
+    completion_.selected = std::min(completion_.selected, completion_.items.size() - 1);
+    const std::size_t first =
+        completion_.selected >= visible ? completion_.selected - visible + 1 : 0;
+    const std::size_t last = std::min(completion_.items.size(), first + visible);
+    for (std::size_t i = first; i < last; ++i) {
+      const bool selected = i == completion_.selected;
+      const auto& item = completion_.items[i];
+      std::string line = std::string{" "} + (selected ? "\u2192 " : "  ") + item.label;
+      if (!item.description.empty()) {
+        line += "  " + item.description;
+      }
+      std::cout << "\r\x1b[2K" << paint(clip_display(line, width), selected ? kCyan : kDim) << '\n';
+      ++extra_lines;
+    }
+    const std::string counter = "  (" + std::to_string(completion_.selected + 1) + "/" +
+                                std::to_string(completion_.items.size()) + ")";
+    std::cout << "\r\x1b[2K" << paint(counter, kDim) << '\n';
+    ++extra_lines;
+  }
+
+  if (model_picker_.active && !model_picker_.items.empty()) {
+    const std::size_t visible = std::min<std::size_t>(model_picker_.items.size(), 8);
+    model_picker_.selected = std::min(model_picker_.selected, model_picker_.items.size() - 1);
+    const std::size_t first =
+        model_picker_.selected >= visible ? model_picker_.selected - visible + 1 : 0;
+    const std::size_t last = std::min(model_picker_.items.size(), first + visible);
+    for (std::size_t i = first; i < last; ++i) {
+      const auto* item = model_picker_.items[i];
+      const bool selected = i == model_picker_.selected;
+      const bool current =
+          item->provider == runtime_.model.provider && item->id == runtime_.model.id;
+      std::string line = std::string{" "} + (selected ? "\u2192 " : "  ") +
+                         (current ? "* " : "  ") + item->provider + "/" + item->id + "  " +
+                         provider::format_token_count(item->context_window);
+      std::cout << "\r\x1b[2K"
+                << paint(clip_display(line, width), selected ? kCyan : (current ? kGreen : kDim))
+                << '\n';
+      ++extra_lines;
+    }
+    const std::string counter = "  (" + std::to_string(model_picker_.selected + 1) + "/" +
+                                std::to_string(model_picker_.items.size()) + ")";
+    std::cout << "\r\x1b[2K" << paint(counter, kDim) << '\n';
+    ++extra_lines;
+  }
+
+  std::cout << "\r\x1b[2K" << paint(clip_display(cwd_.native(), width), kDim) << '\n';
+  std::cout << "\r\x1b[2K" << status_line();
+
+  const std::size_t up = 3 + extra_lines;
+  std::cout << "\x1b[" << up << "A\r";
+  const std::size_t cursor_column =
+      prefix_width + pi::utf8::display_width(std::string_view{text}.substr(start, cursor - start));
+  if (cursor_column > 0) {
+    std::cout << "\x1b[" << cursor_column << "C";
   }
   std::cout.flush();
+  footer_drawn_ = true;
   at_line_start_ = false;
 }
 
-void App::ensure_newline() {
-  std::lock_guard lock(io_);
-  if (!at_line_start_) {
-    std::cout << '\n';
-    at_line_start_ = true;
+void App::refresh_completion() {
+  const std::string& text = editor_.text();
+  const std::size_t cursor = editor_.cursor();
+  std::size_t start = cursor;
+  while (start > 0 && text[start - 1] != ' ' && text[start - 1] != '\t') {
+    --start;
   }
-}
-
-void App::emit_text(std::string_view text) {
-  if (text.empty()) {
+  if (start < text.size() && text[start] == '@' && !file_index_ready_) {
+    file_index_ = build_file_index(cwd_);
+    file_index_ready_ = true;
+  }
+  auto state = detect_completion(text, cursor, resources_, file_index_);
+  if (!state) {
+    completion_ = CompletionState{};
     return;
   }
-  std::lock_guard lock(io_);
-  std::cout << text;
-  std::cout.flush();
-  at_line_start_ = text.back() == '\n';
+  completion_ = std::move(*state);
 }
 
-void App::emit_line(const std::string& text) {
-  std::lock_guard lock(io_);
-  std::cout << text << '\n';
-  std::cout.flush();
-  at_line_start_ = true;
-}
-
-void App::notify_abort() {
-  std::lock_guard lock(io_);
-  if (abort_notified_) {
+void App::move_completion(int delta) {
+  if (completion_.items.empty()) {
     return;
   }
-  abort_notified_ = true;
-  if (!at_line_start_) {
-    std::cout << '\n';
+  const auto size = static_cast<long long>(completion_.items.size());
+  auto index = static_cast<long long>(completion_.selected) + delta;
+  if (index < 0) {
+    index = size - 1;
+  } else if (index >= size) {
+    index = 0;
   }
-  std::cout << paint("正在中止\u2026", kYellow) << '\n';
-  std::cout.flush();
-  at_line_start_ = true;
+  completion_.selected = static_cast<std::size_t>(index);
+}
+
+bool App::apply_selected_completion() {
+  if (completion_.items.empty()) {
+    return false;
+  }
+  completion_.selected = std::min(completion_.selected, completion_.items.size() - 1);
+  const CompletionItem item = completion_.items[completion_.selected];
+  std::size_t new_cursor = editor_.cursor();
+  const std::string current = editor_.text();
+  std::string updated = apply_completion(current, editor_.cursor(), completion_, item, new_cursor);
+  editor_.set_text(std::move(updated), new_cursor);
+  refresh_completion();
+  return true;
+}
+
+void App::open_model_picker() {
+  completion_ = CompletionState{};
+  model_picker_.items = runtime_.registry.search("");
+  model_picker_.selected = 0;
+  for (std::size_t i = 0; i < model_picker_.items.size(); ++i) {
+    const auto* item = model_picker_.items[i];
+    if (item->provider == runtime_.model.provider && item->id == runtime_.model.id) {
+      model_picker_.selected = i;
+      break;
+    }
+  }
+  model_picker_.active = !model_picker_.items.empty();
+}
+
+void App::move_model_picker(int delta) {
+  if (model_picker_.items.empty()) {
+    return;
+  }
+  const auto size = static_cast<long long>(model_picker_.items.size());
+  auto index = static_cast<long long>(model_picker_.selected) + delta;
+  if (index < 0) {
+    index = size - 1;
+  } else if (index >= size) {
+    index = 0;
+  }
+  model_picker_.selected = static_cast<std::size_t>(index);
+}
+
+void App::apply_model_picker() {
+  if (!model_picker_.active || model_picker_.items.empty()) {
+    return;
+  }
+  const provider::ModelInfo* item = model_picker_.items[model_picker_.selected];
+  const std::string pattern = item->provider + "/" + item->id;
+  provider::ModelInfo selected;
+  std::string error;
+  model_picker_.active = false;
+  if (runtime_.switch_model(pattern, "", loop_.options(), selected, error)) {
+    model_ = selected.id;
+    emit_line(paint("\u2713 model \u2192 " + selected.provider + "/" + selected.id, kGreen));
+  } else {
+    emit_line(paint("\u2717 " + error, kRed));
+  }
+  ensure_blank_line();
+  draw_footer();
 }
 
 void App::handle_idle_key(const Key& key) {
   using Kind = Key::Kind;
+
+  if (model_picker_.active) {
+    if (key.kind == Kind::Up) {
+      move_model_picker(-1);
+      draw_footer();
+    } else if (key.kind == Kind::Down) {
+      move_model_picker(1);
+      draw_footer();
+    } else if (key.kind == Kind::Enter) {
+      apply_model_picker();
+    } else if (key.kind == Kind::Escape || key.kind == Kind::CtrlC) {
+      model_picker_.active = false;
+      draw_footer();
+    }
+    return;
+  }
+
+  const bool menu = !completion_.items.empty();
+
+  if (menu) {
+    if (key.kind == Kind::Up) {
+      move_completion(-1);
+      draw_footer();
+      return;
+    }
+    if (key.kind == Kind::Down) {
+      move_completion(1);
+      draw_footer();
+      return;
+    }
+    if (key.kind == Kind::Tab) {
+      apply_selected_completion();
+      draw_footer();
+      return;
+    }
+    if (key.kind == Kind::Escape) {
+      completion_ = CompletionState{};
+      draw_footer();
+      return;
+    }
+    if (key.kind == Kind::Enter) {
+      const CompletionItem item = completion_.items[completion_.selected];
+      const bool command = !item.is_directory && !item.value.empty() && item.value.front() == '/';
+      apply_selected_completion();
+      if (command) {
+        submit();
+        return;
+      }
+      draw_footer();
+      return;
+    }
+  }
+
   bool redraw = true;
 
   switch (key.kind) {
@@ -315,6 +652,7 @@ void App::handle_idle_key(const Key& key) {
     break;
   case Kind::CtrlC:
     editor_.clear();
+    completion_ = CompletionState{};
     break;
   case Kind::CtrlD:
     if (editor_.empty()) {
@@ -323,13 +661,17 @@ void App::handle_idle_key(const Key& key) {
     }
     editor_.delete_forward();
     break;
+  case Kind::Escape:
+    completion_ = CompletionState{};
+    break;
   default:
     redraw = false;
     break;
   }
 
   if (redraw) {
-    redraw_prompt();
+    refresh_completion();
+    draw_footer();
   }
 }
 
@@ -337,6 +679,7 @@ void App::handle_key(const Key& key) {
   if (running_) {
     if (key.kind == Key::Kind::CtrlC) {
       loop_.abort();
+      shell_abort_.store(true, std::memory_order_relaxed);
       notify_abort();
     }
     return;
@@ -344,24 +687,140 @@ void App::handle_key(const Key& key) {
   handle_idle_key(key);
 }
 
+void App::show_working() {
+  std::lock_guard lock(io_);
+  erase_footer_locked();
+  if (!at_line_start_) {
+    std::cout << '\n';
+    at_line_start_ = true;
+  }
+  std::cout << paint("\u280b Working", kDim) << std::flush;
+  working_line_ = true;
+  at_line_start_ = false;
+}
+
+void App::clear_working_locked() {
+  if (!working_line_) {
+    return;
+  }
+  std::cout << "\r\x1b[2K";
+  working_line_ = false;
+  at_line_start_ = true;
+}
+
+void App::emit_text(std::string_view text) {
+  if (text.empty()) {
+    return;
+  }
+  std::lock_guard lock(io_);
+  erase_footer_locked();
+  std::cout << text;
+  std::cout.flush();
+  at_line_start_ = text.back() == '\n';
+}
+
+void App::emit_indented(std::string_view text, const char* color) {
+  if (text.empty()) {
+    return;
+  }
+  std::lock_guard lock(io_);
+  erase_footer_locked();
+
+  std::string out;
+  out.reserve(text.size() + 8);
+  bool line_start = at_line_start_;
+  for (char c : text) {
+    if (line_start && c != '\n') {
+      out.push_back(' ');
+      line_start = false;
+    }
+    out.push_back(c);
+    if (c == '\n') {
+      line_start = true;
+    }
+  }
+  if (color != nullptr) {
+    std::cout << paint(out, color);
+  } else {
+    std::cout << out;
+  }
+  std::cout.flush();
+  at_line_start_ = !out.empty() && out.back() == '\n';
+}
+
+void App::emit_line(const std::string& text) {
+  std::lock_guard lock(io_);
+  erase_footer_locked();
+  std::cout << text << '\n';
+  std::cout.flush();
+  at_line_start_ = true;
+}
+
+void App::ensure_newline() {
+  std::lock_guard lock(io_);
+  erase_footer_locked();
+  if (!at_line_start_) {
+    std::cout << '\n';
+    at_line_start_ = true;
+  }
+  std::cout.flush();
+}
+
+void App::ensure_blank_line() {
+  std::lock_guard lock(io_);
+  erase_footer_locked();
+  if (!at_line_start_) {
+    std::cout << '\n';
+  }
+  std::cout << '\n';
+  std::cout.flush();
+  at_line_start_ = true;
+}
+
+void App::notify_abort() {
+  std::lock_guard lock(io_);
+  if (abort_notified_) {
+    return;
+  }
+  abort_notified_ = true;
+  erase_footer_locked();
+  if (!at_line_start_) {
+    std::cout << '\n';
+  }
+  std::cout << paint("正在中止\u2026", kYellow) << '\n';
+  std::cout.flush();
+  at_line_start_ = true;
+}
+
 void App::submit() {
+  bool command_handled = false;
+  struct RefreshFooter {
+    App& app;
+    bool& handled;
+    ~RefreshFooter() {
+      if (handled && !app.running_) {
+        app.ensure_blank_line();
+      }
+      app.prompt_dirty_.store(true, std::memory_order_relaxed);
+      app.wake_main();
+    }
+  } refresh{*this, command_handled};
+
   if (editor_.empty()) {
     return;
   }
   std::string text = editor_.take();
-  if (text == "/exit" || text == "/quit") {
+  completion_ = CompletionState{};
+  const std::string command = trim_copy(text);
+  if (command == "/exit" || command == "/quit") {
     quit_ = true;
     return;
   }
 
-  {
-    std::lock_guard lock(io_);
-    std::cout << "\r\x1b[2K" << paint("\u203a ", kCyan) << text << '\n';
-    std::cout.flush();
-    at_line_start_ = true;
-  }
+  emit_line(" " + text);
+  ensure_blank_line();
 
-  if (text == "/session") {
+  if (command == "/session") {
     const std::int64_t tokens = loop_.estimated_context_tokens();
     const std::int64_t window = loop_.options().compaction.context_window;
     const int percent = window > 0 ? static_cast<int>(tokens * 100 / window) : 0;
@@ -370,11 +829,48 @@ void App::submit() {
             std::to_string(tokens) + "/" + std::to_string(window) + " (" + std::to_string(percent) +
             "%)  \u00b7  auto-compact=" + (loop_.options().compaction.enabled ? "on" : "off"),
         kDim));
-    redraw_prompt();
+    command_handled = true;
     return;
   }
 
-  if (text == "/tree") {
+  if (command == "/hotkeys") {
+    emit_line(paint("Enter 提交  \u00b7  Ctrl-C 中止/清空  \u00b7  Ctrl-D 退出", kDim));
+    emit_line(
+        paint("\u2191/\u2193 历史  \u00b7  \u2190/\u2192 移动  \u00b7  Ctrl-A/E 行首/行尾", kDim));
+    emit_line(paint("Ctrl-K/U 删到行尾/行首  \u00b7  Ctrl-W 删词", kDim));
+    emit_line(paint("/ 命令  \u00b7  @ 文件补全  \u00b7  ! bash", kDim));
+    command_handled = true;
+    return;
+  }
+
+  if (command == "/thinking" || command.rfind("/thinking ", 0) == 0) {
+    std::string level = trim_copy(command.size() > 10 ? command.substr(10) : "");
+    level = lower_copy(level);
+    if (level.empty()) {
+      emit_line(
+          paint("当前 thinking: " +
+                    std::string{loop_.options().thinking ? loop_.options().thinking_level : "off"},
+                kDim));
+      emit_line(paint("用法: /thinking <off|minimal|low|medium|high|xhigh|max>", kDim));
+    } else if (!is_thinking_level(level)) {
+      emit_line(paint("\u2717 未知 thinking 级别: " + level, kRed));
+    } else if (level == "off") {
+      loop_.options().thinking = false;
+      loop_.options().thinking_level = "off";
+      session_.append_thinking_level("off");
+      emit_line(paint("\u2713 thinking \u2192 off", kGreen));
+    } else {
+      loop_.options().thinking = true;
+      loop_.options().thinking_level = level;
+      loop_.options().effort = provider_effort(level);
+      session_.append_thinking_level(level);
+      emit_line(paint("\u2713 thinking \u2192 " + level, kGreen));
+    }
+    command_handled = true;
+    return;
+  }
+
+  if (command == "/tree") {
     const auto& entries = session_.entries();
     std::unordered_map<std::string, std::size_t> index;
     for (std::size_t i = 0; i < entries.size(); ++i) {
@@ -397,9 +893,9 @@ void App::submit() {
       std::string preview;
       if (entry.is_message()) {
         preview = entry.message().role().empty() ? "" : std::string{entry.message().role()};
-        const std::string message_text = entry.message().text();
-        if (!message_text.empty()) {
-          preview += "  " + clip(one_line(message_text), 60);
+        const std::string message = entry.message().text();
+        if (!message.empty()) {
+          preview += "  " + clip(one_line(message), 60);
         }
       }
       const bool active = i + 1 == entries.size();
@@ -408,11 +904,11 @@ void App::submit() {
                           preview,
                       active ? kCyan : kDim));
     }
-    redraw_prompt();
+    command_handled = true;
     return;
   }
 
-  if (text == "/sessions") {
+  if (command == "/sessions") {
     const auto session_dir = runtime_.options.session_dir.empty() ? cli::default_session_dir()
                                                                   : runtime_.options.session_dir;
     const auto sessions = cli::list_sessions(session_dir, runtime_.cwd);
@@ -424,53 +920,52 @@ void App::submit() {
                       current ? kCyan : kDim));
     }
     emit_line(paint("使用 --session <id> 或 --fork <id> 打开/复制会话", kDim));
-    redraw_prompt();
+    command_handled = true;
     return;
   }
 
-  if (text == "/model" || text.rfind("/model ", 0) == 0) {
-    if (text.size() <= 6) {
-      emit_line(paint("当前模型: " + runtime_.model.provider + "/" + runtime_.model.id, kDim));
-      std::size_t shown = 0;
-      for (const auto* candidate : runtime_.registry.search("")) {
-        if (shown++ >= 20) {
-          emit_line(paint("\u2026 使用 /model <pattern> 搜索更多模型", kDim));
-          break;
-        }
-        const bool current =
-            candidate->provider == runtime_.model.provider && candidate->id == runtime_.model.id;
-        emit_line(paint(std::string{current ? "* " : "  "} + candidate->provider + "/" +
-                            candidate->id + "  " +
-                            pi::provider::format_token_count(candidate->context_window),
-                        current ? kCyan : kDim));
-      }
+  if (command == "/model" || command.rfind("/model ", 0) == 0) {
+    if (command.size() <= 6) {
+      open_model_picker();
+      return;
+    }
+    std::string pattern = trim_copy(command.substr(7));
+    provider::ModelInfo selected;
+    std::string error;
+    if (runtime_.switch_model(pattern, "", loop_.options(), selected, error)) {
+      model_ = selected.id;
+      emit_line(paint("\u2713 model \u2192 " + selected.provider + "/" + selected.id, kGreen));
     } else {
-      std::string pattern = text.substr(7);
-      while (!pattern.empty() && pattern.front() == ' ') {
-        pattern.erase(pattern.begin());
-      }
-      pi::provider::ModelInfo selected;
-      std::string error;
-      if (runtime_.switch_model(pattern, "", loop_.options(), selected, error)) {
-        model_ = selected.id;
-        emit_line(paint("\u2713 model \u2192 " + selected.provider + "/" + selected.id, kGreen));
-      } else {
-        emit_line(paint("\u2717 " + error, kRed));
-      }
+      emit_line(paint("\u2717 " + error, kRed));
     }
-    redraw_prompt();
+    command_handled = true;
     return;
   }
 
-  if (text == "/compact" || text.rfind("/compact ", 0) == 0) {
+  if (command == "/compact" || command.rfind("/compact ", 0) == 0) {
     std::string instructions;
-    if (text.size() > 9) {
-      instructions = text.substr(9);
+    if (command.size() > 9) {
+      instructions = trim_copy(command.substr(9));
     }
-    const auto outcome = loop_.compact(
-        instructions, [this](const agent::AgentEvent& event) { render_event(event); });
-    (void)outcome;
-    redraw_prompt();
+    loop_.compact(instructions, [this](const agent::AgentEvent& event) { render_event(event); });
+    command_handled = true;
+    return;
+  }
+
+  if (!command.empty() && command.front() == '!') {
+    std::string shell_command = trim_copy(command.substr(1));
+    if (shell_command.empty()) {
+      emit_line(paint("\u2717 用法: !<bash command>", kRed));
+      return;
+    }
+    running_ = true;
+    abort_notified_ = false;
+    shell_abort_.store(false, std::memory_order_relaxed);
+    if (worker_.joinable()) {
+      worker_.join();
+    }
+    show_working();
+    worker_ = std::thread([this, shell_command] { run_shell(shell_command); });
     return;
   }
 
@@ -483,12 +978,45 @@ void App::submit() {
   if (worker_.joinable()) {
     worker_.join();
   }
+  show_working();
   worker_ = std::thread([this, text] { run_agent(text); });
+}
+
+void App::run_shell(std::string command) {
+  auto* bash = runtime_.tools != nullptr ? runtime_.tools->find("bash") : nullptr;
+  if (bash == nullptr) {
+    emit_line(paint("\u2717 bash 工具不可用", kRed));
+  } else {
+    agent::ToolContext context;
+    context.cwd = cwd_;
+    context.abort = &shell_abort_;
+    const auto started = std::chrono::steady_clock::now();
+    const agent::ToolResult result = bash->execute(agent::Json{{"command", command}}, context);
+    const double seconds =
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
+    emit_line(" " + format_tool_header("bash", agent::Json{{"command", command}}));
+    emit_indented(output_preview(result.text), result.is_error ? kRed : kDim);
+    ensure_newline();
+    emit_line(paint(" Took " + format_duration(seconds), kDim));
+    ensure_blank_line();
+  }
+
+  {
+    std::lock_guard lock(io_);
+    clear_working_locked();
+  }
+  running_ = false;
+  prompt_dirty_.store(true, std::memory_order_relaxed);
+  wake_main();
 }
 
 void App::run_agent(std::string text) {
   loop_.run(std::move(text), [this](const agent::AgentEvent& event) { render_event(event); });
 
+  {
+    std::lock_guard lock(io_);
+    clear_working_locked();
+  }
   running_ = false;
   prompt_dirty_.store(true, std::memory_order_relaxed);
   wake_main();
@@ -498,78 +1026,79 @@ void App::render_event(const agent::AgentEvent& event) {
   using Kind = agent::AgentEvent::Kind;
 
   switch (event.kind) {
+  case Kind::MessageStart:
+    last_delta_channel_.clear();
+    break;
   case Kind::MessageDelta:
     if (event.channel == "text") {
-      emit_text(event.text);
+      if (last_delta_channel_ == "thinking") {
+        ensure_newline();
+      }
+      emit_indented(event.text, nullptr);
+      last_delta_channel_ = "text";
+    } else if (event.channel == "thinking") {
+      if (last_delta_channel_ == "text") {
+        ensure_newline();
+      }
+      emit_indented(event.text, kDim);
+      last_delta_channel_ = "thinking";
     }
     break;
   case Kind::MessageEnd:
+    last_delta_channel_.clear();
     if (event.message.value("role", "") == "assistant") {
-      ensure_newline();
+      ensure_blank_line();
     }
     break;
   case Kind::ToolStart: {
+    last_delta_channel_.clear();
     ensure_newline();
-    std::string args = event.tool_arguments.dump();
-    args = clip(one_line(args), 120);
-    emit_line(paint("\u23fa ", kMagenta) + paint(event.tool_name, kCyan) + " " + paint(args, kDim));
+    const std::string header = format_tool_header(event.tool_name, event.tool_arguments);
+    emit_line(" " + clip(one_line(header), usable_width() > 2 ? usable_width() - 2 : 40));
     break;
   }
   case Kind::ToolEnd: {
     ensure_newline();
     const bool is_error = event.tool_message.value("isError", false);
-    const std::string preview = tool_preview(event.tool_message);
-    const char* color = is_error ? kRed : kDim;
-    std::string block;
-    std::size_t start = 0;
-    int line = 0;
-    while (start <= preview.size()) {
-      const std::size_t end = preview.find('\n', start);
-      const std::size_t stop = end == std::string::npos ? preview.size() : end;
-      if (line != 0) {
-        block.push_back('\n');
+    const std::string preview = output_preview(message_text(event.tool_message));
+    emit_indented(preview, is_error ? kRed : kDim);
+    ensure_newline();
+    const auto details = event.tool_message.find("details");
+    if (details != event.tool_message.end() && details->is_object()) {
+      const auto wall = details->find("wallTimeSeconds");
+      if (wall != details->end() && wall->is_number()) {
+        emit_line(paint(" Took " + format_duration(wall->get<double>()), kDim));
       }
-      block += paint("  \u23bf ", color);
-      block += paint(std::string_view{preview}.substr(start, stop - start), color);
-      ++line;
-      if (end == std::string::npos) {
-        break;
-      }
-      start = end + 1;
     }
-    emit_line(block);
+    ensure_blank_line();
     break;
   }
   case Kind::CompactionStart: {
     ensure_newline();
-    emit_line(
-        paint("\u2026 \u6b63\u5728\u538b\u7f29\u4e0a\u4e0b\u6587 (" + event.reason + ")", kDim));
+    emit_line(paint("\u2026 Compacting context (" + event.reason + ")", kDim));
     break;
   }
   case Kind::CompactionEnd: {
     ensure_newline();
     if (event.aborted) {
-      emit_line(paint("\u25a0 \u538b\u7f29\u5df2\u4e2d\u6b62", kYellow));
+      emit_line(paint("\u25a0 Compaction aborted", kYellow));
     } else if (!event.error.empty()) {
       const bool nothing_to_do = event.error.find("无需操作") != std::string::npos;
       emit_line(paint(nothing_to_do ? "\u00b7 " + event.error
-                                    : "\u2717 \u538b\u7f29\u5931\u8d25: " + event.error,
+                                    : "\u2717 Compaction failed: " + event.error,
                       nothing_to_do ? kDim : kRed));
     } else {
-      emit_line(paint(
-          "\u2713 \u4e0a\u4e0b\u6587\u5df2\u538b\u7f29: " + std::to_string(event.tokens_before) +
-              " \u2192 " + std::to_string(event.tokens_after),
-          kGreen));
+      emit_line(paint("\u2713 Context compacted: " + std::to_string(event.tokens_before) +
+                          " \u2192 " + std::to_string(event.tokens_after),
+                      kGreen));
     }
     break;
   }
   case Kind::AgentEnd: {
     ensure_newline();
-    if (event.reason == "completed") {
-      emit_line(paint("\u2713 \u5b8c\u6210", kGreen));
-    } else if (event.reason == "aborted") {
-      emit_line(paint("\u25a0 \u5df2\u4e2d\u6b62", kYellow));
-    } else {
+    if (event.reason == "aborted") {
+      emit_line(paint("\u25a0 Interrupted", kYellow));
+    } else if (event.reason != "completed") {
       emit_line(paint("\u2717 " + event.error, kRed));
     }
     break;
@@ -604,8 +1133,12 @@ int App::run() {
   std::signal(SIGTERM, on_terminate);
   std::signal(SIGHUP, on_terminate);
 
-  print_banner();
-  redraw_prompt();
+  print_startup();
+  draw_footer();
+  if (!initial_prompt_.empty()) {
+    editor_.set_text(initial_prompt_, initial_prompt_.size());
+    submit();
+  }
 
   pollfd fds[2] = {};
   fds[0].fd = STDIN_FILENO;
@@ -632,12 +1165,12 @@ int App::run() {
       while (::read(wake_read_, buffer, sizeof(buffer)) > 0) {
       }
       if (prompt_dirty_.exchange(false, std::memory_order_relaxed) && !running_) {
-        redraw_prompt();
+        draw_footer();
       }
     }
 
     if (g_resize_pending.exchange(false, std::memory_order_relaxed) && !running_) {
-      redraw_prompt();
+      draw_footer();
     }
 
     if ((fds[0].revents & (POLLIN | POLLHUP)) != 0) {
@@ -661,16 +1194,22 @@ int App::run() {
     worker_.join();
   }
 
+  {
+    std::lock_guard lock(io_);
+    erase_footer_locked();
+    if (!at_line_start_) {
+      std::cout << '\n';
+      at_line_start_ = true;
+    }
+    std::cout.flush();
+  }
+
   g_wake_fd = -1;
   std::signal(SIGWINCH, SIG_DFL);
   std::signal(SIGTERM, SIG_DFL);
   std::signal(SIGHUP, SIG_DFL);
   terminal_.restore();
 
-  if (!at_line_start_) {
-    std::cout << '\n';
-    std::cout.flush();
-  }
   return 0;
 }
 

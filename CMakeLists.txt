@@ -27,6 +27,7 @@ add_library(pi_core STATIC
   src/agent/tool.cpp
   src/async/runtime.cpp
   src/cli/args.cpp
+  src/cli/file_args.cpp
   src/cli/paths.cpp
   src/cli/run.cpp
   src/cli/runtime.cpp
@@ -64,6 +65,8 @@ add_library(pi_core STATIC
   src/tool/walk.cpp
   src/tool/write.cpp
   src/tui/app.cpp
+  src/tui/completion.cpp
+  src/tui/format.cpp
   src/tui/key_parser.cpp
   src/tui/line_editor.cpp
   src/tui/run.cpp

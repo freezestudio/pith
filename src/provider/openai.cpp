@@ -81,6 +81,40 @@ Json tool_calls_of(const Json& content) {
   return calls;
 }
 
+// 失败/中止的轮次可能留下 content 为空的 assistant 消息。部分 provider 会以
+// "content or tool_calls must be set" 拒绝回放，因此发送前跳过这类消息。
+bool is_empty_assistant(const Json& message) {
+  if (message.value("role", "") != "assistant") {
+    return false;
+  }
+  const auto content = message.find("content");
+  if (content == message.end() || content->is_null()) {
+    return true;
+  }
+  if (content->is_string()) {
+    return content->get<std::string>().empty();
+  }
+  if (!content->is_array()) {
+    return true;
+  }
+  for (const auto& block : *content) {
+    if (!block.is_object()) {
+      continue;
+    }
+    const std::string type = block.value("type", "");
+    if (type == "toolCall") {
+      return false;
+    }
+    if (type == "text" && !block.value("text", "").empty()) {
+      return false;
+    }
+    if (type == "thinking" && !block.value("thinking", "").empty()) {
+      return false;
+    }
+  }
+  return true;
+}
+
 } // namespace
 
 Json to_openai_message(const Json& pi_message) {
@@ -141,6 +175,9 @@ Json build_openai_body(const Config& config, const ChatRequest& request) {
     messages.push_back(Json{{"role", "system"}, {"content", request.system}});
   }
   for (const auto& message : request.messages) {
+    if (is_empty_assistant(message)) {
+      continue;
+    }
     messages.push_back(to_openai_message(message));
   }
 

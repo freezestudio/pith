@@ -1,4 +1,5 @@
 #include "cli/args.hpp"
+#include "cli/file_args.hpp"
 #include "cli/paths.hpp"
 #include "session/store.hpp"
 
@@ -125,6 +126,67 @@ void test_basic_args() {
   check(result.options.prompt == "-p --mode", "args: -- 后全部作为 prompt");
 }
 
+void test_thinking_and_files() {
+  auto result = parse({"--thinking", "minimal", "hi"});
+  check(result.error.empty() && result.options.thinking, "args: thinking minimal");
+  check(result.options.effort == "low", "args: minimal 映射 low");
+  check(result.options.thinking_level == "minimal", "args: 保留 minimal 级别");
+  check(result.options.prompt == "hi", "args: thinking 不吞 prompt");
+
+  result = parse({"--thinking", "off", "hi"});
+  check(!result.options.thinking && result.options.thinking_level == "off", "args: thinking off");
+
+  result = parse({"--thinking=xhigh", "hi"});
+  check(result.options.thinking && result.options.effort == "max", "args: thinking xhigh 映射 max");
+  check(result.options.thinking_level == "xhigh", "args: 保留 xhigh 级别");
+
+  result = parse({"--effort", "medium", "hi"});
+  check(result.options.thinking && result.options.effort == "medium", "args: effort medium");
+  check(result.options.thinking_level == "medium", "args: effort 保留级别");
+
+  result = parse({"@a.txt", "hi"});
+  check(result.options.file_args.size() == 1 && result.options.file_args[0] == "a.txt",
+        "args: @file");
+  check(result.options.prompt == "hi", "args: @file 不进入 prompt");
+
+  result = parse({"--", "@b.txt", "hi"});
+  check(result.options.file_args.size() == 1 && result.options.file_args[0] == "b.txt",
+        "args: -- 后的 @file");
+}
+
+void test_file_args_expand() {
+  TempDir dir;
+  {
+    std::ofstream out(dir.path / "a.txt", std::ios::binary);
+    out << "CONTENT-42\n";
+  }
+  {
+    std::ofstream out(dir.path / "empty.txt", std::ios::binary);
+  }
+  {
+    std::ofstream out(dir.path / "binary.bin", std::ios::binary);
+    const char data[] = {'a', '\0', 'b'};
+    out.write(data, sizeof(data));
+  }
+
+  std::string error;
+  auto expanded = pi::cli::expand_file_args({"a.txt", "empty.txt"}, dir.path, error);
+  check(expanded.has_value(), "file: 展开成功");
+  if (expanded.has_value()) {
+    check(expanded->find("<file name=\"") != std::string::npos, "file: 带 file 标签");
+    check(expanded->find("CONTENT-42") != std::string::npos, "file: 包含内容");
+    check(expanded->find("empty.txt") == std::string::npos, "file: 跳过空文件");
+  }
+
+  error.clear();
+  expanded = pi::cli::expand_file_args({"missing.txt"}, dir.path, error);
+  check(!expanded.has_value() && error.find("不存在") != std::string::npos, "file: 缺失文件报错");
+
+  error.clear();
+  expanded = pi::cli::expand_file_args({"binary.bin"}, dir.path, error);
+  check(!expanded.has_value() && error.find("二进制") != std::string::npos, "file: 拒绝二进制");
+}
+
 void test_arg_errors() {
   check(!parse({"--nope"}).error.empty(), "args: 未知选项报错");
   check(!parse({"--mode"}).error.empty(), "args: 缺值报错");
@@ -224,6 +286,8 @@ int main() {
   test_arg_errors();
   test_paths();
   test_session_refs();
+  test_thinking_and_files();
+  test_file_args_expand();
   test_help();
 
   if (g_failures != 0) {

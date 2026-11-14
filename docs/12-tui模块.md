@@ -1,18 +1,22 @@
 # tui：main-screen 交互界面
 
-> 不使用 alt-screen：对话与工具输出按行追加到终端 scrollback，底部只有一行输入框。
-> 目标是小而稳的 REPL，而不是完整复刻 pi 的 3 万行组件树。
+> 不使用 alt-screen：对话与工具输出按行追加到终端 scrollback，底部是接近原生 pi
+> regular 模式的输入区与状态栏。目标是小而稳的 REPL，而不是完整复刻 pi 的组件树。
 
 ## 一、启动
 
 ```bash
 # 显式进入
 pi --mode tui
-pi --mode tui --session /tmp/demo.jsonl --cwd ./repo
+pi --mode tui --session <已有会话路径或 ID> --cwd ./repo
 
-# 无 prompt 且 stdin/stdout 都是 TTY 时默认进入
+# stdin/stdout 都是 TTY 时默认进入；带 prompt 作为初始消息
 pi
 pi -c
+pi "总结这个项目的结构"
+
+# 带初始文件/消息进入（同原生 pi）
+pi @README.md "总结这个项目"
 ```
 
 - 复用 print/json/rpc 的装配：provider、工具、会话、系统提示完全一致。
@@ -20,30 +24,75 @@ pi -c
 
 ## 二、界面
 
-```
-pi_cpp  ·  deepseek-flash  ·  /path/to/repo
-Ctrl-C 中止  ·  Ctrl-D 退出  ·  /exit 退出
-› 输入你的问题
+```text
+ pi_cpp 0.1.0  ·  deepseek/deepseek-flash  ·  /path/to/repo
+ Ctrl-C 中止  ·  Ctrl-D 退出  ·  / 命令  ·  @ 文件  ·  ! bash
+
+[Context]
+  ~/.pi/agent/AGENTS.md
+[Prompts]
+  /build, /code-reviewer, /plan
+
+────────────────────────────────────────────────────────────
+ 用 bash 执行 pwd
+────────────────────────────────────────────────────────────
+ → /model  <provider/model> — Select model
+   /thinking  <off|low|medium|high|max> — Set thinking level
+  (1/21)
+/path/to/repo
+↑2.3k ↓45 R3.1k CH57.0% $0.000 570k/1M (auto)   (deepseek) deepseek-flash • high
 ```
 
-- 用户输入回显为 `› 文本`；assistant 文本流式输出。
-- 工具调用显示为：
+- 启动时列出已加载的 Context / Skills / Prompts / MCP 工具数。
+- 输入区上下各有一条分隔线；空闲时展示 cwd 与原生命令状态栏。
+- 状态栏：累计 input/output/cacheRead token、上下文占用、上下文窗口、自动压缩、
+  provider / model / thinking。
+- 用户输入以单空格缩进回显；assistant 文本与 thinking 同样缩进（thinking 为暗色）。
+- 工具调用采用原生 pi 风格：
 
+```text
+ $ pwd
+ /path/to/repo
+ Took 0.0s
+
+ read /etc/hostname
+ ENOENT: no such file or directory
+
+ edit src/main.cpp
+ Successfully replaced 1 block(s)
 ```
-⏺ bash {"command":"ls"}
-  ⎿ src
-    tests
-    CMakeLists.txt
+
+- 不再输出 `⏺` / `⎿` / JSON 参数；bash 显示 `$ 命令` 与耗时，read/edit/write 显示路径。
+- 工具结果最多显示 6 行、每行 200 字符；完整内容仍在会话文件里。
+- 一轮正常结束后不再打印 `✓ 完成`；中止与错误分别显示 `■ Interrupted` / `✗ <错误>`。
+- 运行中在输出前显示 `⠋ Working`，首个 token/工具事件到达后清除。
+
+## 三、补全菜单
+
+输入 `/` 或 `@` 会打开补全菜单，条目显示在输入框下方：
+
+```text
+ /mo
+────────────────────────────────────────
+ → /model  <provider/model> — Select model
+   /web-performance-auditor  Web performance engineer …
+  (1/2)
 ```
 
-- 工具结果最多显示 3 行、每行 160 字符；完整内容仍在会话文件里，可用 read 查看。
-- 每轮结束显示 `✓ 完成` / `■ 已中止` / `✗ <错误>`，随后重新出现输入框。
+- `/`：内置命令、prompt templates、skills（`/skill:name`）。
+- `@`：当前 cwd 的文件与目录；目录带 `/`，再次补全进入下一级。
+- `↑` / `↓` 移动选择，`Tab` 应用，`Esc` 关闭。
+- `Enter`：
+  - 命令条目：应用并立即执行（与原生 pi 一致）。
+  - 文件/目录条目：先应用补全，再按一次 Enter 提交。
+- 文件索引在首次输入 `@` 时构建，跳过 `.git`、`node_modules`、`build*`、
+  `CMakeFiles` 等目录。
 
-## 三、按键
+## 四、按键
 
 | 按键 | 行为 |
 |---|---|
-| `Enter` | 提交 |
+| `Enter` | 提交；补全菜单打开时应用/执行选中项 |
 | `Ctrl-C` | 空闲：清空输入；运行中：中止当前轮 |
 | `Ctrl-D` | 空输入时退出；否则删除光标处字符 |
 | `←` / `→` | 左右移动（UTF-8 安全） |
@@ -52,68 +101,80 @@ Ctrl-C 中止  ·  Ctrl-D 退出  ·  /exit 退出
 | `Backspace` / `Delete` | 删除前/后一个码点 |
 | `Ctrl-K` / `Ctrl-U` | 删到行尾/行首 |
 | `Ctrl-W` | 删除前一个词 |
-| `↑` / `↓`、`Ctrl-P` / `Ctrl-N` | 历史记录 |
+| `↑` / `↓`、`Ctrl-P` / `Ctrl-N` | 无补全菜单时浏览历史 |
+| `Tab` / `Esc` | 应用补全 / 关闭补全 |
 | 粘贴 | 支持 bracketed paste；换行折叠为空格 |
+| `!<cmd>` | 直接执行 bash，不进入 agent |
 | `/compact [instructions]` | 手动压缩上下文 |
 | `/session` | 查看消息数、上下文占用与自动压缩状态 |
-| `/model` | 列出当前模型与前 20 个可用模型 |
-| `/model <pattern>` | 热切换模型（provider/id 或模糊匹配） |
+| `/thinking <level>` | 切换 off/minimal/low/medium/high/xhigh/max |
+| `/hotkeys` | 显示快捷键 |
+| `/model` | 打开模型选择器（↑/↓ 选择，Enter 切换，Esc 取消） |
+| `/model <pattern>` | 直接热切换模型（provider/id 或模糊匹配） |
 | `/tree` | 显示当前会话树（只读，* 为叶子） |
 | `/sessions` | 列出当前目录最近会话（只读） |
 
 输入框按显示宽度水平滚动，CJK/emoji 不会被截断或错位。
 
-## 四、实现结构
+## 五、实现结构
 
-```
+```text
 src/tui/
 ├── terminal.{hpp,cpp}     termios 原始模式 RAII、TIOCGWINSZ
 ├── key_parser.{hpp,cpp}   字节流 → 按键（CSI、bracketed paste、UTF-8 分片）
 ├── line_editor.{hpp,cpp}  纯逻辑单行编辑器 + 历史
+├── completion.{hpp,cpp}   `/` 命令与 `@` 文件补全（纯逻辑，可单测）
+├── format.{hpp,cpp}       状态栏、工具标题、耗时（纯逻辑，可单测）
 ├── app.{hpp,cpp}          main-screen 渲染、线程、信号、输入循环
 └── run.cpp                模式入口
 ```
 
-- **主线程**：`poll` stdin 与自建唤醒管道；处理按键、重绘输入框、响应 SIGWINCH。
-- **工作线程**：跑 `AgentLoop::run`，事件直接渲染到 stdout；结束时唤醒主线程。
-- 所有终端写操作共用一把 `io_` 锁，避免流式文本与输入框重绘交错。
+- **主线程**：`poll` stdin 与自建唤醒管道；处理按键、重绘底部输入区、响应 SIGWINCH。
+- **工作线程**：跑 `AgentLoop::run` 或 `!bash`，事件直接渲染到 stdout；结束时唤醒主线程。
+- 所有终端写操作共用一把 `io_` 锁，避免流式文本与输入区重绘交错。
+- 底部输入区是“多行粘性区域”：输出前上移清空，输出后重绘；不使用 alt-screen。
 - SIGWINCH/SIGTERM/SIGHUP 通过自管道唤醒，信号处理函数只做 `write` 与原子标记。
-- 退出时中止在跑任务、join 工作线程、恢复 termios。
+- 退出时中止在跑任务、join 工作线程、清空输入区、恢复 termios。
 
-## 五、渲染策略
+## 六、渲染策略
 
 - 流式文本原样追加，不解释 markdown（代码块、表格暂按纯文本显示）。
-- 输入框重绘：`\r` + `ESC[2K` 清行，再输出可视窗口；光标按显示宽度回退。
-- 历史输出不重绘，终端 resize 只影响输入框；已有行交给终端自身换行。
+- thinking 增量以暗色输出；thinking → text 切换时自动换行。
+- 状态栏指标在空闲时按会话累计 usage 与当前上下文估算实时更新；运行中不重绘。
 - `NO_COLOR` 环境变量可关闭 ANSI 颜色。
 
-## 六、测试
+## 七、测试
 
 ```bash
 ctest --test-dir build --output-on-failure
 ./build/tests/test_tui
 ```
 
-离线用例覆盖：ASCII/UTF-8 插入与退格、跨码点移动、词移动、删词、历史去重与草稿恢复、
-CSI 方向键/Delete/Home/End、UTF-8 分片、bracketed paste、单独 ESC。
+离线用例覆盖：ASCII/UTF-8 插入与退格、跨码点移动、词移动、删词、历史、CSI 按键、
+UTF-8 分片、bracketed paste、`set_text`、`/`/`@` 补全检测与过滤、文件索引、
+状态栏格式化、工具标题与耗时。
 
-真实终端冒烟（`script` 分配 pty）：
+真实终端冒烟（`tmux` / `script` 分配 pty）：
 
 ```bash
-(sleep 1; printf '只回复：OK\r'; sleep 15; printf '\x04') \
-  | script -q /dev/null ./build/pi --mode tui --no-thinking
+tmux new -d -s pi 'pi --mode tui --no-mcp'
+tmux send-keys -t pi '用 bash 执行 pwd，只回复 OK' Enter
+tmux capture-pane -p -t pi
 ```
 
-2026-11-14 实测：输入 `只回复：OK`，界面流式输出 `OK`，随后 `✓ 完成` 并重新出现输入框，
-Ctrl-D 正常退出。
+2026-11-14 实测：`/` 菜单、`@src/` 文件补全、`!pwd`、`/thinking low`、`/model`
+热切换、bash/read 工具渲染、Ctrl-C 中止、状态栏 token 统计均正常。
 
-## 七、限制
+## 八、限制
 
-- 没有 alt-screen、鼠标、搜索、主题、图片、LaTeX。
+- main-screen 模式在运行中不保持固定状态栏；状态栏在空闲时显示。
+- 终端 resize 后旧输入区可能留下少量分隔线残影；原生 fullscreen 模式不受影响。
+- 没有 alt-screen/fullscreen、鼠标、搜索、主题、图片、LaTeX。
 - 运行中除 Ctrl-C 外不接收输入（暂不支持边跑边 steer；该能力在 RPC 模式可用）。
 - 不支持多行编辑；粘贴内容折叠为单行。
 - 不做 markdown 渲染与语法高亮。
-- 斜杠命令：`/exit`、`/model`、`/compact`、`/session`，以及 skills（`/skill:name`）与 prompt templates（`/review`）。
-- 会话热切换未实现；`/tree`、`/sessions` 为只读。可用 `--session <id>` / `--fork <id>` 重新进入。
-- 历史输出无法在 resize 后重排（main-screen 的固有取舍）。
+- 斜杠命令：`/exit`、`/model`（选择器）、`/thinking`、`/compact`、`/session`、
+  `/hotkeys`，以及 skills（`/skill:name`）与 prompt templates。
+- 会话热切换未实现；`/tree`、`/sessions` 为只读。可用 `--session <id>` / `--fork <id>`
+  重新进入。
 - 暂不支持 Windows ConPTY；目标平台为 Linux/macOS 终端与 tmux。

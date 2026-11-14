@@ -1,7 +1,7 @@
 # models / skills / prompt templates
 
-> M4 的前半部分：模型注册表、模型选择 CLI、skills 与 prompt templates。
-> provider 扩展（OpenAI Responses/Google）与 MCP 仍未实现。
+> M4：模型注册表、模型选择 CLI、skills 与 prompt templates，以及 provider 扩展
+> （Responses/Gemini/Azure/Bedrock）。MCP 见 `docs/17-mcp模块.md`。
 
 ## 一、模型注册表
 
@@ -159,7 +159,7 @@ ctest --test-dir build --output-on-failure
 
 ## 五、限制
 
-- 尚未实现 Bedrock、Azure、OAuth 与更多 provider。
+- 尚未实现 OAuth、更多 provider、虚拟模型/别名。
 - models.json 的 `modelOverrides`、`compat`、`headers`、OAuth、`!command` 未实现。
 - 有 `/model` 与 RPC `set_model` 热切换；仍没有 `--models` 循环与模型选择器 UI。
 - skills/templates 不跟随 Pi packages；没有 `/reload`。

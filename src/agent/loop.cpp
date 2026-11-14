@@ -445,8 +445,11 @@ RunResult AgentLoop::run_loop(const AgentEventCallback& on_event) {
       break;
     }
 
-    // 没有工具调用：本轮结束。只有 follow-up 能再开一轮。
+    // 没有工具调用：本轮结束。steering 优先开下一轮，其次 follow-up。
     if (reply.tool_calls.empty()) {
+      if (has_steering()) {
+        continue; // 下一轮开头统一落盘 steering
+      }
       auto follow_ups = take_follow_up();
       if (follow_ups.empty()) {
         result.completed = true;

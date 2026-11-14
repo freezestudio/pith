@@ -61,7 +61,8 @@ Json agent_event_to_json(const AgentEvent& event) {
     out["type"] = "compaction_end";
     out["reason"] = event.reason;
     out["aborted"] = event.aborted;
-    out["willRetry"] = event.reason == "overflow";
+    out["willRetry"] = event.reason == "overflow" && !event.aborted && event.error.empty() &&
+                       !event.summary.empty();
     if (!event.error.empty()) {
       out["errorMessage"] = event.error;
       break;

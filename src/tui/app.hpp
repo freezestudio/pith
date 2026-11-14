@@ -1,12 +1,14 @@
 #pragma once
 
-// main-screen TUI：滚屏对话 + 单行编辑器。
+// main-screen TUI：滚屏对话 + 单行编辑器 + 原生 pi 风格底部状态栏。
 // 不使用 alt-screen，历史输出留在终端 scrollback 中。
 
 #include "agent/loop.hpp"
 #include "cli/runtime.hpp"
 #include "context/resources.hpp"
 #include "session/store.hpp"
+#include "tui/completion.hpp"
+#include "tui/format.hpp"
 #include "tui/key_parser.hpp"
 #include "tui/line_editor.hpp"
 #include "tui/terminal.hpp"
@@ -16,13 +18,15 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <vector>
 
 namespace pi::tui {
 
 class App {
 public:
   App(agent::AgentLoop& loop, session::Session& session, cli::Runtime& runtime,
-      context::Resources resources, std::string model, std::filesystem::path cwd);
+      context::Resources resources, std::string model, std::filesystem::path cwd,
+      std::string initial_prompt = {});
   ~App();
 
   App(const App&) = delete;
@@ -31,21 +35,38 @@ public:
   int run();
 
 private:
-  void print_banner();
-  void redraw_prompt();
+  void print_startup();
+  void print_resources();
+  void draw_footer();
+  void erase_footer_locked();
   void submit();
   void handle_key(const Key& key);
   void handle_idle_key(const Key& key);
 
+  void refresh_completion();
+  void move_completion(int delta);
+  bool apply_selected_completion();
+  void open_model_picker();
+  void move_model_picker(int delta);
+  void apply_model_picker();
+
   void render_event(const agent::AgentEvent& event);
   void run_agent(std::string text);
+  void run_shell(std::string command);
 
   void emit_text(std::string_view text);
+  void emit_indented(std::string_view text, const char* color);
   void emit_line(const std::string& text);
   void ensure_newline();
+  void ensure_blank_line();
   void notify_abort();
+  void show_working();
+  void clear_working_locked();
   void wake_main() const;
 
+  [[nodiscard]] StatusInfo status_info() const;
+  [[nodiscard]] std::string status_line() const;
+  [[nodiscard]] std::size_t usable_width() const;
   [[nodiscard]] std::string paint(std::string_view text, const char* code) const;
 
   agent::AgentLoop& loop_;
@@ -54,15 +75,28 @@ private:
   context::Resources resources_;
   std::string model_;
   std::filesystem::path cwd_;
+  std::string initial_prompt_;
+  std::string last_delta_channel_;
 
   RawTerminal terminal_;
   LineEditor editor_;
   KeyParser parser_;
+  CompletionState completion_;
+  struct ModelPicker {
+    bool active = false;
+    std::vector<const provider::ModelInfo*> items;
+    std::size_t selected = 0;
+  } model_picker_;
+  std::vector<std::string> file_index_;
+  bool file_index_ready_ = false;
 
   std::mutex io_;
   bool color_ = true;
   bool at_line_start_ = true;
+  bool footer_drawn_ = false;
+  bool working_line_ = false;
   std::atomic_bool running_{false};
+  std::atomic_bool shell_abort_{false};
   bool quit_ = false;
   bool abort_notified_ = false;
   std::atomic_bool prompt_dirty_{false};

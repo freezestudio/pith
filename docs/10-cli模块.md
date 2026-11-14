@@ -1,12 +1,20 @@
 # cli：print / json 模式
 
-> 把 session + agent + provider + 工具收成一个可脚本化的命令行。默认行为即 print，`--mode json` 输出事件流。
+> 把 session + agent + provider + 工具收成一个可脚本化的命令行。终端下默认进入 TUI；
+> `-p` 强制一次性输出，管道/非 TTY 自动走 print。
 
 ## 一、用法
 
 ```bash
+# 交互模式（TTY 默认；prompt 作为初始消息发送）
+pi
+pi "解释一下 src/agent/loop.cpp"
+
 # 一次性问答
 pi -p "解释一下 src/agent/loop.cpp"
+
+# 附带文件内容（@file 由 shell 作为独立参数传入）
+pi @README.md "总结这个项目"
 
 # 管道输入
 git diff | pi "总结这个改动"
@@ -17,8 +25,8 @@ pi --mode json "用 bash 执行 pwd"
 # 继续当前目录最近的会话
 pi -c "继续刚才的任务"
 
-# 指定会话文件
-pi --session /tmp/demo.jsonl "你好"
+# 指定已有的会话文件（路径必须存在；新建会话用默认路径或 --session-dir）
+pi --session /tmp/existing.jsonl "继续刚才的任务"
 
 # 列出当前目录的会话
 pi --list-sessions
@@ -46,7 +54,8 @@ pi --list-sessions
 | `--no-prompt-templates`, `-np` | 关闭模板发现 |
 | `--no-mcp` | 不启动 MCP servers |
 | `--no-thinking` | 关闭思考模式 |
-| `--effort <low\|high\|max>` | 思考强度，默认 `high` |
+| `--thinking <level>` | `off/minimal/low/medium/high/xhigh/max`；`minimal/low` 映射 low，`xhigh/max` 映射 max |
+| `--effort <level>` | `--thinking` 的别名，默认 `high` |
 | `--max-turns <n>` | agent 最大轮数，默认 50 |
 | `--context-window <n>` | 上下文窗口 token，默认 1000000 |
 | `--reserve-tokens <n>` | 压缩触发预留，默认 16384 |
@@ -54,7 +63,7 @@ pi --list-sessions
 | `--no-auto-compact` | 关闭自动压缩 |
 | `--max-retries <n>` | provider 重试次数，默认 3 |
 | `--cwd <dir>` | 工具与相对路径基准目录 |
-| `--session <path\|id>` | 指定会话文件或文件名/ID 子串 |
+| `--session <path\|id>` | 指定已有会话文件或文件名/ID 子串；不存在会报错。新建会话用默认路径、`-c` 或 `--fork` |
 | `-c, --continue` | 继续当前目录最近的会话 |
 | `--fork <path\|id>` | 复制会话到当前目录并继续（新 id/cwd） |
 | `--no-session` | 临时会话，退出时删除文件 |
@@ -62,6 +71,14 @@ pi --list-sessions
 | `--list-sessions` | 列出当前目录的会话文件 |
 | `--selftest` | 内部冒烟（SSE / UTF-8 / stdexec） |
 | `-h, --help` / `--version` | 帮助 / 版本 |
+
+### `@file` 参数
+
+- 位置参数中以 `@` 开头且长度大于 1 的项按文件处理，例如
+  `pi @README.md @src/main.cpp "总结"`。
+- 文件内容以 `<file name="绝对路径">\n内容\n</file>` 注入到首个用户消息前；
+  空文件跳过，二进制/图片暂不支持。
+- print / json / tui 支持；RPC 模式直接报错（与原生 pi 一致）。
 
 ## 三、会话路径（与 pi 一致）
 
@@ -137,7 +154,8 @@ pwd
 
 ## 七、限制
 
-- 交互界面用 `--mode tui`；无 prompt 且 stdin/stdout 都是 TTY 时默认进入（`-p` 可强制 print）。
+- 交互界面用 `--mode tui`；stdin/stdout 都是 TTY 时默认进入，带 prompt 会作为初始消息发送。
+  `-p` 强制 print/non-interactive。
 - 没有会话选择器（`--resume` 的交互列表），只能 `-c` 或显式 `--session`。
 - `--mode json` 的事件字段是本实现自定义的稳定子集，尚未与 pi 的 json 模式逐字段对拍。
 - 每次 print/json 运行只处理一轮用户输入；长驻双向控制用 `--mode rpc`，交互式 REPL 用 `--mode tui`。

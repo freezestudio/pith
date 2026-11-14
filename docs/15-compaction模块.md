@@ -132,6 +132,8 @@ ctest --test-dir build --output-on-failure
 
 - 未实现分支摘要（`/tree` 切换分支时的 `branch_summary`）。
 - 摘要只保留一次历史；再次压缩会把上次摘要放进 `<previous-summary>` 后重新生成。
+- 单轮内没有可切分的 user 消息（切点为 0）时无法压缩；单个超大工具结果导致的
+  单轮溢出只能依赖模型自身窗口，无法通过 compaction 恢复。
 - 上下文窗口来自 CLI/默认值，尚未接入模型目录（M4）。
 - 压缩期间不生成工具结果摘要的结构化 details/file lists（pi 会记录读写文件清单）。
 - 请求重试只覆盖 HTTP/传输层错误；流中途断流且已输出内容时不重试。

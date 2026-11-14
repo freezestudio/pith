@@ -29,6 +29,8 @@ struct Options {
   std::string model = "deepseek-flash";
   std::string base_url = "https://api.deepseek.com";
   std::string api_key; // 空则读 DEEPSEEK_API_KEY
+  // `@file` 参数（去掉前导 @）。
+  std::vector<std::string> file_args;
   // 是否由 CLI 显式提供；models.json 只在其未设置时生效。
   bool model_set = false;
   bool provider_set = false;
@@ -49,6 +51,9 @@ struct Options {
   std::vector<std::string> skill_paths;
   std::vector<std::string> prompt_template_paths;
   bool thinking = true;
+  // 用户选择的原始级别（off/minimal/low/medium/high/xhigh/max）。
+  std::string thinking_level = "high";
+  // 发送给 provider 的 effort（minimal→low，xhigh→max）。
   std::string effort = "high";
   int max_turns = 50;
   // 上下文压缩与 provider 重试。

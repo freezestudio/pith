@@ -32,6 +32,8 @@ public:
   // 提交：记录历史、清空缓冲并返回文本。
   std::string take();
   void clear();
+  // 补全等场景：整体替换文本并设置光标（按字节索引）。
+  void set_text(std::string text, std::size_t cursor);
 
   [[nodiscard]] const std::string& text() const noexcept { return buffer_; }
   [[nodiscard]] std::size_t cursor() const noexcept { return cursor_; }

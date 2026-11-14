@@ -2,6 +2,7 @@
 
 #include "agent/event_json.hpp"
 #include "agent/loop.hpp"
+#include "cli/file_args.hpp"
 #include "cli/paths.hpp"
 #include "cli/runtime.hpp"
 #include "context/prompt.hpp"
@@ -95,15 +96,18 @@ int run_cli(const Options& options) {
     return run_selftest();
   }
   if (options.mode == "rpc") {
+    if (!options.file_args.empty()) {
+      std::fprintf(stderr, "pi: RPC 模式不支持 @file 参数\n");
+      return 2;
+    }
     return rpc::run(options);
   }
   if (options.mode == "tui") {
     return tui::run(options);
   }
-  // 无 prompt 且两端都是终端：默认进入交互界面（pi 的默认行为）。
-  if (options.mode == "print" && !options.print_forced && options.prompt.empty() &&
-      !options.list_sessions && !options.list_models && ::isatty(STDIN_FILENO) == 1 &&
-      ::isatty(STDOUT_FILENO) == 1) {
+  // 终端下默认进入交互界面（与原生 pi 一致）；-p 强制一次性输出。
+  if (options.mode == "print" && !options.print_forced && !options.list_sessions &&
+      !options.list_models && ::isatty(STDIN_FILENO) == 1 && ::isatty(STDOUT_FILENO) == 1) {
     return tui::run(options);
   }
 
@@ -125,10 +129,22 @@ int run_cli(const Options& options) {
     return 0;
   }
 
-  std::string prompt = options.prompt;
-  if (prompt.empty() && ::isatty(STDIN_FILENO) == 0) {
-    prompt = read_stdin();
+  std::string file_text;
+  if (!options.file_args.empty()) {
+    std::string file_error;
+    auto expanded = expand_file_args(options.file_args, cwd, file_error);
+    if (!expanded) {
+      std::cerr << "pi: " << file_error << '\n';
+      return 2;
+    }
+    file_text = std::move(*expanded);
   }
+
+  std::string stdin_text;
+  if (::isatty(STDIN_FILENO) == 0) {
+    stdin_text = read_stdin();
+  }
+  std::string prompt = stdin_text + file_text + options.prompt;
   if (prompt.empty()) {
     std::cerr << "pi: 缺少 prompt\n\n" << help_text();
     return 2;

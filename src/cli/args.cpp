@@ -19,6 +19,21 @@ bool parse_int(std::string_view text, int& out) {
   return ec == std::errc{} && ptr == end;
 }
 
+bool is_thinking_level(std::string_view value) {
+  return value == "off" || value == "minimal" || value == "low" || value == "medium" ||
+         value == "high" || value == "xhigh" || value == "max";
+}
+
+std::string normalize_effort(std::string_view value) {
+  if (value == "minimal" || value == "low") {
+    return "low";
+  }
+  if (value == "xhigh" || value == "max") {
+    return "max";
+  }
+  return std::string{value};
+}
+
 } // namespace
 
 ParseResult parse_args(int argc, char** argv) {
@@ -100,10 +115,37 @@ ParseResult parse_args(int argc, char** argv) {
     }
     if (arg == "--no-thinking") {
       options.thinking = false;
+      options.thinking_level = "off";
       continue;
     }
     if (arg == "--thinking") {
       options.thinking = true;
+      if (i + 1 < argc) {
+        const std::string_view next{argv[i + 1]};
+        if (is_thinking_level(next)) {
+          ++i;
+          options.thinking_level = std::string{next};
+          if (next == "off") {
+            options.thinking = false;
+          } else {
+            options.thinking = true;
+            options.effort = normalize_effort(next);
+          }
+        }
+      }
+      continue;
+    }
+    if (arg.rfind("--thinking=", 0) == 0) {
+      const std::string_view value{arg.substr(11)};
+      if (!is_thinking_level(value)) {
+        result.error = "--thinking 只支持 off/minimal/low/medium/high/xhigh/max";
+        return result;
+      }
+      options.thinking = value != "off";
+      options.thinking_level = std::string{value};
+      if (options.thinking) {
+        options.effort = normalize_effort(value);
+      }
       continue;
     }
     if (arg == "--no-context-files" || arg == "-nc") {
@@ -116,7 +158,12 @@ ParseResult parse_args(int argc, char** argv) {
     }
     if (arg == "--") {
       for (++i; i < argc; ++i) {
-        positional.emplace_back(argv[i]);
+        const std::string rest = argv[i];
+        if (rest.size() > 1 && rest[0] == '@') {
+          options.file_args.push_back(rest.substr(1));
+        } else {
+          positional.emplace_back(rest);
+        }
       }
       break;
     }
@@ -188,11 +235,25 @@ ParseResult parse_args(int argc, char** argv) {
         continue;
       }
     }
-    if ((matched = take_value("--effort", options.effort)) != 0) {
-      if (matched < 0) {
-        return result;
+    {
+      std::string text;
+      if ((matched = take_value("--effort", text)) != 0) {
+        if (matched < 0) {
+          return result;
+        }
+        if (!is_thinking_level(text)) {
+          result.error = "--effort 只支持 off/minimal/low/medium/high/xhigh/max";
+          return result;
+        }
+        options.thinking_level = text;
+        if (text == "off") {
+          options.thinking = false;
+        } else {
+          options.thinking = true;
+          options.effort = normalize_effort(text);
+        }
+        continue;
       }
-      continue;
     }
 
     {
@@ -296,6 +357,10 @@ ParseResult parse_args(int argc, char** argv) {
       result.error = "未知选项: " + arg;
       return result;
     }
+    if (arg.size() > 1 && arg[0] == '@') {
+      options.file_args.push_back(arg.substr(1));
+      continue;
+    }
     positional.push_back(arg);
   }
 
@@ -340,8 +405,9 @@ std::string help_text() {
 
 用法：
   pi [选项] "prompt"
+  pi [选项] @prompt.md "prompt"
   echo "prompt" | pi
-  pi --mode tui            # 交互界面（无 prompt 且为终端时默认）
+  pi --mode tui            # 交互界面（TTY 默认；-p 强制一次性）
 
 选项：
   -p, --print             一次性执行并输出最终回答（默认）
@@ -366,7 +432,8 @@ std::string help_text() {
                           关闭模板发现
   --no-mcp                不启动 MCP servers
   --no-thinking           关闭思考模式
-  --effort <low|high|max> 思考强度，默认 high
+  --thinking <level>      off/minimal/low/medium/high/xhigh/max
+  --effort <level>        --thinking 的别名，默认 high
   --max-turns <n>         最大轮数，默认 50
   --context-window <n>    上下文窗口 token 数，默认 1000000
   --reserve-tokens <n>    压缩触发预留，默认 16384

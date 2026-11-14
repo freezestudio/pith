@@ -152,6 +152,17 @@ Json build_anthropic_messages(const std::vector<Json>& pi_messages) {
       continue;
     }
 
+    if (role == "assistant") {
+      // 跳过失败/中止轮次留下的空 assistant 消息，Anthropic 不接受空 content。
+      Json blocks = anthropic_content_blocks(message.value("content", Json::array()), true);
+      if (blocks.empty()) {
+        continue;
+      }
+      messages.push_back(Json{{"role", "assistant"}, {"content", std::move(blocks)}});
+      merge_tool_results = false;
+      continue;
+    }
+
     messages.push_back(to_anthropic_message(message));
     merge_tool_results = false;
   }

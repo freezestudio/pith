@@ -93,6 +93,8 @@ pi --mode rpc --session /tmp/demo.jsonl --cwd ./repo
 - stdin EOF：中止在跑任务、join 工作线程后退出；SIGINT 同样触发中止。
 - `abort` 后被中止轮次未消费的 steering / follow-up 会放回队列，下一轮开头注入
   （`get_state.pendingMessageCount` 可见）；需要丢弃时先发 `clear_queue`。
+- 每轮 assistant 回复后优先消费 steering，即使本轮没有工具调用也会自动开下一轮；
+  follow-up 仅在 steering 为空时消费。
 - 新一轮开始前自动清除 abort 标志。
 - 单进程同一时刻最多一轮 agent；新一轮必须在 `agent_settled` 之后发送。
 

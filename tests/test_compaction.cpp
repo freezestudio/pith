@@ -1,3 +1,4 @@
+#include "agent/event_json.hpp"
 #include "agent/loop.hpp"
 #include "context/compaction.hpp"
 #include "context/tokens.hpp"
@@ -154,6 +155,82 @@ void test_compact_session() {
   check(session.entries().back().is("compaction"), "compact: entry 已落盘");
 }
 
+void test_recompaction_with_previous_summary() {
+  TempDir dir;
+  auto session = pi::session::Session::create(dir.path / "recompact.jsonl", dir.path.native());
+  for (int i = 0; i < 6; ++i) {
+    session.append_message(user_message("user message " + std::to_string(i)));
+    session.append_message(assistant_message("assistant reply " + std::to_string(i)));
+  }
+
+  ScriptedProvider provider;
+  provider.handler = [](const ChatRequest&) { return summary_result(); };
+
+  CompactionSettings settings;
+  settings.enabled = true;
+  settings.context_window = 10000;
+  settings.keep_recent_tokens = 8;
+
+  const auto first = pi::context::compact_session(session, provider, settings, "", 500);
+  check(first.compacted, "recompact: 首次压缩成功");
+
+  const pi::session::Entry* kept_assistant = nullptr;
+  for (const auto& entry : session.entries()) {
+    if (entry.is_message() && entry.message().role() == "assistant") {
+      kept_assistant = &entry;
+    }
+  }
+  std::int64_t assistant_tokens = 0;
+  if (kept_assistant != nullptr) {
+    assistant_tokens = pi::context::estimate_message_tokens(kept_assistant->message().raw());
+  }
+  const Json tiny = user_message("x");
+  const std::int64_t tiny_tokens = pi::context::estimate_message_tokens(tiny);
+  session.append_message(tiny);
+
+  // 让切点恰好落在上一份 compaction 之后的第一条 user 上：
+  // tiny + 上一条 assistant 不足阈值，再加上该 user 后超过阈值。
+  settings.keep_recent_tokens = tiny_tokens + assistant_tokens + 1;
+  provider.requests.clear();
+
+  const auto second = pi::context::compact_session(session, provider, settings, "", 600);
+  check(second.compacted, "recompact: 仅有 previous summary 时仍可压缩");
+  check(second.first_kept_entry_id == first.first_kept_entry_id,
+        "recompact: 切点紧跟在上一份 compaction 之后");
+  check(!second.summary.empty(), "recompact: 生成新摘要");
+  check(provider.requests.size() == 1, "recompact: 一次摘要请求");
+  if (!provider.requests.empty() && !provider.requests[0].messages.empty()) {
+    const std::string prompt =
+        provider.requests[0].messages.front()["content"][0].value("text", "");
+    check(prompt.find("<previous-summary>") != std::string::npos,
+          "recompact: 摘要请求包含 previous summary");
+  }
+  const auto path = session.context_path();
+  check(!path.empty() && path.front()->is("compaction"), "recompact: 新 compaction 生效");
+}
+
+void test_compaction_event_will_retry() {
+  AgentEvent failed;
+  failed.kind = AgentEvent::Kind::CompactionEnd;
+  failed.reason = "overflow";
+  failed.error = "没有可摘要的消息";
+  const Json failed_json = pi::agent::agent_event_to_json(failed);
+  check(failed_json["willRetry"] == false, "event: 压缩失败时 willRetry=false");
+
+  AgentEvent threshold;
+  threshold.kind = AgentEvent::Kind::CompactionEnd;
+  threshold.reason = "threshold";
+  threshold.summary = "summary";
+  check(pi::agent::agent_event_to_json(threshold)["willRetry"] == false, "event: threshold 不重试");
+
+  AgentEvent recovered;
+  recovered.kind = AgentEvent::Kind::CompactionEnd;
+  recovered.reason = "overflow";
+  recovered.summary = "summary";
+  check(pi::agent::agent_event_to_json(recovered)["willRetry"] == true,
+        "event: overflow 成功压缩后 willRetry=true");
+}
+
 void test_auto_compaction_and_projection() {
   TempDir dir;
   auto session = pi::session::Session::create(dir.path / "s.jsonl", dir.path.native());
@@ -303,6 +380,8 @@ void test_overflow_recovery() {
 int main() {
   test_estimate();
   test_compact_session();
+  test_recompaction_with_previous_summary();
+  test_compaction_event_will_retry();
   test_auto_compaction_and_projection();
   test_length_recovery();
   test_overflow_recovery();

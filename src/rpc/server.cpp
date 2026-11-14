@@ -560,7 +560,7 @@ void Server::cmd_set_model(const Json& command, const std::string& id) {
   meta_.max_tokens = selected.max_tokens;
   meta_.reasoning = selected.reasoning;
   meta_.image_input = selected.image_input;
-  meta_.thinking_level = loop_.options().thinking ? loop_.options().effort : "off";
+  meta_.thinking_level = loop_.options().thinking ? loop_.options().thinking_level : "off";
   respond(id, "set_model", model_object());
 }
 

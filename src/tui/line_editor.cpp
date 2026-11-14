@@ -2,6 +2,7 @@
 
 #include "util/utf8.hpp"
 
+#include <algorithm>
 #include <cstddef>
 #include <utility>
 
@@ -169,6 +170,12 @@ std::string LineEditor::take() {
 void LineEditor::clear() {
   buffer_.clear();
   cursor_ = 0;
+  reset_history_cursor();
+}
+
+void LineEditor::set_text(std::string text, std::size_t cursor) {
+  buffer_ = std::move(text);
+  cursor_ = std::min(cursor, buffer_.size());
   reset_history_cursor();
 }
 

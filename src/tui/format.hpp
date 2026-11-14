@@ -1,0 +1,39 @@
+#pragma once
+
+// TUI 文本格式：原生 pi 风格的底部状态栏、工具标题与耗时。
+// 纯函数，便于单测。
+
+#include "provider/types.hpp"
+
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <string_view>
+
+namespace pi::tui {
+
+struct StatusInfo {
+  std::int64_t input_tokens = 0;
+  std::int64_t output_tokens = 0;
+  std::int64_t cache_read_tokens = 0;
+  double cost = 0.0;
+  std::int64_t context_tokens = 0;
+  std::int64_t context_window = 0;
+  bool auto_compaction = true;
+  std::string provider;
+  std::string model;
+  std::string thinking;
+};
+
+// 1000 进制，小写 k/M，去掉多余的 .0。
+[[nodiscard]] std::string format_short_count(std::int64_t value);
+
+// 单行状态栏，左侧指标右对齐到 width。
+[[nodiscard]] std::string format_status_line(const StatusInfo& info, std::size_t width);
+
+// 原生风格的工具标题：`$ cmd`、`read path`、`grep pattern` 等。
+[[nodiscard]] std::string format_tool_header(std::string_view name, const provider::Json& args);
+
+[[nodiscard]] std::string format_duration(double seconds);
+
+} // namespace pi::tui

@@ -1,8 +1,14 @@
+#include "tui/completion.hpp"
+#include "tui/format.hpp"
 #include "tui/key_parser.hpp"
 #include "tui/line_editor.hpp"
 
+#include <algorithm>
+#include <chrono>
 #include <cstdio>
+#include <filesystem>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace {
@@ -41,6 +47,11 @@ void test_editor_basic() {
   editor.move_end();
   editor.delete_to_start();
   check(editor.empty() && editor.cursor() == 0, "editor: Ctrl-U");
+
+  editor.set_text("hello", 2);
+  check(editor.text() == "hello" && editor.cursor() == 2, "editor: set_text");
+  editor.insert("X");
+  check(editor.text() == "heXllo", "editor: set_text 后插入");
 }
 
 void test_editor_utf8() {
@@ -153,6 +164,146 @@ void test_key_parser() {
         "keys: bracketed paste 折叠换行");
 }
 
+void test_completion() {
+  pi::context::Resources resources;
+  resources.templates.push_back(
+      pi::context::PromptTemplate{"review", "Review staged changes", "[focus]", "body", {}});
+  resources.skills.push_back(pi::context::Skill{"pdf-tools", "Extract text from PDF", {}});
+  const std::vector<std::string> files = {"README.md", "docs/guide.md", "src/", "src/agent/",
+                                          "src/main.cpp"};
+
+  auto slash = pi::tui::detect_completion("/mo", 3, resources, files);
+  check(slash.has_value() && !slash->is_file, "completion: /mo 是命令");
+  if (slash.has_value() && !slash->items.empty()) {
+    check(slash->items.front().label == "/model", "completion: /mo 首选 /model");
+  }
+
+  auto all = pi::tui::detect_completion("/", 1, resources, files);
+  check(all.has_value(), "completion: / 有命令");
+  bool has_review = false;
+  bool has_skill = false;
+  if (all.has_value()) {
+    for (const auto& item : all->items) {
+      has_review = has_review || item.label == "/review";
+      has_skill = has_skill || item.label == "/skill:pdf-tools";
+    }
+  }
+  check(has_review, "completion: 包含模板");
+  check(has_skill, "completion: 包含 skill");
+
+  auto at = pi::tui::detect_completion("hello @RE", 9, resources, files);
+  check(at.has_value() && at->is_file, "completion: @ 是文件");
+  if (at.has_value() && !at->items.empty()) {
+    check(at->items.front().value == "@README.md", "completion: @RE 命中 README");
+    std::size_t cursor = 0;
+    const std::string applied =
+        pi::tui::apply_completion("hello @RE", 9, *at, at->items.front(), cursor);
+    check(applied == "hello @README.md ", "completion: 文件补全后加空格");
+    check(cursor == applied.size(), "completion: 光标在补全后");
+  }
+
+  auto nested = pi::tui::detect_completion("@src/", 5, resources, files);
+  check(nested.has_value() && !nested->items.empty(), "completion: @src/ 列出子项");
+  if (nested.has_value() && !nested->items.empty()) {
+    check(nested->items.front().value == "@src/agent/", "completion: 目录优先");
+  }
+
+  auto directory = pi::tui::detect_completion("@src", 4, resources, files);
+  check(directory.has_value() && !directory->items.empty(), "completion: @src 命中目录");
+  if (directory.has_value() && !directory->items.empty()) {
+    check(directory->items.front().value == "@src/", "completion: 目录首选");
+    std::size_t cursor = 0;
+    const std::string applied =
+        pi::tui::apply_completion("@src", 4, *directory, directory->items.front(), cursor);
+    check(applied == "@src/", "completion: 目录补全不加空格");
+  }
+}
+
+void test_file_index() {
+  namespace fs = std::filesystem;
+  const fs::path dir =
+      fs::temp_directory_path() /
+      ("pi-tui-index-" +
+       std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+  fs::create_directories(dir / "src" / "agent");
+  fs::create_directories(dir / ".git");
+  fs::create_directories(dir / "build");
+  std::FILE* file = std::fopen((dir / "README.md").string().c_str(), "w");
+  if (file != nullptr) {
+    std::fputs("hi", file);
+    std::fclose(file);
+  }
+  file = std::fopen((dir / "src" / "main.cpp").string().c_str(), "w");
+  if (file != nullptr) {
+    std::fputs("int main(){}", file);
+    std::fclose(file);
+  }
+  file = std::fopen((dir / ".git" / "config").string().c_str(), "w");
+  if (file != nullptr) {
+    std::fputs("x", file);
+    std::fclose(file);
+  }
+  file = std::fopen((dir / "build" / "out.o").string().c_str(), "w");
+  if (file != nullptr) {
+    std::fputs("x", file);
+    std::fclose(file);
+  }
+
+  const auto index = pi::tui::build_file_index(dir);
+  auto contains = [&](std::string_view value) {
+    return std::find(index.begin(), index.end(), value) != index.end();
+  };
+  check(contains("README.md"), "index: 包含普通文件");
+  check(contains("src/"), "index: 包含目录");
+  check(contains("src/main.cpp"), "index: 包含子文件");
+  check(!contains(".git/"), "index: 跳过 .git");
+  check(!contains("build/"), "index: 跳过 build");
+
+  std::error_code ec;
+  fs::remove_all(dir, ec);
+}
+
+void test_format() {
+  using pi::tui::format_duration;
+  using pi::tui::format_short_count;
+  using pi::tui::format_status_line;
+  using pi::tui::format_tool_header;
+  using pi::tui::StatusInfo;
+
+  check(format_short_count(145) == "145", "format: 小数字");
+  check(format_short_count(2300) == "2.3k", "format: k");
+  check(format_short_count(1'000'000) == "1M", "format: M");
+  check(format_duration(0.04) == "0.0s", "format: 秒");
+  check(format_duration(61.2) == "1m01s", "format: 分钟");
+
+  StatusInfo info;
+  info.input_tokens = 2300;
+  info.output_tokens = 45;
+  info.cache_read_tokens = 3100;
+  info.cost = 0.001;
+  info.context_tokens = 570000;
+  info.context_window = 1'000'000;
+  info.provider = "deepseek";
+  info.model = "deepseek-flash";
+  info.thinking = "high";
+  const std::string line = format_status_line(info, 110);
+  check(line.find("\u21912.3k") != std::string::npos, "status: input");
+  check(line.find("\u219345") != std::string::npos, "status: output");
+  check(line.find("R3.1k") != std::string::npos, "status: cache");
+  check(line.find("CH57.0%") != std::string::npos, "status: context %");
+  check(line.find("$0.001") != std::string::npos, "status: cost");
+  check(line.find("(auto)") != std::string::npos, "status: auto compact");
+  check(line.find("(deepseek) deepseek-flash \u2022 high") != std::string::npos, "status: model");
+
+  check(format_tool_header("bash", pi::provider::Json{{"command", "pwd"}}) == "$ pwd",
+        "tool: bash");
+  check(format_tool_header("read", pi::provider::Json{{"path", "a.txt"}}) == "read a.txt",
+        "tool: read");
+  check(format_tool_header("grep", pi::provider::Json{{"pattern", "foo"}, {"path", "src"}}) ==
+            "grep foo in src",
+        "tool: grep");
+}
+
 } // namespace
 
 int main() {
@@ -161,6 +312,9 @@ int main() {
   test_editor_words();
   test_editor_history();
   test_key_parser();
+  test_completion();
+  test_file_index();
+  test_format();
 
   if (g_failures != 0) {
     std::fprintf(stderr, "%d 项失败\n", g_failures);

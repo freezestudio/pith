@@ -16,6 +16,7 @@
 #include <filesystem>
 #include <memory>
 #include <optional>
+#include <vector>
 
 namespace pi::cli {
 
@@ -36,6 +37,7 @@ struct Runtime {
   provider::ModelRegistry registry;
   Options options;
   context::Resources resources;
+  std::vector<std::filesystem::path> context_files;
   std::shared_ptr<mcp::Manager> mcp;
   std::unique_ptr<session::Session> session;
   std::shared_ptr<provider::RelayProvider> provider;

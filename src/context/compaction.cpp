@@ -199,20 +199,10 @@ CompactionResult compact_session(session::Session& session, provider::Provider& 
     return result;
   }
 
-  std::size_t messages_before = 0;
-  for (std::size_t i = 0; i < cut; ++i) {
-    const session::Entry* entry = entries[i];
-    if (entry->is_message() && entry->message().raw().value("role", "") != "system") {
-      ++messages_before;
-    }
-  }
-  if (messages_before == 0) {
-    result.error = "没有可摘要的消息";
-    return result;
-  }
-
   std::string conversation = serialize_conversation(entries, cut);
-  if (conversation.empty()) {
+  // 切点紧跟在上一份 compaction 之后时，可摘要内容只有 previous_summary；
+  // 仍应允许再压缩，而不是报“没有可摘要的消息”。
+  if (conversation.empty() && previous_summary.empty()) {
     result.error = "没有可摘要的消息";
     return result;
   }

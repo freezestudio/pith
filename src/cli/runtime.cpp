@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <string>
+#include <string_view>
 
 namespace pi::cli {
 
@@ -27,6 +28,16 @@ std::string canonical_api(std::string api) {
     return "anthropic-messages";
   }
   return api;
+}
+
+std::string normalize_thinking_effort(std::string_view level) {
+  if (level == "minimal" || level == "low") {
+    return "low";
+  }
+  if (level == "xhigh" || level == "max") {
+    return "max";
+  }
+  return std::string{level};
 }
 
 struct ProviderBuild {
@@ -253,15 +264,20 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
   }
 
   const context::Prompt prompt = context::build_prompt(prompt_options);
-
-  bool thinking = options.thinking && runtime.model.reasoning;
-  std::string effort = options.effort;
-  if (!resolved.thinking_level.empty()) {
-    effort = resolved.thinking_level;
-    thinking = thinking && effort != "off";
+  runtime.context_files.reserve(prompt.context_files.size());
+  for (const auto& file : prompt.context_files) {
+    runtime.context_files.push_back(file.path);
   }
 
-  const std::string thinking_level = thinking ? effort : "off";
+  std::string level = options.thinking_level;
+  std::string effort = options.effort;
+  if (!resolved.thinking_level.empty()) {
+    level = resolved.thinking_level;
+    effort = normalize_thinking_effort(level);
+  }
+  bool thinking = options.thinking && runtime.model.reasoning && level != "off";
+
+  const std::string thinking_level = thinking ? level : "off";
   context::ensure_selection(*runtime.session, runtime.model.provider, runtime.model.id,
                             thinking_level);
   context::ensure_system_prompt(*runtime.session, prompt, tool_specs);
@@ -270,6 +286,7 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
   agent_options.system = prompt.render();
   agent_options.thinking = thinking;
   agent_options.effort = effort;
+  agent_options.thinking_level = thinking_level;
   agent_options.max_turns = options.max_turns;
   agent_options.cwd = runtime.cwd;
   agent_options.compaction.enabled = options.auto_compaction;
@@ -309,19 +326,21 @@ bool Runtime::switch_model(const std::string& pattern, const std::string& provid
   model = *resolved.model;
   api = build.api_name;
 
-  bool thinking = options.thinking && model.reasoning;
-  std::string effort = options.effort;
+  std::string level = loop_options.thinking ? loop_options.thinking_level : "off";
+  std::string effort = loop_options.effort;
   if (!resolved.thinking_level.empty()) {
-    effort = resolved.thinking_level;
-    thinking = thinking && effort != "off";
+    level = resolved.thinking_level;
+    effort = normalize_thinking_effort(level);
   }
+  bool thinking = level != "off" && model.reasoning;
 
+  const std::string thinking_level = thinking ? level : "off";
   loop_options.thinking = thinking;
   loop_options.effort = effort;
+  loop_options.thinking_level = thinking_level;
   loop_options.compaction.context_window =
       options.context_window_set ? options.context_window : model.context_window;
 
-  const std::string thinking_level = thinking ? effort : "off";
   context::ensure_selection(*session, model.provider, model.id, thinking_level);
 
   selected = model;

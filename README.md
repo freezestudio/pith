@@ -19,9 +19,9 @@ pi（https://pi.dev）核心功能的 C++ 移植版。保留上游 MIT 声明，
 - [x] Skills 与 prompt templates（发现、system prompt、`/skill:name` 与模板展开）
 - [x] MCP stdio / streamable HTTP（tools + resources，`mcp__server__tool`）
 - [x] 工具七件套（read/write/edit/bash/grep/find/ls，含单测与真实闭环）
-- [x] CLI（print / json、会话续写、SIGINT 中止）
+- [x] CLI（print / json、`@file`、会话续写、SIGINT 中止）
 - [x] RPC 模式（JSONL stdio，prompt/steer/abort/状态查询，含单测与真实冒烟）
-- [x] TUI（main-screen：流式输出 + UTF-8 行编辑 + 历史，含单测与真实终端冒烟）
+- [x] TUI（main-screen：原生 pi 风格状态栏、`/`/`@` 补全、`!bash`、工具渲染、流式输出，含单测与真实终端冒烟）
 
 ## 依赖
 

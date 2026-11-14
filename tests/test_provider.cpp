@@ -586,6 +586,48 @@ void test_session_message() {
   check(broken.parsed_arguments().contains("__raw"), "session msg: 坏参数保留原文");
 }
 
+void test_empty_assistant_replay() {
+  Config config;
+  config.api_key = "k";
+  config.model = "m";
+
+  ChatRequest request;
+  request.messages = {
+      Json{{"role", "user"}, {"content", Json::array({Json{{"type", "text"}, {"text", "hi"}}})}},
+      // 真实 pi 会话中失败/中止轮次可能留下空 assistant。
+      Json{{"role", "assistant"},
+           {"content", Json::array()},
+           {"stopReason", "error"},
+           {"errorMessage", "Invalid URL"}},
+      Json{{"role", "user"}, {"content", Json::array({Json{{"type", "text"}, {"text", "again"}}})}},
+  };
+
+  const Json openai = pi::provider::build_openai_body(config, request);
+  check(openai["messages"].size() == 2, "empty assistant: openai 跳过空 assistant");
+
+  const Json anthropic = pi::provider::build_anthropic_body(config, request);
+  check(anthropic["messages"].size() == 2, "empty assistant: anthropic 跳过空 assistant");
+
+  const Json responses = pi::provider::build_responses_body(config, request);
+  check(responses["input"].size() == 2, "empty assistant: responses 跳过空 assistant");
+
+  const Json google = pi::provider::build_google_body(config, request);
+  check(google["contents"].size() == 2, "empty assistant: google 跳过空 assistant");
+
+  const Json bedrock = pi::provider::build_bedrock_body(request);
+  check(bedrock["messages"].size() == 2, "empty assistant: bedrock 跳过空 assistant");
+
+  // 只有 toolCall、没有文本的 assistant 必须保留。
+  ChatRequest with_tool = request;
+  with_tool.messages[1]["content"] = Json::array({Json{{"type", "toolCall"},
+                                                       {"id", "call_1"},
+                                                       {"name", "get_weather"},
+                                                       {"arguments", Json::object()}}});
+  const Json openai_tool = pi::provider::build_openai_body(config, with_tool);
+  check(openai_tool["messages"].size() == 3, "empty assistant: toolCall 消息保留");
+  check(openai_tool["messages"][1].contains("tool_calls"), "empty assistant: tool_calls 保留");
+}
+
 void test_new_providers_http() {
   Config config;
   config.api_key = "k";
@@ -925,6 +967,7 @@ int main() {
   test_openai_request();
   test_anthropic_request();
   test_session_message();
+  test_empty_assistant_replay();
   test_new_providers_http();
   test_relay_provider();
   test_azure_http();

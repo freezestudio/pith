@@ -70,6 +70,8 @@ struct AgentOptions {
   std::string system;
   bool thinking = true;
   std::string effort = "high";
+  // 用户选择的原始 thinking 级别（用于状态栏/RPC），effort 为 provider 映射值。
+  std::string thinking_level = "high";
   std::int64_t max_tokens = 0;
   int max_turns = 50;
   // 工具的工作目录；空表示进程当前目录。
