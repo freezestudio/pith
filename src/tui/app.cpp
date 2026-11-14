@@ -1,5 +1,6 @@
 #include "tui/app.hpp"
 
+#include "cli/paths.hpp"
 #include "util/utf8.hpp"
 
 #include <fcntl.h>
@@ -16,6 +17,7 @@
 #include <iostream>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -368,6 +370,60 @@ void App::submit() {
             std::to_string(tokens) + "/" + std::to_string(window) + " (" + std::to_string(percent) +
             "%)  \u00b7  auto-compact=" + (loop_.options().compaction.enabled ? "on" : "off"),
         kDim));
+    redraw_prompt();
+    return;
+  }
+
+  if (text == "/tree") {
+    const auto& entries = session_.entries();
+    std::unordered_map<std::string, std::size_t> index;
+    for (std::size_t i = 0; i < entries.size(); ++i) {
+      index.emplace(std::string{entries[i].id()}, i);
+    }
+    emit_line(paint("会话树（* = 当前叶子）", kDim));
+    std::size_t shown = 0;
+    for (std::size_t i = 0; i < entries.size(); ++i) {
+      if (shown++ >= 100) {
+        emit_line(paint("\u2026 仅显示前 100 条", kDim));
+        break;
+      }
+      const auto& entry = entries[i];
+      std::size_t depth = 0;
+      auto parent = entry.parent_id();
+      while (parent && index.contains(std::string{*parent}) && depth < 32) {
+        ++depth;
+        parent = entries[index[std::string{*parent}]].parent_id();
+      }
+      std::string preview;
+      if (entry.is_message()) {
+        preview = entry.message().role().empty() ? "" : std::string{entry.message().role()};
+        const std::string message_text = entry.message().text();
+        if (!message_text.empty()) {
+          preview += "  " + clip(one_line(message_text), 60);
+        }
+      }
+      const bool active = i + 1 == entries.size();
+      emit_line(paint(std::string(active ? "* " : "  ") + std::string(depth * 2, ' ') +
+                          std::string{entry.id()} + "  " + std::string{entry.type()} + "  " +
+                          preview,
+                      active ? kCyan : kDim));
+    }
+    redraw_prompt();
+    return;
+  }
+
+  if (text == "/sessions") {
+    const auto session_dir = runtime_.options.session_dir.empty() ? cli::default_session_dir()
+                                                                  : runtime_.options.session_dir;
+    const auto sessions = cli::list_sessions(session_dir, runtime_.cwd);
+    emit_line(paint("当前目录会话（* = 当前）", kDim));
+    std::size_t shown = 0;
+    for (auto it = sessions.rbegin(); it != sessions.rend() && shown < 20; ++it, ++shown) {
+      const bool current = *it == runtime_.session_path;
+      emit_line(paint(std::string{current ? "* " : "  "} + it->filename().native(),
+                      current ? kCyan : kDim));
+    }
+    emit_line(paint("使用 --session <id> 或 --fork <id> 打开/复制会话", kDim));
     redraw_prompt();
     return;
   }

@@ -54,8 +54,10 @@ pi --list-sessions
 | `--no-auto-compact` | 关闭自动压缩 |
 | `--max-retries <n>` | provider 重试次数，默认 3 |
 | `--cwd <dir>` | 工具与相对路径基准目录 |
-| `--session <path>` | 指定会话；不存在则创建 |
+| `--session <path\|id>` | 指定会话文件或文件名/ID 子串 |
 | `-c, --continue` | 继续当前目录最近的会话 |
+| `--fork <path\|id>` | 复制会话到当前目录并继续（新 id/cwd） |
+| `--no-session` | 临时会话，退出时删除文件 |
 | `--session-dir <dir>` | 会话根目录，默认 `~/.pi/agent/sessions` |
 | `--list-sessions` | 列出当前目录的会话文件 |
 | `--selftest` | 内部冒烟（SSE / UTF-8 / stdexec） |

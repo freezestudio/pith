@@ -10,7 +10,7 @@ pi（https://pi.dev）核心功能的 C++ 移植版。保留上游 MIT 声明，
 - [x] stdexec 薄封装（线程池 / sender / parallel_map）
 - [x] SSE 增量解析（含单测）
 - [x] UTF-8 显示宽度（CJK / emoji / 组合字符，含单测）
-- [x] 会话树（JSONL v3，读写/分支/逐字节兼容，含单测）
+- [x] 会话树（JSONL v3，读写/分支/逐字节兼容；`--session <id>`、`--fork`、`--no-session`）
 - [x] agent loop（多轮工具闭环、steering/follow-up/abort，含单测与真实端到端）
 - [x] provider（OpenAI 兼容 + Anthropic + OpenAI Responses + Google Gemini，含重试）
 - [x] 上下文（默认 system prompt、AGENTS.md/CLAUDE.md、system/model/thinking 转录条目）

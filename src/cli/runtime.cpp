@@ -99,9 +99,43 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
   const std::filesystem::path session_dir =
       options.session_dir.empty() ? default_session_dir() : options.session_dir;
 
-  if (!options.session_path.empty()) {
-    runtime.session_path = options.session_path.is_absolute() ? options.session_path
-                                                              : runtime.cwd / options.session_path;
+  if (options.no_session) {
+    runtime.session_path = std::filesystem::temp_directory_path() /
+                           ("pi-session-" + session::generate_session_id() + ".jsonl");
+    runtime.cleanup_session = true;
+  } else if (!options.fork_ref.empty()) {
+    std::string error;
+    const auto source =
+        resolve_session_reference(session_dir, runtime.cwd, options.fork_ref, error);
+    if (!source) {
+      std::fprintf(stderr, "pi: %s\n", error.c_str());
+      exit_code = 1;
+      return std::nullopt;
+    }
+    runtime.session_path = new_session_path(session_dir, runtime.cwd);
+    try {
+      fork_session(*source, runtime.session_path, runtime.cwd);
+    } catch (const std::exception& e) {
+      std::fprintf(stderr, "pi: fork 失败: %s\n", e.what());
+      exit_code = 1;
+      return std::nullopt;
+    }
+  } else if (!options.session_path.empty()) {
+    const auto direct = options.session_path.is_absolute() ? options.session_path
+                                                           : runtime.cwd / options.session_path;
+    if (std::filesystem::exists(direct)) {
+      runtime.session_path = direct;
+    } else {
+      std::string error;
+      const auto resolved =
+          resolve_session_reference(session_dir, runtime.cwd, options.session_path.native(), error);
+      if (!resolved) {
+        std::fprintf(stderr, "pi: %s\n", error.c_str());
+        exit_code = 1;
+        return std::nullopt;
+      }
+      runtime.session_path = *resolved;
+    }
   } else if (options.continue_latest) {
     const auto latest = latest_session(session_dir, runtime.cwd);
     if (!latest) {
@@ -230,6 +264,14 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
   runtime.agent_options = std::move(agent_options);
 
   return runtime;
+}
+
+Runtime::~Runtime() {
+  if (cleanup_session) {
+    session.reset();
+    std::error_code ec;
+    std::filesystem::remove(session_path, ec);
+  }
 }
 
 bool Runtime::switch_model(const std::string& pattern, const std::string& provider_filter,

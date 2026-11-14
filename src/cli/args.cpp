@@ -73,6 +73,10 @@ ParseResult parse_args(int argc, char** argv) {
       options.list_sessions = true;
       continue;
     }
+    if (arg == "--no-session") {
+      options.no_session = true;
+      continue;
+    }
     if (arg == "--list-models") {
       options.list_models = true;
       continue;
@@ -200,6 +204,13 @@ ParseResult parse_args(int argc, char** argv) {
         options.session_path = text;
         continue;
       }
+      if ((matched = take_value("--fork", text)) != 0) {
+        if (matched < 0) {
+          return result;
+        }
+        options.fork_ref = text;
+        continue;
+      }
       if ((matched = take_value("--cwd", text)) != 0) {
         if (matched < 0) {
           return result;
@@ -313,6 +324,11 @@ ParseResult parse_args(int argc, char** argv) {
     result.error = "--max-retries 不能为负数";
   } else if (options.continue_latest && !options.session_path.empty()) {
     result.error = "--continue 与 --session 不能同时使用";
+  } else if (!options.fork_ref.empty() &&
+             (!options.session_path.empty() || options.continue_latest || options.no_session)) {
+    result.error = "--fork 不能与 --session/--continue/--no-session 同时使用";
+  } else if (options.no_session && (!options.session_path.empty() || options.continue_latest)) {
+    result.error = "--no-session 不能与 --session/--continue 同时使用";
   }
 
   return result;
@@ -358,8 +374,10 @@ std::string help_text() {
   --no-auto-compact       关闭自动上下文压缩
   --max-retries <n>       provider 重试次数，默认 3
   --cwd <dir>             工具与相对路径的基准目录
-  --session <path>        指定会话文件（不存在则创建）
+  --session <path|id>     指定会话（路径或文件名/ID 子串）
   -c, --continue          继续当前目录最近的会话
+  --fork <path|id>        复制会话到当前目录并继续
+  --no-session            不持久化会话（临时文件，退出删除）
   --list-sessions         列出当前目录的会话
   --session-dir <dir>     会话根目录，默认 ~/.pi/agent/sessions
   --selftest              运行内部冒烟测试

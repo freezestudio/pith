@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace pi::cli {
@@ -23,5 +24,16 @@ list_sessions(const std::filesystem::path& session_dir, const std::filesystem::p
 
 [[nodiscard]] std::optional<std::filesystem::path>
 latest_session(const std::filesystem::path& session_dir, const std::filesystem::path& cwd);
+
+// 解析 --session / --fork 的引用：绝对路径、相对 cwd 路径，或在
+// session_dir 下按文件名/ID 子串匹配。多义时返回 nullopt 并写 error。
+[[nodiscard]] std::optional<std::filesystem::path>
+resolve_session_reference(const std::filesystem::path& session_dir,
+                          const std::filesystem::path& cwd, std::string_view reference,
+                          std::string& error);
+
+// 复制整个会话到 dest，写入新的 session id/timestamp/cwd。失败抛异常。
+void fork_session(const std::filesystem::path& source, const std::filesystem::path& dest,
+                  const std::filesystem::path& cwd);
 
 } // namespace pi::cli

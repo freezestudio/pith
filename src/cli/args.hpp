@@ -19,7 +19,9 @@ struct Options {
   std::string provider;
 
   std::filesystem::path session_path;
+  std::string fork_ref;
   bool continue_latest = false;
+  bool no_session = false;
   bool list_sessions = false;
   bool list_models = false;
   std::string list_models_search;

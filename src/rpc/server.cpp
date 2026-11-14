@@ -4,9 +4,11 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <functional>
 #include <istream>
 #include <ostream>
 #include <string_view>
+#include <unordered_map>
 #include <utility>
 
 namespace pi::rpc {
@@ -204,6 +206,10 @@ void Server::handle_command(const Json& command, const std::string& id, const st
     cmd_get_last_assistant_text(id);
   } else if (type == "get_session_stats") {
     cmd_get_session_stats(id);
+  } else if (type == "get_entries") {
+    cmd_get_entries(command, id);
+  } else if (type == "get_tree") {
+    cmd_get_tree(id);
   } else if (type == "compact") {
     cmd_compact(command, id);
   } else if (type == "set_auto_compaction") {
@@ -409,6 +415,77 @@ void Server::cmd_get_session_stats(const std::string& id) {
                {"contextUsage", Json{{"tokens", context_tokens},
                                      {"contextWindow", context_window},
                                      {"percent", percent}}}});
+}
+
+void Server::cmd_get_entries(const Json& command, const std::string& id) {
+  std::size_t start = 0;
+  if (const auto since = command.find("since");
+      since != command.end() && since->is_string() && !since->get<std::string>().empty()) {
+    const std::string target = since->get<std::string>();
+    bool found = false;
+    const auto& entries = session_.entries();
+    for (std::size_t i = 0; i < entries.size(); ++i) {
+      if (entries[i].id() == target) {
+        start = i + 1;
+        found = true;
+        break;
+      }
+    }
+    if (!found) {
+      respond_error(id, "get_entries", "Unknown entry id: " + target);
+      return;
+    }
+  }
+
+  Json entries = Json::array();
+  const auto& all = session_.entries();
+  for (std::size_t i = start; i < all.size(); ++i) {
+    entries.push_back(all[i].raw());
+  }
+  const auto leaf = session_.active_leaf();
+  respond(id, "get_entries",
+          Json{{"entries", std::move(entries)}, {"leafId", leaf ? Json(*leaf) : Json(nullptr)}});
+}
+
+void Server::cmd_get_tree(const std::string& id) {
+  const auto& entries = session_.entries();
+  std::unordered_map<std::string, std::size_t> index;
+  for (std::size_t i = 0; i < entries.size(); ++i) {
+    index.emplace(std::string{entries[i].id()}, i);
+  }
+
+  std::unordered_map<std::string, std::vector<std::size_t>> children;
+  std::vector<std::size_t> roots;
+  for (std::size_t i = 0; i < entries.size(); ++i) {
+    const auto parent = entries[i].parent_id();
+    if (!parent || !index.contains(std::string{*parent})) {
+      roots.push_back(i);
+    } else {
+      children[std::string{*parent}].push_back(i);
+    }
+  }
+
+  std::function<Json(std::size_t)> build = [&](std::size_t idx) {
+    Json node = Json::object();
+    node["entry"] = entries[idx].raw();
+    Json child_nodes = Json::array();
+    const auto it = children.find(std::string{entries[idx].id()});
+    if (it != children.end()) {
+      for (const std::size_t child : it->second) {
+        child_nodes.push_back(build(child));
+      }
+    }
+    node["children"] = std::move(child_nodes);
+    return node;
+  };
+
+  Json tree = Json::array();
+  for (const std::size_t root : roots) {
+    tree.push_back(build(root));
+  }
+  const auto leaf = session_.active_leaf();
+  respond(id, "get_tree",
+          Json{{"tree", std::move(tree)}, {"leafId", leaf ? Json(*leaf) : Json(nullptr)}});
 }
 
 void Server::cmd_compact(const Json& command, const std::string& id) {

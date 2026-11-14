@@ -146,6 +146,10 @@ void test_rpc_protocol() {
       "\n"
       R"({"id":"s2","type":"get_state"})"
       "\n"
+      R"({"id":"ge","type":"get_entries"})"
+      "\n"
+      R"({"id":"gt","type":"get_tree"})"
+      "\n"
       R"({"id":"sm","type":"set_model","provider":"fake","modelId":"fake-model-2"})"
       "\n"
       R"({"id":"gm","type":"get_available_models"})"
@@ -238,6 +242,12 @@ void test_rpc_protocol() {
   check(find_event(records, "agent_start") != nullptr, "rpc: 事件 agent_start");
   const Json* settled = find_event(records, "agent_settled");
   check(settled != nullptr && settled->value("aborted", false), "rpc: agent_settled aborted");
+
+  const Json* entries = find_response(records, "ge");
+  check(entries != nullptr && !(*entries)["data"]["entries"].empty(), "rpc: get_entries");
+  check(entries != nullptr && (*entries)["data"]["leafId"].is_string(), "rpc: get_entries leaf");
+  const Json* tree = find_response(records, "gt");
+  check(tree != nullptr && !(*tree)["data"]["tree"].empty(), "rpc: get_tree");
 
   const Json* switched = find_response(records, "sm");
   check(switched != nullptr && (*switched).value("success", false), "rpc: set_model 成功");

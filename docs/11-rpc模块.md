@@ -41,6 +41,8 @@ pi --mode rpc --session /tmp/demo.jsonl --cwd ./repo
 | `clear_queue` | 清空两个队列并返回文本 |
 | `get_state` | 模型元数据（来自 models.json）、thinking、isStreaming、会话路径/ID、消息数、待处理数、contextTokens/contextWindow、自动压缩开关 |
 | `get_messages` | 当前会话全部 message |
+| `get_entries` | 按 append 顺序返回 entry；支持 `since` 游标与 `leafId` |
+| `get_tree` | entry 树（entry/children）与 leafId |
 | `get_last_assistant_text` | 最后一条有文本的 assistant 消息，无则 `null` |
 | `get_session_stats` | 消息计数、tool 调用数、token 与 cost、contextUsage 百分比 |
 | `compact` | `customInstructions` 可选，同步压缩上下文 |

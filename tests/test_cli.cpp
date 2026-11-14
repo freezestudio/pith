@@ -136,6 +136,39 @@ void test_arg_errors() {
         "args: continue 与 session 互斥");
 }
 
+void test_session_refs() {
+  TempDir root;
+  const auto session_dir = root.path / "sessions";
+  const auto cwd = root.path / "work";
+  std::filesystem::create_directories(session_dir);
+  const auto path = session_dir / "--work--" / "2026-11-14T00-00-00-000Z_abc123.jsonl";
+  std::filesystem::create_directories(path.parent_path());
+
+  auto session = pi::session::Session::create(path, cwd.native());
+  session.append_message(pi::session::Json{
+      {"role", "user"},
+      {"content", pi::session::Json::array({pi::session::Json{{"type", "text"}, {"text", "hi"}}})},
+      {"timestamp", 1}});
+  const std::string id = session.header().id;
+
+  std::string error;
+  const auto by_id = pi::cli::resolve_session_reference(session_dir, cwd, id, error);
+  check(by_id && *by_id == path, "paths: 按 session id 解析");
+
+  const auto by_name = pi::cli::resolve_session_reference(session_dir, cwd, "abc123", error);
+  check(by_name && *by_name == path, "paths: 按文件名子串解析");
+
+  const auto missing = pi::cli::resolve_session_reference(session_dir, cwd, "nope", error);
+  check(!missing && !error.empty(), "paths: 找不到会话");
+
+  const auto forked = root.path / "forked.jsonl";
+  pi::cli::fork_session(path, forked, (root.path / "other").native());
+  auto loaded = pi::session::Session::load(forked);
+  check(loaded.header().id != id, "paths: fork 新 id");
+  check(loaded.header().cwd == (root.path / "other").native(), "paths: fork 新 cwd");
+  check(loaded.entries().size() == session.entries().size(), "paths: fork 复制 entry");
+}
+
 void test_paths() {
   check(pi::cli::encode_cwd("/home/freeze/Codes/pith") == "--home-freeze-Codes-pith--",
         "paths: cwd 编码");
@@ -190,6 +223,7 @@ int main() {
   test_basic_args();
   test_arg_errors();
   test_paths();
+  test_session_refs();
   test_help();
 
   if (g_failures != 0) {

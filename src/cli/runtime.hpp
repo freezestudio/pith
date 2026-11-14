@@ -20,9 +20,17 @@
 namespace pi::cli {
 
 struct Runtime {
+  Runtime() = default;
+  Runtime(const Runtime&) = delete;
+  Runtime& operator=(const Runtime&) = delete;
+  Runtime(Runtime&&) noexcept = default;
+  Runtime& operator=(Runtime&&) noexcept = default;
+  ~Runtime();
+
   std::filesystem::path cwd;
   std::filesystem::path session_path;
   std::filesystem::path agent_dir;
+  bool cleanup_session = false;
   provider::ModelInfo model;
   std::string api;
   provider::ModelRegistry registry;
