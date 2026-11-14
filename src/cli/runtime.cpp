@@ -11,6 +11,84 @@
 
 namespace pi::cli {
 
+namespace {
+
+std::string canonical_api(std::string api) {
+  if (api == "google") {
+    return "google-generative-ai";
+  }
+  if (api == "openai") {
+    return "openai-completions";
+  }
+  if (api == "anthropic") {
+    return "anthropic-messages";
+  }
+  return api;
+}
+
+struct ProviderBuild {
+  provider::Api api = provider::Api::OpenAiCompletions;
+  provider::Config config;
+  std::string api_name = "openai-completions";
+};
+
+bool prepare_provider(const Options& options, const provider::ModelInfo& model, ProviderBuild& out,
+                      std::string& error) {
+  const std::string api = canonical_api(options.api_set ? options.api : model.api);
+  out.api_name = api;
+
+  if (api == "anthropic-messages") {
+    out.api = provider::Api::AnthropicMessages;
+  } else if (api == "openai-responses") {
+    out.api = provider::Api::OpenAiResponses;
+  } else if (api == "google-generative-ai") {
+    out.api = provider::Api::GoogleGenerativeAi;
+  } else {
+    out.api = provider::Api::OpenAiCompletions;
+  }
+
+  std::string api_key = options.api_key_set ? options.api_key : model.api_key;
+  if (api_key.empty()) {
+    const char* env_name = api == "anthropic-messages"     ? "ANTHROPIC_API_KEY"
+                           : api == "google-generative-ai" ? "GOOGLE_API_KEY"
+                           : model.provider == "deepseek"  ? "DEEPSEEK_API_KEY"
+                                                           : "OPENAI_API_KEY";
+    if (const char* env = std::getenv(env_name); env != nullptr && *env != '\0') {
+      api_key = env;
+    }
+    if (api_key.empty() && api == "google-generative-ai") {
+      if (const char* env = std::getenv("GEMINI_API_KEY"); env != nullptr && *env != '\0') {
+        api_key = env;
+      }
+    }
+    if (api_key.empty() && !options.api_key_set) {
+      if (const char* env = std::getenv("DEEPSEEK_API_KEY"); env != nullptr && *env != '\0') {
+        api_key = env;
+      }
+    }
+  }
+  if (api_key.empty()) {
+    error = "缺少 API key（--api-key、models.json 或对应环境变量）";
+    return false;
+  }
+
+  out.config.base_url = options.base_url_set ? options.base_url : model.base_url;
+  if (out.config.base_url.empty()) {
+    out.config.base_url = api == "anthropic-messages" ? "https://api.anthropic.com"
+                          : api == "google-generative-ai"
+                              ? "https://generativelanguage.googleapis.com"
+                          : api == "openai-responses" ? "https://api.openai.com/v1"
+                                                      : "https://api.deepseek.com";
+  }
+  out.config.api_key = std::move(api_key);
+  out.config.model = model.id;
+  out.config.provider = model.provider;
+  out.config.max_retries = options.max_retries;
+  return true;
+}
+
+} // namespace
+
 std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
   exit_code = 0;
 
@@ -50,11 +128,11 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
     return std::nullopt;
   }
 
-  const std::filesystem::path agent_dir = context::default_agent_dir();
+  runtime.agent_dir = context::default_agent_dir();
+  runtime.options = options;
 
   std::vector<std::string> warnings;
-  const provider::ModelRegistry registry =
-      provider::ModelRegistry::load(agent_dir, runtime.cwd, warnings);
+  runtime.registry = provider::ModelRegistry::load(runtime.agent_dir, runtime.cwd, warnings);
   for (const auto& warning : warnings) {
     std::fprintf(stderr, "pi: %s\n", warning.c_str());
   }
@@ -62,14 +140,14 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
 
   provider::ModelResolveResult resolved;
   if (options.provider_set && !options.model_set) {
-    for (const auto* candidate : registry.search(options.provider)) {
+    for (const auto* candidate : runtime.registry.search(options.provider)) {
       if (candidate->provider == options.provider) {
         resolved.model = candidate;
         break;
       }
     }
   } else {
-    resolved = registry.resolve(options.model, options.provider);
+    resolved = runtime.registry.resolve(options.model, options.provider);
   }
 
   if (resolved.model == nullptr) {
@@ -81,61 +159,18 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
   }
   runtime.model = *resolved.model;
 
-  std::string api_key = options.api_key_set ? options.api_key : runtime.model.api_key;
-  if (api_key.empty()) {
-    const char* env_name = runtime.model.api == "anthropic-messages" ? "ANTHROPIC_API_KEY"
-                           : runtime.model.provider == "deepseek"    ? "DEEPSEEK_API_KEY"
-                                                                     : "OPENAI_API_KEY";
-    if (const char* env = std::getenv(env_name); env != nullptr && *env != '\0') {
-      api_key = env;
-    }
-  }
-  if (api_key.empty() && !options.api_key_set) {
-    if (const char* env = std::getenv("DEEPSEEK_API_KEY"); env != nullptr && *env != '\0') {
-      api_key = env;
-    }
-  }
-  if (api_key.empty()) {
-    std::fprintf(stderr, "pi: 缺少 API key（--api-key、models.json 或对应环境变量）\n");
+  ProviderBuild build;
+  std::string provider_error;
+  if (!prepare_provider(options, runtime.model, build, provider_error)) {
+    std::fprintf(stderr, "pi: %s\n", provider_error.c_str());
     exit_code = 2;
     return std::nullopt;
   }
+  runtime.api = build.api_name;
+  auto inner = provider::make_provider(build.api, std::move(build.config));
+  runtime.provider = std::make_shared<provider::RelayProvider>(std::move(inner));
 
-  std::string api = options.api_set ? options.api : runtime.model.api;
-  if (api == "google") {
-    api = "google-generative-ai";
-  } else if (api == "openai") {
-    api = "openai-completions";
-  } else if (api == "anthropic") {
-    api = "anthropic-messages";
-  }
-  runtime.api = api;
-
-  provider::Api provider_api = provider::Api::OpenAiCompletions;
-  if (api == "anthropic-messages") {
-    provider_api = provider::Api::AnthropicMessages;
-  } else if (api == "openai-responses") {
-    provider_api = provider::Api::OpenAiResponses;
-  } else if (api == "google-generative-ai") {
-    provider_api = provider::Api::GoogleGenerativeAi;
-  }
-
-  provider::Config config;
-  config.base_url = options.base_url_set ? options.base_url : runtime.model.base_url;
-  if (config.base_url.empty()) {
-    config.base_url = api == "anthropic-messages"     ? "https://api.anthropic.com"
-                      : api == "google-generative-ai" ? "https://generativelanguage.googleapis.com"
-                      : api == "openai-responses"     ? "https://api.openai.com/v1"
-                                                      : "https://api.deepseek.com";
-  }
-  config.api_key = std::move(api_key);
-  config.model = runtime.model.id;
-  config.provider = runtime.model.provider;
-  config.max_retries = options.max_retries;
-
-  runtime.provider = provider::make_provider(provider_api, std::move(config));
-
-  runtime.resources = context::load_resources(agent_dir, runtime.cwd, options.skill_paths,
+  runtime.resources = context::load_resources(runtime.agent_dir, runtime.cwd, options.skill_paths,
                                               options.prompt_template_paths, options.load_skills,
                                               options.load_prompt_templates);
   for (const auto& warning : runtime.resources.warnings) {
@@ -145,7 +180,7 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
   runtime.tools = std::make_unique<agent::ToolRegistry>();
   tool::register_builtin_tools(*runtime.tools);
 
-  runtime.mcp = mcp::Manager::start(agent_dir, runtime.cwd, options.mcp_enabled, warnings);
+  runtime.mcp = mcp::Manager::start(runtime.agent_dir, runtime.cwd, options.mcp_enabled, warnings);
   for (const auto& tool : runtime.mcp->tools()) {
     runtime.tools->add(tool);
   }
@@ -157,7 +192,7 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
 
   context::PromptOptions prompt_options;
   prompt_options.cwd = runtime.cwd;
-  prompt_options.agent_dir = agent_dir;
+  prompt_options.agent_dir = runtime.agent_dir;
   prompt_options.custom_prompt = options.system_prompt;
   prompt_options.append_system = options.system;
   prompt_options.load_context_files = options.load_context_files;
@@ -195,6 +230,44 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
   runtime.agent_options = std::move(agent_options);
 
   return runtime;
+}
+
+bool Runtime::switch_model(const std::string& pattern, const std::string& provider_filter,
+                           agent::AgentOptions& loop_options, provider::ModelInfo& selected,
+                           std::string& error) {
+  const provider::ModelResolveResult resolved = registry.resolve(pattern, provider_filter);
+  if (resolved.model == nullptr) {
+    error = "未知模型: " + pattern;
+    return false;
+  }
+
+  ProviderBuild build;
+  if (!prepare_provider(options, *resolved.model, build, error)) {
+    return false;
+  }
+
+  auto inner = provider::make_provider(build.api, std::move(build.config));
+  provider->set(std::shared_ptr<provider::Provider>(std::move(inner)));
+  model = *resolved.model;
+  api = build.api_name;
+
+  bool thinking = options.thinking && model.reasoning;
+  std::string effort = options.effort;
+  if (!resolved.thinking_level.empty()) {
+    effort = resolved.thinking_level;
+    thinking = thinking && effort != "off";
+  }
+
+  loop_options.thinking = thinking;
+  loop_options.effort = effort;
+  loop_options.compaction.context_window =
+      options.context_window_set ? options.context_window : model.context_window;
+
+  const std::string thinking_level = thinking ? effort : "off";
+  context::ensure_selection(*session, model.provider, model.id, thinking_level);
+
+  selected = model;
+  return true;
 }
 
 } // namespace pi::cli

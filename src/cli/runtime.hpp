@@ -9,6 +9,7 @@
 #include "mcp/client.hpp"
 #include "provider/models.hpp"
 #include "provider/provider.hpp"
+#include "provider/relay.hpp"
 #include "session/store.hpp"
 #include "tool/builtin.hpp"
 
@@ -21,14 +22,22 @@ namespace pi::cli {
 struct Runtime {
   std::filesystem::path cwd;
   std::filesystem::path session_path;
+  std::filesystem::path agent_dir;
   provider::ModelInfo model;
   std::string api;
+  provider::ModelRegistry registry;
+  Options options;
   context::Resources resources;
   std::shared_ptr<mcp::Manager> mcp;
   std::unique_ptr<session::Session> session;
-  std::unique_ptr<provider::Provider> provider;
+  std::shared_ptr<provider::RelayProvider> provider;
   std::unique_ptr<agent::ToolRegistry> tools;
   agent::AgentOptions agent_options;
+
+  // 热切换模型：替换 relay 内部 provider、更新 agent options 与会话 model_change。
+  bool switch_model(const std::string& pattern, const std::string& provider_filter,
+                    agent::AgentOptions& agent_options, provider::ModelInfo& selected,
+                    std::string& error);
 };
 
 // 失败时打印 stderr，设置 exit_code 并返回 nullopt。

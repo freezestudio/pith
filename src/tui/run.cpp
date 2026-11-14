@@ -23,7 +23,7 @@ int run(const cli::Options& options) {
   pi::agent::AgentLoop loop(*runtime->provider, *runtime->session, *runtime->tools,
                             runtime->agent_options);
 
-  App app(loop, *runtime->session, runtime->resources, runtime->model.id, runtime->cwd);
+  App app(loop, *runtime->session, *runtime, runtime->resources, runtime->model.id, runtime->cwd);
   return app.run();
 }
 

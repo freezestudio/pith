@@ -42,6 +42,7 @@ add_library(pi_core STATIC
   src/provider/http.cpp
   src/provider/models.cpp
   src/provider/openai.cpp
+  src/provider/relay.cpp
   src/provider/responses.cpp
   src/provider/retry.cpp
   src/provider/types.cpp

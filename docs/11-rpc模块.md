@@ -27,7 +27,7 @@ pi --mode rpc --session /tmp/demo.jsonl --cwd ./repo
 
 ```json
 {"id":"req-1","type":"response","command":"get_state","success":true,"data":{}}
-{"id":"req-2","type":"response","command":"set_model","success":false,"error":"Unsupported command: set_model"}
+{"id":"req-3","type":"response","command":"fork","success":false,"error":"Unsupported command: fork"}
 ```
 
 ## 三、支持的命令
@@ -45,6 +45,8 @@ pi --mode rpc --session /tmp/demo.jsonl --cwd ./repo
 | `get_session_stats` | 消息计数、tool 调用数、token 与 cost、contextUsage 百分比 |
 | `compact` | `customInstructions` 可选，同步压缩上下文 |
 | `set_auto_compaction` | `{"enabled": true\|false}` 开关自动压缩 |
+| `set_model` | `provider` + `modelId`，热切换模型并返回模型对象 |
+| `get_available_models` | 返回注册表中的全部模型 |
 
 `prompt` 的响应：
 
@@ -141,7 +143,7 @@ EVENT agent_settled aborted=False
 
 ## 八、限制
 
-- 仅实现上表命令；`set_model`、`new_session`、`fork`、`bash`、扩展 UI 等返回
+- 仅实现上表命令；`new_session`、`fork`、`bash`、扩展 UI 等返回
   `Unsupported command`。
 - 事件字段是本实现的稳定子集，尚未与 pi 的 RPC 事件逐字段对拍。
 - 不支持图片输入、会话切换与按 `since` 增量拉取 entries。

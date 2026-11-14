@@ -91,9 +91,10 @@ bool read_message(const Json& command, std::string& out, std::string& error) {
 } // namespace
 
 Server::Server(agent::AgentLoop& loop, session::Session& session, context::Resources resources,
-               Meta meta, std::istream& input, std::ostream& output)
-    : loop_(loop), session_(session), resources_(std::move(resources)), meta_(std::move(meta)),
-      input_(input), output_(output) {}
+               ModelControl model_control, Meta meta, std::istream& input, std::ostream& output)
+    : loop_(loop), session_(session), resources_(std::move(resources)),
+      model_control_(std::move(model_control)), meta_(std::move(meta)), input_(input),
+      output_(output) {}
 
 Server::~Server() {
   shutdown();
@@ -207,6 +208,10 @@ void Server::handle_command(const Json& command, const std::string& id, const st
     cmd_compact(command, id);
   } else if (type == "set_auto_compaction") {
     cmd_set_auto_compaction(command, id);
+  } else if (type == "set_model") {
+    cmd_set_model(command, id);
+  } else if (type == "get_available_models") {
+    cmd_get_available_models(id);
   } else {
     respond_error(id, type, "Unsupported command: " + type);
   }
@@ -293,13 +298,16 @@ void Server::cmd_clear_queue(const std::string& id) {
 }
 
 Json Server::model_object() const {
-  return Json{{"id", meta_.model},
-              {"name", meta_.model},
-              {"api", meta_.api},
-              {"provider", meta_.provider},
-              {"baseUrl", meta_.base_url},
-              {"reasoning", true},
-              {"input", Json::array({"text"})}};
+  return Json{
+      {"id", meta_.model},
+      {"name", meta_.model},
+      {"api", meta_.api},
+      {"provider", meta_.provider},
+      {"baseUrl", meta_.base_url},
+      {"reasoning", meta_.reasoning},
+      {"contextWindow", meta_.context_window},
+      {"maxTokens", meta_.max_tokens},
+      {"input", meta_.image_input ? Json::array({"text", "image"}) : Json::array({"text"})}};
 }
 
 void Server::cmd_get_state(const std::string& id) {
@@ -443,6 +451,59 @@ void Server::cmd_set_auto_compaction(const Json& command, const std::string& id)
   }
   loop_.options().compaction.enabled = it->get<bool>();
   respond(id, "set_auto_compaction", Json(nullptr));
+}
+
+void Server::cmd_set_model(const Json& command, const std::string& id) {
+  if (!model_control_.switch_model) {
+    respond_error(id, "set_model", "Model switching is not available");
+    return;
+  }
+  const std::string provider = command.value("provider", "");
+  const std::string model_id = command.value("modelId", "");
+  if (model_id.empty()) {
+    respond_error(id, "set_model", "缺少 modelId");
+    return;
+  }
+  if (busy_.load(std::memory_order_relaxed)) {
+    respond_error(id, "set_model", "Agent is running. Abort or wait before switching models.");
+    return;
+  }
+
+  provider::ModelInfo selected;
+  std::string error;
+  if (!model_control_.switch_model(model_id, provider, loop_.options(), selected, error)) {
+    respond_error(id, "set_model", error);
+    return;
+  }
+  meta_.provider = selected.provider;
+  meta_.model = selected.id;
+  meta_.api = selected.api;
+  meta_.base_url = selected.base_url;
+  meta_.context_window = selected.context_window;
+  meta_.max_tokens = selected.max_tokens;
+  meta_.reasoning = selected.reasoning;
+  meta_.image_input = selected.image_input;
+  meta_.thinking_level = loop_.options().thinking ? loop_.options().effort : "off";
+  respond(id, "set_model", model_object());
+}
+
+void Server::cmd_get_available_models(const std::string& id) {
+  Json models = Json::array();
+  if (model_control_.list_models) {
+    for (const auto& model : model_control_.list_models()) {
+      models.push_back(Json{
+          {"id", model.id},
+          {"name", model.name},
+          {"api", model.api},
+          {"provider", model.provider},
+          {"baseUrl", model.base_url},
+          {"reasoning", model.reasoning},
+          {"contextWindow", model.context_window},
+          {"maxTokens", model.max_tokens},
+          {"input", model.image_input ? Json::array({"text", "image"}) : Json::array({"text"})}});
+    }
+  }
+  respond(id, "get_available_models", Json{{"models", std::move(models)}});
 }
 
 void Server::start_worker(std::string message) {

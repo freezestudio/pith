@@ -56,6 +56,8 @@ Ctrl-C 中止  ·  Ctrl-D 退出  ·  /exit 退出
 | 粘贴 | 支持 bracketed paste；换行折叠为空格 |
 | `/compact [instructions]` | 手动压缩上下文 |
 | `/session` | 查看消息数、上下文占用与自动压缩状态 |
+| `/model` | 列出当前模型与前 20 个可用模型 |
+| `/model <pattern>` | 热切换模型（provider/id 或模糊匹配） |
 
 输入框按显示宽度水平滚动，CJK/emoji 不会被截断或错位。
 
@@ -109,7 +111,7 @@ Ctrl-D 正常退出。
 - 运行中除 Ctrl-C 外不接收输入（暂不支持边跑边 steer；该能力在 RPC 模式可用）。
 - 不支持多行编辑；粘贴内容折叠为单行。
 - 不做 markdown 渲染与语法高亮。
-- 斜杠命令：`/exit`、`/compact`、`/session`，以及 skills（`/skill:name`）与 prompt templates（`/review`）。
-- 会话切换、`/model` 等尚未实现。
+- 斜杠命令：`/exit`、`/model`、`/compact`、`/session`，以及 skills（`/skill:name`）与 prompt templates（`/review`）。
+- 会话切换仍未实现；`/model` 已支持热切换。
 - 历史输出无法在 resize 后重排（main-screen 的固有取舍）。
 - 暂不支持 Windows ConPTY；目标平台为 Linux/macOS 终端与 tmux。

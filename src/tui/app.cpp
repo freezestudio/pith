@@ -128,10 +128,10 @@ std::string tool_preview(const agent::Json& message) {
 
 } // namespace
 
-App::App(agent::AgentLoop& loop, session::Session& session, context::Resources resources,
-         std::string model, std::filesystem::path cwd)
-    : loop_(loop), session_(session), resources_(std::move(resources)), model_(std::move(model)),
-      cwd_(std::move(cwd)) {
+App::App(agent::AgentLoop& loop, session::Session& session, cli::Runtime& runtime,
+         context::Resources resources, std::string model, std::filesystem::path cwd)
+    : loop_(loop), session_(session), runtime_(runtime), resources_(std::move(resources)),
+      model_(std::move(model)), cwd_(std::move(cwd)) {
   color_ = std::getenv("NO_COLOR") == nullptr;
 }
 
@@ -368,6 +368,40 @@ void App::submit() {
             std::to_string(tokens) + "/" + std::to_string(window) + " (" + std::to_string(percent) +
             "%)  \u00b7  auto-compact=" + (loop_.options().compaction.enabled ? "on" : "off"),
         kDim));
+    redraw_prompt();
+    return;
+  }
+
+  if (text == "/model" || text.rfind("/model ", 0) == 0) {
+    if (text.size() <= 6) {
+      emit_line(paint("当前模型: " + runtime_.model.provider + "/" + runtime_.model.id, kDim));
+      std::size_t shown = 0;
+      for (const auto* candidate : runtime_.registry.search("")) {
+        if (shown++ >= 20) {
+          emit_line(paint("\u2026 使用 /model <pattern> 搜索更多模型", kDim));
+          break;
+        }
+        const bool current =
+            candidate->provider == runtime_.model.provider && candidate->id == runtime_.model.id;
+        emit_line(paint(std::string{current ? "* " : "  "} + candidate->provider + "/" +
+                            candidate->id + "  " +
+                            pi::provider::format_token_count(candidate->context_window),
+                        current ? kCyan : kDim));
+      }
+    } else {
+      std::string pattern = text.substr(7);
+      while (!pattern.empty() && pattern.front() == ' ') {
+        pattern.erase(pattern.begin());
+      }
+      pi::provider::ModelInfo selected;
+      std::string error;
+      if (runtime_.switch_model(pattern, "", loop_.options(), selected, error)) {
+        model_ = selected.id;
+        emit_line(paint("\u2713 model \u2192 " + selected.provider + "/" + selected.id, kGreen));
+      } else {
+        emit_line(paint("\u2717 " + error, kRed));
+      }
+    }
     redraw_prompt();
     return;
   }

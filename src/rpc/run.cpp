@@ -40,11 +40,24 @@ int run(const cli::Options& options) {
   meta.base_url = options.base_url_set ? options.base_url : runtime->model.base_url;
   meta.api = runtime->api;
   meta.thinking_level = options.thinking ? options.effort : "off";
+  meta.context_window = runtime->model.context_window;
+  meta.max_tokens = runtime->model.max_tokens;
+  meta.reasoning = runtime->model.reasoning;
+  meta.image_input = runtime->model.image_input;
+
+  ModelControl model_control;
+  model_control.switch_model = [&runtime](const std::string& pattern, const std::string& provider,
+                                          agent::AgentOptions& agent_options,
+                                          provider::ModelInfo& selected, std::string& error) {
+    return runtime->switch_model(pattern, provider, agent_options, selected, error);
+  };
+  model_control.list_models = [&runtime]() { return runtime->registry.all(); };
 
   g_active_loop.store(&loop, std::memory_order_relaxed);
   std::signal(SIGINT, on_sigint);
 
-  Server server(loop, *runtime->session, runtime->resources, std::move(meta), std::cin, std::cout);
+  Server server(loop, *runtime->session, runtime->resources, std::move(model_control),
+                std::move(meta), std::cin, std::cout);
   const int result = server.serve();
 
   g_active_loop.store(nullptr, std::memory_order_relaxed);

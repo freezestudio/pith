@@ -146,12 +146,34 @@ void test_rpc_protocol() {
       "\n"
       R"({"id":"s2","type":"get_state"})"
       "\n"
-      R"({"id":"x1","type":"set_model","model":"m"})"
+      R"({"id":"sm","type":"set_model","provider":"fake","modelId":"fake-model-2"})"
+      "\n"
+      R"({"id":"gm","type":"get_available_models"})"
+      "\n"
+      R"({"id":"x1","type":"fork"})"
       "\n"
       "not json\n");
   std::ostringstream output;
 
-  pi::rpc::Server server(loop, session, pi::context::Resources{}, std::move(meta), input, output);
+  pi::rpc::ModelControl control;
+  control.switch_model = [](const std::string& pattern, const std::string& provider,
+                            pi::agent::AgentOptions&, pi::provider::ModelInfo& selected,
+                            std::string&) {
+    selected.id = pattern;
+    selected.provider = provider;
+    selected.api = "openai-completions";
+    selected.context_window = 1234;
+    return true;
+  };
+  control.list_models = [] {
+    pi::provider::ModelInfo model;
+    model.id = "fake-model";
+    model.provider = "fake";
+    return std::vector<pi::provider::ModelInfo>{model};
+  };
+
+  pi::rpc::Server server(loop, session, pi::context::Resources{}, std::move(control),
+                         std::move(meta), input, output);
   const int code = server.serve();
   check(code == 0, "rpc: serve 正常退出");
 
@@ -216,6 +238,15 @@ void test_rpc_protocol() {
   check(find_event(records, "agent_start") != nullptr, "rpc: 事件 agent_start");
   const Json* settled = find_event(records, "agent_settled");
   check(settled != nullptr && settled->value("aborted", false), "rpc: agent_settled aborted");
+
+  const Json* switched = find_response(records, "sm");
+  check(switched != nullptr && (*switched).value("success", false), "rpc: set_model 成功");
+  if (switched != nullptr) {
+    check((*switched)["data"].value("id", "") == "fake-model-2", "rpc: set_model 返回模型");
+  }
+  const Json* available = find_response(records, "gm");
+  check(available != nullptr && (*available)["data"]["models"].size() == 1,
+        "rpc: get_available_models");
 
   const Json* unsupported = find_response(records, "x1");
   check(unsupported != nullptr && !(*unsupported).value("success", true),

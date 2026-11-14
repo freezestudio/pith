@@ -1,6 +1,7 @@
 #include "provider/anthropic.hpp"
 #include "provider/google.hpp"
 #include "provider/openai.hpp"
+#include "provider/relay.hpp"
 #include "provider/responses.hpp"
 #include "provider/types.hpp"
 
@@ -610,6 +611,37 @@ void test_new_providers_http() {
   }
 }
 
+class FixedProvider final : public pi::provider::Provider {
+public:
+  FixedProvider(pi::provider::Api api, std::string text) : api_(api), text_(std::move(text)) {}
+
+  [[nodiscard]] pi::provider::Api api() const noexcept override { return api_; }
+
+  pi::provider::ChatResult chat(const ChatRequest&, const pi::provider::EventCallback&,
+                                const std::atomic_bool*) override {
+    pi::provider::ChatResult result;
+    result.text = text_;
+    result.stop_reason = "stop";
+    return result;
+  }
+
+private:
+  pi::provider::Api api_;
+  std::string text_;
+};
+
+void test_relay_provider() {
+  auto first = std::make_shared<FixedProvider>(pi::provider::Api::OpenAiCompletions, "one");
+  pi::provider::RelayProvider relay(first);
+  check(relay.api() == pi::provider::Api::OpenAiCompletions, "relay: 初始 api");
+  ChatRequest request;
+  check(relay.chat(request).text == "one", "relay: 初始 provider");
+
+  relay.set(std::make_shared<FixedProvider>(pi::provider::Api::AnthropicMessages, "two"));
+  check(relay.api() == pi::provider::Api::AnthropicMessages, "relay: 切换 api");
+  check(relay.chat(request).text == "two", "relay: 切换 provider");
+}
+
 void test_retry_helpers() {
   using pi::provider::HttpResponse;
   using pi::provider::is_retryable_response;
@@ -777,6 +809,7 @@ int main() {
   test_anthropic_request();
   test_session_message();
   test_new_providers_http();
+  test_relay_provider();
   test_retry_helpers();
   test_provider_retry();
   test_live();

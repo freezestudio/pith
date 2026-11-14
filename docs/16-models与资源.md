@@ -70,6 +70,7 @@ pi --model deepseek/deepseek-flash:high
 - `--model` 支持精确 ID、`provider/id`、id/name 子串与 `:thinking` 后缀。
 - `--provider` 只过滤 provider；未给 `--model` 时选该 provider 的第一个模型。
 - `--list-models` 输出 provider / model / context / max-out / thinking / images。
+- TUI `/model` 列出/切换模型；RPC `set_model` + `get_available_models` 同样支持。
 
 ## 二、Skills
 
@@ -158,7 +159,7 @@ ctest --test-dir build --output-on-failure
 
 - 尚未实现 Bedrock、Azure、OAuth 与更多 provider。
 - models.json 的 `modelOverrides`、`compat`、`headers`、OAuth、`!command` 未实现。
-- 没有模型切换 UI（`/model`）与 `--models` 循环；TUI 中模型固定为启动时选择。
+- 有 `/model` 与 RPC `set_model` 热切换；仍没有 `--models` 循环与模型选择器 UI。
 - skills/templates 不跟随 Pi packages；没有 `/reload`。
 - 项目 `.pi` 资源未做 trust 门控。
 - MCP 见 `docs/17-mcp模块.md`（stdio 与 streamable HTTP 已实现）。

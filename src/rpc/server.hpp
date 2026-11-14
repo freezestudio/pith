@@ -11,6 +11,7 @@
 
 #include "agent/loop.hpp"
 #include "context/resources.hpp"
+#include "provider/models.hpp"
 #include "session/store.hpp"
 
 #include <atomic>
@@ -21,6 +22,14 @@
 #include <thread>
 
 namespace pi::rpc {
+
+struct ModelControl {
+  std::function<bool(const std::string& pattern, const std::string& provider,
+                     agent::AgentOptions& options, provider::ModelInfo& selected,
+                     std::string& error)>
+      switch_model;
+  std::function<std::vector<provider::ModelInfo>()> list_models;
+};
 
 struct Meta {
   std::string cwd;
@@ -33,12 +42,16 @@ struct Meta {
   std::string api;
   // off / low / high / max
   std::string thinking_level;
+  std::int64_t context_window = 0;
+  std::int64_t max_tokens = 0;
+  bool reasoning = false;
+  bool image_input = false;
 };
 
 class Server {
 public:
-  Server(agent::AgentLoop& loop, session::Session& session, context::Resources resources, Meta meta,
-         std::istream& input, std::ostream& output);
+  Server(agent::AgentLoop& loop, session::Session& session, context::Resources resources,
+         ModelControl model_control, Meta meta, std::istream& input, std::ostream& output);
   ~Server();
 
   Server(const Server&) = delete;
@@ -61,6 +74,8 @@ private:
   void cmd_get_session_stats(const std::string& id);
   void cmd_compact(const agent::Json& command, const std::string& id);
   void cmd_set_auto_compaction(const agent::Json& command, const std::string& id);
+  void cmd_set_model(const agent::Json& command, const std::string& id);
+  void cmd_get_available_models(const std::string& id);
 
   void start_worker(std::string message);
   void run_worker(std::string message);
@@ -75,6 +90,7 @@ private:
   agent::AgentLoop& loop_;
   session::Session& session_;
   context::Resources resources_;
+  ModelControl model_control_;
   Meta meta_;
   std::istream& input_;
   std::ostream& output_;
