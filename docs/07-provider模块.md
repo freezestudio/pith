@@ -1,4 +1,4 @@
-# provider：OpenAI / Anthropic 兼容（DeepSeek 实测）
+# provider：OpenAI / Anthropic / Gemini / Responses
 
 > 目标：一次对话的完整链路——请求编码、流式解码、工具调用增量拼接、usage 统计，并把结果转成 pi 会话格式。
 > 两个实现都只依赖 libcurl 与已有的 SSE 解析器，不引入 HTTP 库。
@@ -9,14 +9,20 @@
 |---|---|---|
 | OpenAI 兼容 | `POST` | `https://api.deepseek.com/chat/completions` |
 | Anthropic 兼容 | `POST` | `https://api.deepseek.com/anthropic/v1/messages` |
+| OpenAI Responses | `POST` | `https://api.openai.com/v1/responses` |
+| Google Gemini | `POST` | `https://generativelanguage.googleapis.com/v1beta/models/{model}:streamGenerateContent?alt=sse` |
 
-模型：`deepseek-flash`、`deepseek-v4-pro`。两种端点都需要 `stream: true` 才走 SSE。
+模型：内置 `deepseek-flash`、`deepseek-v4-pro`、`claude-sonnet-4-5`、`gemini-2.5-pro`；
+其他模型通过 `models.json` 配置，`api` 可选
+`openai-completions` / `anthropic-messages` / `openai-responses` / `google-generative-ai`。
 
 鉴权：
 
 - OpenAI：`Authorization: Bearer <key>`
 - Anthropic：`x-api-key: <key>`（也接受 Bearer；本实现用 x-api-key）
 - Anthropic 还需 `anthropic-version: 2023-06-01`（服务端目前忽略，但保留头）
+- Google：`x-goog-api-key: <key>`
+- OpenAI Responses：`Authorization: Bearer <key>`
 
 ## 二、流式格式差异
 
@@ -32,6 +38,35 @@
 
 两边的工具参数都是**逐片 JSON 文本**，必须按 `index` 累加后再解析。DeepSeek 的 OpenAI 流会先发一个空参数的 `tool_calls` 头，再逐片发 `{"city":"北京"}` 这样的片段。
 
+## 二之二、Gemini 与 Responses
+
+### Google Gemini
+
+- 请求体：`systemInstruction` + `contents`（user/model）+ `tools[].functionDeclarations` +
+  `generationConfig`。
+- toolResult 转成 `functionResponse`（成功 `{output}`，失败 `{error}`），连续结果合并进
+  同一个 user turn。
+- 流事件：`candidates[0].content.parts[]` 的 `text` / `thought` / `functionCall`，
+  `usageMetadata` 提供 token。
+- 工具参数一次给全，不需要增量拼接；本实现为每个调用生成 `call_google_N` id。
+
+### OpenAI Responses
+
+- 请求体：`instructions` + `input[]`；工具为 `{"type":"function",...}`；
+  历史里的工具调用/结果转成 `function_call` / `function_call_output`。
+- 流事件：
+  - `response.output_text.delta`
+  - `response.reasoning_summary_text.delta`（作为 thinking）
+  - `response.output_item.added`（function_call）
+  - `response.function_call_arguments.delta` / `.done`
+  - `response.completed` / `response.incomplete` / `response.failed`
+- `call_id` 用于关联工具结果；usage 读取 `input_tokens_details.cached_tokens`。
+
+## 二之三、重试
+
+四种 provider 共用同一套重试：408/409/429/5xx 与网络错误，尊重 `Retry-After`，
+退避可被 abort 打断；已经向解析器交付数据的请求不重试。
+
 ## 三、公共 API
 
 ```cpp
@@ -42,7 +77,8 @@ config.api_key = std::getenv("DEEPSEEK_API_KEY");
 config.model = "deepseek-flash";
 
 auto provider = pi::provider::make_openai_provider(config);
-// 或 make_anthropic_provider(config) / make_provider(Api::..., config)
+// 或 make_anthropic_provider / make_google_provider / make_responses_provider
+// 或 make_provider(Api::..., config)
 
 pi::provider::ChatRequest request;
 request.system = "...";
@@ -123,8 +159,11 @@ live anthropic：thinking=51 字节, 工具=get_weather {"city": "上海"}
 
 ## 七、已知限制
 
-- 不做重试与退避：限流/网络错误直接抛给 agent 层。
+- 重试已实现（408/409/429/5xx/网络）；流中已交付数据后不重试。
 - 不计算 cost（DeepSeek 无价格接口）。
-- 图片输入已按 OpenAI `image_url` / Anthropic `image` 编码，但尚未用真实图片回归。
+- 图片输入已按 OpenAI/Anthropic/Gemini 编码，但尚未用真实图片回归。
+- Gemini 暂不发送 `thinkingConfig`（thinkingBudget），由服务端默认；`thoughtSignature` 暂不回放。
+- OpenAI Responses 的 reasoning 只发送 `effort`，未处理加密 reasoning item 回放。
+- Bedrock、Azure、OAuth 与更多 provider 未实现。
 - 代理依赖 libcurl 的 `https_proxy` 环境变量。
 - 非 2xx 响应体最多保留 64 KiB。

@@ -1,5 +1,7 @@
 #include "provider/anthropic.hpp"
+#include "provider/google.hpp"
 #include "provider/openai.hpp"
+#include "provider/responses.hpp"
 #include "provider/types.hpp"
 
 #include "provider/http.hpp"
@@ -228,6 +230,141 @@ private:
   std::atomic_size_t request_count_{0};
 };
 
+constexpr const char* kGoogleStream =
+    R"(data: {"candidates":[{"content":{"parts":[{"text":"你好"},{"text":"想","thought":true}]},"index":0}]})"
+    "\n\n"
+    R"(data: {"candidates":[{"content":{"parts":[{"functionCall":{"name":"get_weather","args":{"city":"北京"}}}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":10,"candidatesTokenCount":5,"totalTokenCount":15,"cachedContentTokenCount":2,"thoughtsTokenCount":1}})"
+    "\n\n";
+
+constexpr const char* kResponsesStream =
+    R"(data: {"type":"response.output_text.delta","delta":"你好"})"
+    "\n\n"
+    R"(data: {"type":"response.output_item.added","item":{"id":"item_1","type":"function_call","call_id":"call_1","name":"get_weather","arguments":""}})"
+    "\n\n"
+    R"(data: {"type":"response.function_call_arguments.delta","item_id":"item_1","delta":"{\"city\":"})"
+    "\n\n"
+    R"(data: {"type":"response.function_call_arguments.delta","item_id":"item_1","delta":"\"北京\"}"})"
+    "\n\n"
+    R"(data: {"type":"response.completed","response":{"id":"resp_1","usage":{"input_tokens":20,"output_tokens":5,"total_tokens":25,"input_tokens_details":{"cached_tokens":3}}}})"
+    "\n\n";
+
+void test_google_parser() {
+  std::vector<StreamEvent> events;
+  pi::provider::GoogleStreamParser parser(
+      [&](const StreamEvent& event) { events.push_back(event); });
+  parser.feed(kGoogleStream);
+  parser.finish();
+
+  const auto& result = parser.result();
+  check(result.text == "你好", "google: 文本");
+  check(result.thinking == "想", "google: thinking");
+  check(result.tool_calls.size() == 1, "google: tool call");
+  if (!result.tool_calls.empty()) {
+    check(result.tool_calls[0].name == "get_weather", "google: tool name");
+    check(result.tool_calls[0].arguments.find("北京") != std::string::npos, "google: tool args");
+  }
+  check(result.stop_reason == "toolUse", "google: stop reason");
+  check(result.usage.total_tokens == 15 && result.usage.cache_read_tokens == 2, "google: usage");
+  check(count_kind(events, StreamEvent::Kind::TextDelta) == 1, "google: text delta");
+  check(count_kind(events, StreamEvent::Kind::ThinkingDelta) == 1, "google: thinking delta");
+  check(count_kind(events, StreamEvent::Kind::ToolCallDelta) == 1, "google: tool delta");
+}
+
+void test_responses_parser() {
+  std::vector<StreamEvent> events;
+  pi::provider::ResponsesStreamParser parser(
+      [&](const StreamEvent& event) { events.push_back(event); });
+  parser.feed(kResponsesStream);
+  parser.finish();
+
+  const auto& result = parser.result();
+  check(result.text == "你好", "responses: 文本");
+  check(result.tool_calls.size() == 1, "responses: tool call");
+  if (!result.tool_calls.empty()) {
+    check(result.tool_calls[0].id == "call_1", "responses: call id");
+    check(result.tool_calls[0].name == "get_weather", "responses: tool name");
+    check(result.tool_calls[0].arguments.find("北京") != std::string::npos, "responses: tool args");
+  }
+  check(result.stop_reason == "toolUse", "responses: stop reason");
+  check(result.usage.total_tokens == 25 && result.usage.cache_read_tokens == 3, "responses: usage");
+  check(result.response_id == "resp_1", "responses: response id");
+  check(count_kind(events, StreamEvent::Kind::TextDelta) == 1, "responses: text delta");
+  check(count_kind(events, StreamEvent::Kind::ToolCallDelta) >= 1, "responses: tool delta");
+}
+
+void test_google_body() {
+  Config config;
+  config.model = "gemini-2.5-pro";
+  ChatRequest request;
+  request.system = "SYS";
+  request.messages.push_back(user_text("hi"));
+  Json assistant = Json::object();
+  assistant["role"] = "assistant";
+  assistant["content"] = Json::array(
+      {Json{{"type", "text"}, {"text", "ok"}}, Json{{"type", "toolCall"},
+                                                    {"id", "call_1"},
+                                                    {"name", "get_weather"},
+                                                    {"arguments", Json{{"city", "北京"}}}}});
+  request.messages.push_back(assistant);
+  Json tool = Json::object();
+  tool["role"] = "toolResult";
+  tool["toolCallId"] = "call_1";
+  tool["toolName"] = "get_weather";
+  tool["content"] = Json::array({Json{{"type", "text"}, {"text", "晴"}}});
+  request.messages.push_back(tool);
+  ToolSpec spec;
+  spec.name = "get_weather";
+  spec.description = "weather";
+  spec.parameters = Json::parse(
+      R"({"type":"object","properties":{"city":{"type":"string"}},"required":["city"]})");
+  request.tools.push_back(spec);
+
+  const Json body = pi::provider::build_google_body(config, request);
+  check(body["systemInstruction"]["parts"][0]["text"] == "SYS", "google body: system");
+  check(body["contents"].size() == 3, "google body: contents");
+  check(body["contents"][1]["role"] == "model", "google body: assistant role");
+  check(body["contents"][1]["parts"][1].contains("functionCall"), "google body: functionCall");
+  check(body["contents"][2]["parts"][0]["functionResponse"]["name"] == "get_weather",
+        "google body: functionResponse");
+  check(body["tools"][0]["functionDeclarations"][0]["name"] == "get_weather", "google body: tools");
+}
+
+void test_responses_body() {
+  Config config;
+  config.model = "gpt-test";
+  ChatRequest request;
+  request.system = "SYS";
+  request.messages.push_back(user_text("hi"));
+  Json assistant = Json::object();
+  assistant["role"] = "assistant";
+  assistant["content"] = Json::array(
+      {Json{{"type", "text"}, {"text", "ok"}}, Json{{"type", "toolCall"},
+                                                    {"id", "call_1"},
+                                                    {"name", "get_weather"},
+                                                    {"arguments", Json{{"city", "北京"}}}}});
+  request.messages.push_back(assistant);
+  Json tool = Json::object();
+  tool["role"] = "toolResult";
+  tool["toolCallId"] = "call_1";
+  tool["toolName"] = "get_weather";
+  tool["content"] = Json::array({Json{{"type", "text"}, {"text", "晴"}}});
+  request.messages.push_back(tool);
+  ToolSpec spec;
+  spec.name = "get_weather";
+  spec.description = "weather";
+  spec.parameters = Json::parse(R"({"type":"object","properties":{}})");
+  request.tools.push_back(spec);
+
+  const Json body = pi::provider::build_responses_body(config, request);
+  check(body["instructions"] == "SYS", "responses body: instructions");
+  check(body["input"].size() == 4, "responses body: input items");
+  check(body["input"][2].value("type", "") == "function_call", "responses body: function_call");
+  check(body["input"][3].value("type", "") == "function_call_output",
+        "responses body: function output");
+  check(body["input"][3].value("call_id", "") == "call_1", "responses body: call id");
+  check(body["tools"][0].value("type", "") == "function", "responses body: tools");
+}
+
 void test_openai_parser() {
   std::vector<StreamEvent> events;
   OpenAiStreamParser parser([&](const StreamEvent& event) { events.push_back(event); });
@@ -436,6 +573,43 @@ void test_session_message() {
   check(broken.parsed_arguments().contains("__raw"), "session msg: 坏参数保留原文");
 }
 
+void test_new_providers_http() {
+  Config config;
+  config.api_key = "k";
+  config.timeout_ms = 5000;
+  config.max_retries = 0;
+
+  {
+    LocalHttpServer server({HttpReply{200, kGoogleStream, ""}});
+    config.base_url = "http://127.0.0.1:" + std::to_string(server.port());
+    config.model = "gemini-2.5-pro";
+    auto provider = pi::provider::make_google_provider(config);
+    ChatRequest request;
+    request.messages.push_back(user_text("hi"));
+    request.thinking = false;
+    request.effort.clear();
+    const auto result = provider->chat(request);
+    check(result.text == "你好", "google http: 文本");
+    check(result.tool_calls.size() == 1, "google http: tool call");
+    check(result.stop_reason == "toolUse", "google http: stop reason");
+  }
+
+  {
+    LocalHttpServer server({HttpReply{200, kResponsesStream, ""}});
+    config.base_url = "http://127.0.0.1:" + std::to_string(server.port());
+    config.model = "gpt-test";
+    auto provider = pi::provider::make_responses_provider(config);
+    ChatRequest request;
+    request.messages.push_back(user_text("hi"));
+    request.thinking = false;
+    request.effort.clear();
+    const auto result = provider->chat(request);
+    check(result.text == "你好", "responses http: 文本");
+    check(result.tool_calls.size() == 1, "responses http: tool call");
+    check(result.tool_calls[0].id == "call_1", "responses http: call id");
+  }
+}
+
 void test_retry_helpers() {
   using pi::provider::HttpResponse;
   using pi::provider::is_retryable_response;
@@ -593,11 +767,16 @@ void test_live() {
 
 int main() {
   test_openai_parser();
+  test_google_parser();
+  test_responses_parser();
+  test_google_body();
+  test_responses_body();
   test_openai_parser_chunked();
   test_anthropic_parser();
   test_openai_request();
   test_anthropic_request();
   test_session_message();
+  test_new_providers_http();
   test_retry_helpers();
   test_provider_retry();
   test_live();

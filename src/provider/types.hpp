@@ -106,7 +106,7 @@ struct Config {
   std::int64_t max_retry_delay_ms{60'000};
 };
 
-enum class Api { OpenAiCompletions, AnthropicMessages };
+enum class Api { OpenAiCompletions, AnthropicMessages, OpenAiResponses, GoogleGenerativeAi };
 
 class Provider {
 public:
@@ -117,6 +117,8 @@ public:
 };
 
 [[nodiscard]] std::unique_ptr<Provider> make_openai_provider(Config config);
+[[nodiscard]] std::unique_ptr<Provider> make_google_provider(Config config);
+[[nodiscard]] std::unique_ptr<Provider> make_responses_provider(Config config);
 [[nodiscard]] std::unique_ptr<Provider> make_anthropic_provider(Config config);
 [[nodiscard]] std::unique_ptr<Provider> make_provider(Api api, Config config);
 

@@ -101,21 +101,39 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
     return std::nullopt;
   }
 
-  const bool use_anthropic =
-      options.api_set ? options.api == "anthropic" : runtime.model.api == "anthropic-messages";
+  std::string api = options.api_set ? options.api : runtime.model.api;
+  if (api == "google") {
+    api = "google-generative-ai";
+  } else if (api == "openai") {
+    api = "openai-completions";
+  } else if (api == "anthropic") {
+    api = "anthropic-messages";
+  }
+  runtime.api = api;
+
+  provider::Api provider_api = provider::Api::OpenAiCompletions;
+  if (api == "anthropic-messages") {
+    provider_api = provider::Api::AnthropicMessages;
+  } else if (api == "openai-responses") {
+    provider_api = provider::Api::OpenAiResponses;
+  } else if (api == "google-generative-ai") {
+    provider_api = provider::Api::GoogleGenerativeAi;
+  }
 
   provider::Config config;
   config.base_url = options.base_url_set ? options.base_url : runtime.model.base_url;
   if (config.base_url.empty()) {
-    config.base_url = use_anthropic ? "https://api.anthropic.com" : "https://api.deepseek.com";
+    config.base_url = api == "anthropic-messages"     ? "https://api.anthropic.com"
+                      : api == "google-generative-ai" ? "https://generativelanguage.googleapis.com"
+                      : api == "openai-responses"     ? "https://api.openai.com/v1"
+                                                      : "https://api.deepseek.com";
   }
   config.api_key = std::move(api_key);
   config.model = runtime.model.id;
   config.provider = runtime.model.provider;
   config.max_retries = options.max_retries;
 
-  runtime.provider = use_anthropic ? provider::make_anthropic_provider(std::move(config))
-                                   : provider::make_openai_provider(std::move(config));
+  runtime.provider = provider::make_provider(provider_api, std::move(config));
 
   runtime.resources = context::load_resources(agent_dir, runtime.cwd, options.skill_paths,
                                               options.prompt_template_paths, options.load_skills,

@@ -113,6 +113,10 @@ std::unique_ptr<Provider> make_provider(Api api, Config config) {
     return make_openai_provider(std::move(config));
   case Api::AnthropicMessages:
     return make_anthropic_provider(std::move(config));
+  case Api::OpenAiResponses:
+    return make_responses_provider(std::move(config));
+  case Api::GoogleGenerativeAi:
+    return make_google_provider(std::move(config));
   }
   throw std::invalid_argument("未知的 provider API");
 }

@@ -22,6 +22,7 @@ struct Runtime {
   std::filesystem::path cwd;
   std::filesystem::path session_path;
   provider::ModelInfo model;
+  std::string api;
   context::Resources resources;
   std::shared_ptr<mcp::Manager> mcp;
   std::unique_ptr<session::Session> session;

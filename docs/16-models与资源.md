@@ -40,7 +40,7 @@
 }
 ```
 
-- `api` 只支持 `openai-completions` 与 `anthropic-messages`；其他值会跳过并打印警告。
+- `api` 支持 `openai-completions`、`anthropic-messages`、`openai-responses`、`google-generative-ai`；其他值会跳过并打印警告。
 - provider 无 `models` 时，只覆盖已知 provider 的 `baseUrl` / `apiKey`。
 - `apiKey` 支持字面量、`$ENV`、`${ENV}`；不支持 `!command`。
 - 模型字段：`id`、`name`、`api`、`baseUrl`、`reasoning`、`contextWindow`、`maxTokens`、
@@ -156,7 +156,7 @@ ctest --test-dir build --output-on-failure
 
 ## 五、限制
 
-- 尚未实现 provider 扩展（OpenAI Responses、Google、Bedrock 等）。
+- 尚未实现 Bedrock、Azure、OAuth 与更多 provider。
 - models.json 的 `modelOverrides`、`compat`、`headers`、OAuth、`!command` 未实现。
 - 没有模型切换 UI（`/model`）与 `--models` 循环；TUI 中模型固定为启动时选择。
 - skills/templates 不跟随 Pi packages；没有 `/reload`。

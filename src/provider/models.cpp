@@ -25,7 +25,8 @@ std::string lowercase(std::string_view text) {
 }
 
 bool is_supported_api(const std::string& api) {
-  return api == "openai-completions" || api == "anthropic-messages";
+  return api == "openai-completions" || api == "anthropic-messages" ||
+         api == "openai-responses" || api == "google-generative-ai";
 }
 
 std::string resolve_secret(std::string value) {
@@ -70,6 +71,8 @@ const std::unordered_map<std::string, ProviderDefaults>& provider_defaults() {
       {"deepseek", {"https://api.deepseek.com", "openai-completions", "DEEPSEEK_API_KEY"}},
       {"anthropic", {"https://api.anthropic.com", "anthropic-messages", "ANTHROPIC_API_KEY"}},
       {"openai", {"https://api.openai.com/v1", "openai-completions", "OPENAI_API_KEY"}},
+      {"google", {"https://generativelanguage.googleapis.com", "google-generative-ai",
+                  "GOOGLE_API_KEY"}},
   };
   return defaults;
 }
@@ -93,6 +96,15 @@ void add_builtin_defaults(std::vector<ModelInfo>& models) {
                              .image_input = false,
                              .context_window = 1'000'000,
                              .max_tokens = 384'000});
+  models.push_back(ModelInfo{.id = "gemini-2.5-pro",
+                             .name = "Gemini 2.5 Pro",
+                             .provider = "google",
+                             .api = "google-generative-ai",
+                             .base_url = "https://generativelanguage.googleapis.com",
+                             .reasoning = true,
+                             .image_input = true,
+                             .context_window = 1'000'000,
+                             .max_tokens = 65'536});
   models.push_back(ModelInfo{.id = "claude-sonnet-4-5",
                              .name = "Claude Sonnet 4.5",
                              .provider = "anthropic",

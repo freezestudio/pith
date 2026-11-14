@@ -70,6 +70,12 @@ void test_basic_args() {
   result = parse({"--api", "anthropic", "hi"});
   check(result.options.api == "anthropic", "args: --api anthropic");
 
+  result = parse({"--api", "google", "hi"});
+  check(result.options.api == "google" && result.options.api_set, "args: --api google");
+
+  result = parse({"--api", "openai-responses", "hi"});
+  check(result.options.api == "openai-responses", "args: --api openai-responses");
+
   result = parse({"--no-thinking", "hi"});
   check(!result.options.thinking, "args: --no-thinking");
 
@@ -123,7 +129,7 @@ void test_arg_errors() {
   check(!parse({"--nope"}).error.empty(), "args: 未知选项报错");
   check(!parse({"--mode"}).error.empty(), "args: 缺值报错");
   check(!parse({"--mode", "xml", "hi"}).error.empty(), "args: 非法 mode");
-  check(!parse({"--api", "google", "hi"}).error.empty(), "args: 非法 api");
+  check(!parse({"--api", "azure", "hi"}).error.empty(), "args: 非法 api");
   check(!parse({"--max-turns", "abc", "hi"}).error.empty(), "args: 非法 max-turns");
   check(!parse({"--max-turns", "0", "hi"}).error.empty(), "args: 零 max-turns");
   check(!parse({"-c", "--session", "/tmp/a", "hi"}).error.empty(),
