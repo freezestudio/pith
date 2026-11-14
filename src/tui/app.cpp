@@ -182,10 +182,12 @@ std::string provider_effort(std::string_view level) {
 
 App::App(agent::AgentLoop& loop, session::Session& session, cli::Runtime& runtime,
          context::Resources resources, std::string model, std::filesystem::path cwd,
-         std::string initial_prompt, bool open_resume_picker, bool show_startup)
+         std::string initial_prompt, bool open_resume_picker, bool show_startup,
+         std::string session_note)
     : loop_(loop), session_(session), runtime_(runtime), resources_(std::move(resources)),
       model_(std::move(model)), cwd_(std::move(cwd)), initial_prompt_(std::move(initial_prompt)),
-      open_resume_picker_(open_resume_picker), show_startup_(show_startup) {
+      open_resume_picker_(open_resume_picker), show_startup_(show_startup),
+      session_note_(std::move(session_note)) {
   color_ = std::getenv("NO_COLOR") == nullptr;
 }
 
@@ -205,8 +207,12 @@ std::string App::paint(std::string_view text, const char* code) const {
   return std::string{code} + std::string{text} + kReset;
 }
 
-std::filesystem::path App::take_resume_path() {
-  return std::move(resume_path_);
+App::SessionRequest App::take_session_request() {
+  SessionRequest request;
+  request.action = session_action_;
+  request.path = std::move(resume_path_);
+  session_action_ = SessionAction::None;
+  return request;
 }
 
 void App::wake_main() const {
@@ -637,6 +643,7 @@ void App::apply_session_picker() {
     return;
   }
   resume_path_ = session_picker_.items[session_picker_.selected];
+  session_action_ = SessionAction::Resume;
   session_picker_.active = false;
   quit_ = true;
 }
@@ -1064,6 +1071,18 @@ void App::submit() {
     return;
   }
 
+  if (command == "/new") {
+    session_action_ = SessionAction::New;
+    quit_ = true;
+    return;
+  }
+
+  if (command == "/fork" || command == "/clone") {
+    session_action_ = SessionAction::Fork;
+    quit_ = true;
+    return;
+  }
+
   if (command == "/model" || command.rfind("/model ", 0) == 0) {
     if (command.size() <= 6) {
       open_model_picker();
@@ -1275,6 +1294,8 @@ int App::run() {
 
   if (show_startup_) {
     print_startup();
+  } else if (!session_note_.empty()) {
+    emit_line(paint(session_note_, kDim));
   } else {
     emit_line(paint("Resumed  " + runtime_.session_path.filename().native(), kDim));
   }

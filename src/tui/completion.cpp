@@ -192,6 +192,8 @@ std::vector<CompletionItem> builtin_commands() {
       {"/tree", "/tree", "Show session tree", false},
       {"/sessions", "/sessions", "List sessions for the current directory", false},
       {"/resume", "/resume", "Resume another session (picker)", false},
+      {"/new", "/new", "Start a new session", false},
+      {"/fork", "/fork", "Fork the current session", false},
       {"/tools", "/tools", "List enabled tools", false},
       {"/hotkeys", "/hotkeys", "Show keyboard shortcuts", false},
       {"/quit", "/quit", "Quit pi_cpp", false},

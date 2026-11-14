@@ -22,7 +22,7 @@ pi（https://pi.dev）核心功能的 C++ 移植版。保留上游 MIT 声明，
 - [x] 工具白/黑名单（`--tools` / `--exclude-tools` / `--no-tools` / `--no-builtin-tools`）
 - [x] CLI（print / json、`@file`、会话续写、`-r` 会话选择器、SIGINT 中止）
 - [x] RPC 模式（JSONL stdio，prompt/steer/abort/状态查询，含单测与真实冒烟）
-- [x] TUI（main-screen：原生 pi 风格状态栏、`/`/`@` 补全、`!bash`、工具渲染、流式输出，含单测与真实终端冒烟）
+- [x] TUI（main-screen：原生 pi 风格状态栏、`/`/`@` 补全、`!bash`、工具渲染、会话切换，含单测与真实终端冒烟）
 
 ## 依赖
 

@@ -24,17 +24,24 @@ namespace pi::tui {
 
 class App {
 public:
+  enum class SessionAction { None, Resume, New, Fork };
+  struct SessionRequest {
+    SessionAction action = SessionAction::None;
+    std::filesystem::path path;
+  };
+
   App(agent::AgentLoop& loop, session::Session& session, cli::Runtime& runtime,
       context::Resources resources, std::string model, std::filesystem::path cwd,
-      std::string initial_prompt = {}, bool open_resume_picker = false, bool show_startup = true);
+      std::string initial_prompt = {}, bool open_resume_picker = false, bool show_startup = true,
+      std::string session_note = {});
   ~App();
 
   App(const App&) = delete;
   App& operator=(const App&) = delete;
 
   int run();
-  // /resume 选中后由 tui::run 重新装配 runtime。
-  [[nodiscard]] std::filesystem::path take_resume_path();
+  // /resume /new /fork 请求由 tui::run 重新装配 runtime。
+  [[nodiscard]] SessionRequest take_session_request();
 
 private:
   void print_startup();
@@ -99,8 +106,10 @@ private:
     std::size_t selected = 0;
   } session_picker_;
   std::filesystem::path resume_path_;
+  SessionAction session_action_ = SessionAction::None;
   bool open_resume_picker_ = false;
   bool show_startup_ = true;
+  std::string session_note_;
   std::vector<std::string> file_index_;
   bool file_index_ready_ = false;
 
