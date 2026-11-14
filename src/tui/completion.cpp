@@ -196,6 +196,7 @@ std::vector<CompletionItem> builtin_commands() {
       {"/fork", "/fork", "Fork the current session", false},
       {"/name", "/name", "[name] — Show or set the session name", false},
       {"/tools", "/tools", "List enabled tools", false},
+      {"/image", "/image", "<path> — Attach an image", false},
       {"/trust", "/trust", "Trust project-local .pi/AGENTS resources", false},
       {"/hotkeys", "/hotkeys", "Show keyboard shortcuts", false},
       {"/quit", "/quit", "Quit pith", false},

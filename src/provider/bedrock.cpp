@@ -231,7 +231,29 @@ Json build_bedrock_body(const ChatRequest& request) {
     if (role == "toolResult") {
       Json result = Json::object();
       result["toolUseId"] = message.value("toolCallId", "");
-      result["content"] = Json::array({Json{{"text", content_text(*content)}}});
+      Json result_content = Json::array();
+      const Json blocks = message.value("content", Json::array());
+      if (blocks.is_array()) {
+        for (const auto& block : blocks) {
+          const std::string type = block.value("type", "");
+          if (type == "text") {
+            result_content.push_back(Json{{"text", block.value("text", "")}});
+          } else if (type == "image") {
+            std::string format = block.value("mimeType", "image/png");
+            const std::size_t slash = format.find('/');
+            if (slash != std::string::npos) {
+              format = format.substr(slash + 1);
+            }
+            result_content.push_back(
+                Json{{"image", Json{{"format", format},
+                                    {"source", Json{{"bytes", block.value("data", "")}}}}}});
+          }
+        }
+      }
+      if (result_content.empty()) {
+        result_content.push_back(Json{{"text", content_text(*content)}});
+      }
+      result["content"] = std::move(result_content);
       result["status"] = message.value("isError", false) ? "error" : "success";
       Json part = Json{{"toolResult", std::move(result)}};
       if (!messages.empty() && messages.back().value("role", "") == "user" &&

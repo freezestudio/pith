@@ -14,6 +14,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace pi::agent {
@@ -21,9 +22,17 @@ namespace pi::agent {
 using Json = provider::Json;
 
 struct ToolResult {
+  ToolResult() = default;
+  ToolResult(std::string text_, bool is_error_ = false, Json details_ = Json::object(),
+             std::vector<Json> content_ = {})
+      : text(std::move(text_)), is_error(is_error_), details(std::move(details_)),
+        content(std::move(content_)) {}
+
   std::string text;
   bool is_error = false;
   Json details = Json::object();
+  // 可选富内容块（text/image）；为空时使用 text。
+  std::vector<Json> content;
 };
 
 struct ToolContext {

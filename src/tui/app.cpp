@@ -2,6 +2,7 @@
 
 #include "cli/paths.hpp"
 #include "context/compaction.hpp"
+#include "util/image.hpp"
 #include "util/utf8.hpp"
 
 #include <fcntl.h>
@@ -216,11 +217,11 @@ std::string provider_effort(std::string_view level) {
 App::App(agent::AgentLoop& loop, session::Session& session, cli::Runtime& runtime,
          context::Resources resources, std::string model, std::filesystem::path cwd,
          std::string initial_prompt, bool open_resume_picker, bool show_startup,
-         std::string session_note, bool fullscreen)
+         std::string session_note, bool fullscreen, std::vector<provider::Json> initial_images)
     : loop_(loop), session_(session), runtime_(runtime), resources_(std::move(resources)),
       model_(std::move(model)), cwd_(std::move(cwd)), initial_prompt_(std::move(initial_prompt)),
-      open_resume_picker_(open_resume_picker), show_startup_(show_startup),
-      session_note_(std::move(session_note)), fullscreen_(fullscreen) {
+      pending_images_(std::move(initial_images)), open_resume_picker_(open_resume_picker),
+      show_startup_(show_startup), session_note_(std::move(session_note)), fullscreen_(fullscreen) {
   color_ = std::getenv("NO_COLOR") == nullptr;
   markdown_.set_color(color_);
 }
@@ -1371,7 +1372,7 @@ void App::submit() {
     }
   } refresh{*this, command_handled};
 
-  if (editor_.empty()) {
+  if (editor_.empty() && pending_images_.empty()) {
     return;
   }
   std::string text = editor_.take();
@@ -1384,7 +1385,44 @@ void App::submit() {
   }
 
   emit_line(" " + text);
+  for (const auto& image : pending_images_) {
+    emit_line(paint(" [image: " + image.value("mimeType", std::string{"image/png"}) + ", " +
+                        std::to_string(image.value("bytes", std::size_t{0})) + " bytes]",
+                    kDim));
+  }
   ensure_blank_line();
+
+  if (command == "/image" || command.rfind("/image ", 0) == 0) {
+    if (command.size() <= 6) {
+      emit_line(
+          paint("已附加 " + std::to_string(pending_images_.size()) + " 张图片；用法 /image <path>",
+                kDim));
+    } else if (!runtime_.model.image_input) {
+      emit_line(paint("\u2717 当前模型不支持图片输入", kRed));
+    } else if (pending_images_.size() >= 8) {
+      emit_line(paint("\u2717 一次最多附加 8 张图片", kRed));
+    } else {
+      std::filesystem::path path = trim_copy(command.substr(7));
+      if (path.is_relative()) {
+        path = cwd_ / path;
+      }
+      std::string error;
+      const auto image = util::read_image_file(path, error);
+      if (!image) {
+        emit_line(paint("\u2717 " + error, kRed));
+      } else {
+        pending_images_.push_back(agent::Json{{"type", "image"},
+                                              {"mimeType", image->mime},
+                                              {"data", image->base64},
+                                              {"bytes", image->bytes}});
+        emit_line(paint("\u2713 image attached: " + image->mime + ", " +
+                            std::to_string(image->bytes) + " bytes",
+                        kGreen));
+      }
+    }
+    command_handled = true;
+    return;
+  }
 
   if (command == "/session") {
     const std::int64_t tokens = loop_.estimated_context_tokens();
@@ -1572,7 +1610,9 @@ void App::submit() {
     worker_.join();
   }
   show_working();
-  worker_ = std::thread([this, text] { run_agent(text); });
+  auto images = pending_images_;
+  pending_images_.clear();
+  worker_ = std::thread([this, text, images = std::move(images)] { run_agent(text, images); });
 }
 
 void App::run_shell(std::string command) {
@@ -1603,8 +1643,9 @@ void App::run_shell(std::string command) {
   wake_main();
 }
 
-void App::run_agent(std::string text) {
-  loop_.run(std::move(text), [this](const agent::AgentEvent& event) { render_event(event); });
+void App::run_agent(std::string text, std::vector<provider::Json> images) {
+  loop_.run(
+      std::move(text), [this](const agent::AgentEvent& event) { render_event(event); }, images);
 
   {
     std::lock_guard lock(io_);
@@ -1749,7 +1790,7 @@ int App::run() {
   if (open_resume_picker_) {
     open_session_picker();
     draw_footer();
-  } else if (!initial_prompt_.empty()) {
+  } else if (!initial_prompt_.empty() || !pending_images_.empty()) {
     editor_.set_text(initial_prompt_, initial_prompt_.size());
     submit();
   }

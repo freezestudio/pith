@@ -350,6 +350,44 @@ void test_steering_interrupts_tools() {
   check(provider.requests[1].messages.size() == 5, "steer: 第二次请求含中途消息");
 }
 
+void test_image_input() {
+  TempDir dir;
+  const auto image = Json{{"type", "image"}, {"mimeType", "image/png"}, {"data", "aGVsbG8="}};
+
+  {
+    auto session = pi::session::Session::create(dir.path / "no-image.jsonl", "/tmp");
+    ToolRegistry tools;
+    MockProvider provider;
+    provider.handler = [](const ChatRequest&, const std::atomic_bool*) { return text_reply("ok"); };
+    AgentOptions options;
+    options.supports_images = false;
+    AgentLoop loop(provider, session, tools, options);
+    const auto result = loop.run("看图", {}, {image});
+    check(!result.error.empty() && result.error.find("不支持图片") != std::string::npos,
+          "image: 非视觉模型拒绝");
+    check(provider.requests.empty(), "image: 拒绝时未请求 provider");
+    check(session.size() == 0, "image: 拒绝时未写入会话");
+  }
+
+  {
+    auto session = pi::session::Session::create(dir.path / "image.jsonl", "/tmp");
+    ToolRegistry tools;
+    MockProvider provider;
+    provider.handler = [](const ChatRequest&, const std::atomic_bool*) { return text_reply("ok"); };
+    AgentOptions options;
+    options.supports_images = true;
+    AgentLoop loop(provider, session, tools, options);
+    const auto result = loop.run("看图", {}, {image});
+    check(result.completed, "image: 完成");
+    check(provider.requests.size() == 1, "image: 一次请求");
+    if (!provider.requests.empty()) {
+      const auto& content = provider.requests[0].messages.front()["content"];
+      check(content.size() == 2 && content[1].value("type", "") == "image",
+            "image: 请求包含 image block");
+    }
+  }
+}
+
 void test_branch_summary_request() {
   TempDir dir;
   auto session = pi::session::Session::create(dir.path / "branch.jsonl", "/tmp");
@@ -666,6 +704,7 @@ int main() {
   test_steering_interrupts_tools();
   test_steering_after_text_turn();
   test_steering_before_follow_up();
+  test_image_input();
   test_branch_summary_request();
   test_follow_up();
   test_abort();

@@ -586,6 +586,48 @@ void test_session_message() {
   check(broken.parsed_arguments().contains("__raw"), "session msg: 坏参数保留原文");
 }
 
+void test_tool_result_images() {
+  Config config;
+  config.api_key = "k";
+  config.model = "m";
+
+  Json tool_result = Json::object();
+  tool_result["role"] = "toolResult";
+  tool_result["toolCallId"] = "call_1";
+  tool_result["toolName"] = "read";
+  tool_result["content"] =
+      Json::array({Json{{"type", "text"}, {"text", "[image: image/png, 10 bytes]"}},
+                   Json{{"type", "image"}, {"mimeType", "image/png"}, {"data", "aGVsbG8="}}});
+  tool_result["isError"] = false;
+
+  ChatRequest request;
+  request.messages = {tool_result};
+
+  const Json openai = pi::provider::build_openai_body(config, request);
+  check(openai["messages"][0]["content"].get<std::string>().find("[image: image/png") !=
+            std::string::npos,
+        "image tool: openai 占位");
+
+  const Json anthropic = pi::provider::build_anthropic_body(config, request);
+  check(anthropic["messages"][0]["content"][0]["content"].size() == 2,
+        "image tool: anthropic image block");
+  check(anthropic["messages"][0]["content"][0]["content"][1]["type"] == "image",
+        "image tool: anthropic type");
+
+  const Json google = pi::provider::build_google_body(config, request);
+  check(google.dump().find("[image: image/png") != std::string::npos, "image tool: google 占位");
+
+  const Json bedrock = pi::provider::build_bedrock_body(request);
+  check(bedrock["messages"][0]["content"][0]["toolResult"]["content"].size() == 2,
+        "image tool: bedrock image");
+  check(bedrock["messages"][0]["content"][0]["toolResult"]["content"][1].contains("image"),
+        "image tool: bedrock type");
+
+  const Json responses = pi::provider::build_responses_body(config, request);
+  check(responses.dump().find("[image: image/png") != std::string::npos,
+        "image tool: responses 占位");
+}
+
 void test_empty_assistant_replay() {
   Config config;
   config.api_key = "k";
@@ -968,6 +1010,7 @@ int main() {
   test_anthropic_request();
   test_session_message();
   test_empty_assistant_replay();
+  test_tool_result_images();
   test_new_providers_http();
   test_relay_provider();
   test_azure_http();

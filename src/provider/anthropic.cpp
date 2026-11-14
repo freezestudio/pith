@@ -93,8 +93,15 @@ Json tool_result_block(const Json& message) {
     content.push_back(Json{{"type", "text"}, {"text", blocks.get<std::string>()}});
   } else if (blocks.is_array()) {
     for (const auto& block : blocks) {
-      if (block.value("type", "") == "text") {
+      const std::string type = block.value("type", "");
+      if (type == "text") {
         content.push_back(Json{{"type", "text"}, {"text", block.value("text", "")}});
+      } else if (type == "image") {
+        Json source = Json::object();
+        source["type"] = "base64";
+        source["media_type"] = block.value("mimeType", "image/png");
+        source["data"] = block.value("data", "");
+        content.push_back(Json{{"type", "image"}, {"source", std::move(source)}});
       }
     }
   }

@@ -246,12 +246,18 @@ agent::ToolResult run_hook(const std::string& command, std::string_view hook,
 Set load(const std::filesystem::path& agent_dir, const std::filesystem::path& cwd,
          bool load_project, const std::vector<std::string>& explicit_paths, bool enabled) {
   Set set;
+  const auto load_if_dir = [&](const std::filesystem::path& path) {
+    std::error_code ec;
+    if (std::filesystem::is_directory(path, ec)) {
+      load_path(path, set);
+    }
+  };
   if (enabled) {
     if (!agent_dir.empty()) {
-      load_path(agent_dir / "extensions", set);
+      load_if_dir(agent_dir / "extensions");
     }
     if (load_project && !cwd.empty()) {
-      load_path(cwd / ".pi" / "extensions", set);
+      load_if_dir(cwd / ".pi" / "extensions");
     }
   }
   for (const auto& path : explicit_paths) {

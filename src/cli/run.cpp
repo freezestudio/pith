@@ -174,6 +174,7 @@ int run_cli(const Options& options) {
   }
 
   std::string file_text;
+  std::vector<util::ImageAttachment> file_images;
   if (!options.file_args.empty()) {
     std::string file_error;
     auto expanded = expand_file_args(options.file_args, cwd, file_error);
@@ -181,7 +182,8 @@ int run_cli(const Options& options) {
       std::cerr << "pith: " << file_error << '\n';
       return 2;
     }
-    file_text = std::move(*expanded);
+    file_text = std::move(expanded->text);
+    file_images = std::move(expanded->images);
   }
 
   std::string stdin_text;
@@ -189,9 +191,12 @@ int run_cli(const Options& options) {
     stdin_text = read_stdin();
   }
   std::string prompt = stdin_text + file_text + options.prompt;
-  if (prompt.empty()) {
+  if (prompt.empty() && file_images.empty()) {
     std::cerr << "pith: 缺少 prompt\n\n" << help_text();
     return 2;
+  }
+  if (prompt.empty() && !file_images.empty()) {
+    prompt = "请查看图片";
   }
 
   int exit_code = 0;
@@ -224,7 +229,13 @@ int run_cli(const Options& options) {
     }
   };
 
-  const auto result = loop.run(prompt, on_event);
+  std::vector<pi::provider::Json> image_blocks;
+  for (const auto& image : file_images) {
+    image_blocks.push_back(
+        pi::provider::Json{{"type", "image"}, {"mimeType", image.mime}, {"data", image.base64}});
+  }
+
+  const auto result = loop.run(prompt, on_event, image_blocks);
 
   g_active_loop.store(nullptr, std::memory_order_relaxed);
   std::signal(SIGINT, SIG_DFL);

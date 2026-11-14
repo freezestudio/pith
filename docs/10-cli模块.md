@@ -121,8 +121,9 @@ pith --list-sessions
 
 - 位置参数中以 `@` 开头且长度大于 1 的项按文件处理，例如
   `pith @README.md @src/main.cpp "总结"`。
-- 文件内容以 `<file name="绝对路径">\n内容\n</file>` 注入到首个用户消息前；
-  空文件跳过，二进制/图片暂不支持。
+- 文本文件内容以 `<file name="绝对路径">\n内容\n</file>` 注入；
+  图片（png/jpeg/gif/webp）转为 image block；空文件跳过。
+- 图片上限：单张 8 MiB，一次最多 8 张；非图片二进制仍报错。
 - print / json / tui 支持；RPC 模式直接报错（与原生 pi 一致）。
 
 ## 三、会话路径（与 pi 一致）

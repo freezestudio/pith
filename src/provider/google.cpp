@@ -126,7 +126,14 @@ Json build_google_body(const Config& config, const ChatRequest& request) {
       continue;
     }
     if (role == "toolResult") {
-      const std::string result = message_text(*content);
+      std::string result = message_text(*content);
+      if (content->is_array()) {
+        for (const auto& block : *content) {
+          if (block.value("type", "") == "image") {
+            result += "\n[image: " + block.value("mimeType", std::string{"image/png"}) + "]";
+          }
+        }
+      }
       const bool is_error = message.value("isError", false);
       Json part =
           Json{{"functionResponse",

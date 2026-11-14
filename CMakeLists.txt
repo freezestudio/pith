@@ -79,6 +79,7 @@ add_library(pi_core STATIC
   src/util/aws_sign.cpp
   src/util/crypto.cpp
   src/util/glob.cpp
+  src/util/image.cpp
   src/util/sse.cpp
   src/util/utf8.cpp)
 

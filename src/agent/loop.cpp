@@ -11,28 +11,41 @@ namespace pi::agent {
 
 namespace {
 
-Json make_user_message(const std::string& text) {
+Json make_user_message(const std::string& text, const std::vector<Json>& images = {}) {
+  Json content = Json::array();
   Json block = Json::object();
   block["type"] = "text";
   block["text"] = text;
+  content.push_back(std::move(block));
+  for (const auto& image : images) {
+    content.push_back(image);
+  }
 
   Json message = Json::object();
   message["role"] = "user";
-  message["content"] = Json::array({std::move(block)});
+  message["content"] = std::move(content);
   message["timestamp"] = session::epoch_millis_now();
   return message;
 }
 
 Json make_tool_message(const provider::ToolCall& call, const ToolResult& result) {
-  Json block = Json::object();
-  block["type"] = "text";
-  block["text"] = result.text;
+  Json content = Json::array();
+  if (!result.content.empty()) {
+    for (const auto& block : result.content) {
+      content.push_back(block);
+    }
+  } else {
+    Json block = Json::object();
+    block["type"] = "text";
+    block["text"] = result.text;
+    content.push_back(std::move(block));
+  }
 
   Json message = Json::object();
   message["role"] = "toolResult";
   message["toolCallId"] = call.id;
   message["toolName"] = call.name;
-  message["content"] = Json::array({std::move(block)});
+  message["content"] = std::move(content);
   message["isError"] = result.is_error;
   if (!result.details.empty()) {
     message["details"] = result.details;
@@ -261,8 +274,9 @@ provider::ChatRequest AgentLoop::build_request() const {
   return request;
 }
 
-void AgentLoop::append_user_message(const std::string& text, const AgentEventCallback& on_event) {
-  Json message = make_user_message(text);
+void AgentLoop::append_user_message(const std::string& text, const AgentEventCallback& on_event,
+                                    const std::vector<Json>& images) {
+  Json message = make_user_message(text, images);
   session_.append_message(message);
 
   AgentEvent event;
@@ -302,13 +316,20 @@ ToolResult AgentLoop::execute_tool(const provider::ToolCall& call, const ToolCon
   }
 }
 
-RunResult AgentLoop::run(std::string user_text, AgentEventCallback on_event) {
+RunResult AgentLoop::run(std::string user_text, AgentEventCallback on_event,
+                         const std::vector<Json>& images) {
   {
     AgentEvent event;
     event.kind = AgentEvent::Kind::AgentStart;
     emit(on_event, event);
   }
-  append_user_message(user_text, on_event);
+  if (!images.empty() && !options_.supports_images) {
+    RunResult result;
+    result.error = "当前模型不支持图片输入";
+    emit(on_event, agent_end_event("error", result.error));
+    return result;
+  }
+  append_user_message(user_text, on_event, images);
   running_.store(true, std::memory_order_relaxed);
   RunResult result = run_loop(on_event);
   running_.store(false, std::memory_order_relaxed);

@@ -36,6 +36,7 @@ int run(const cli::Options& options) {
                               runtime->agent_options);
 
     std::string initial_prompt;
+    std::vector<provider::Json> initial_images;
     if (first) {
       if (!current.file_args.empty()) {
         std::string file_error;
@@ -44,7 +45,13 @@ int run(const cli::Options& options) {
           std::fprintf(stderr, "pith: %s\n", file_error.c_str());
           return 2;
         }
-        initial_prompt = std::move(*expanded);
+        initial_prompt = std::move(expanded->text);
+        for (const auto& image : expanded->images) {
+          initial_images.push_back(provider::Json{{"type", "image"},
+                                                  {"mimeType", image.mime},
+                                                  {"data", image.base64},
+                                                  {"bytes", image.bytes}});
+        }
       }
       if (!current.prompt.empty()) {
         initial_prompt += current.prompt;
@@ -65,7 +72,8 @@ int run(const cli::Options& options) {
     const bool fullscreen = tui_mode == "fullscreen";
 
     App app(loop, *runtime->session, *runtime, runtime->resources, runtime->model.id, runtime->cwd,
-            std::move(initial_prompt), open_resume_picker, first, std::move(note), fullscreen);
+            std::move(initial_prompt), open_resume_picker, first, std::move(note), fullscreen,
+            std::move(initial_images));
     const int code = app.run();
 
     const App::SessionRequest request = app.take_session_request();

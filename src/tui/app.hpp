@@ -34,7 +34,8 @@ public:
   App(agent::AgentLoop& loop, session::Session& session, cli::Runtime& runtime,
       context::Resources resources, std::string model, std::filesystem::path cwd,
       std::string initial_prompt = {}, bool open_resume_picker = false, bool show_startup = true,
-      std::string session_note = {}, bool fullscreen = false);
+      std::string session_note = {}, bool fullscreen = false,
+      std::vector<provider::Json> initial_images = {});
   ~App();
 
   App(const App&) = delete;
@@ -69,7 +70,7 @@ private:
   void run_branch_switch(std::string target_id, bool summarize);
 
   void render_event(const agent::AgentEvent& event);
-  void run_agent(std::string text);
+  void run_agent(std::string text, std::vector<provider::Json> images);
   void run_shell(std::string command);
 
   void emit_text(std::string_view text);
@@ -100,6 +101,7 @@ private:
   std::string model_;
   std::filesystem::path cwd_;
   std::string initial_prompt_;
+  std::vector<provider::Json> pending_images_;
   std::string last_delta_channel_;
 
   RawTerminal terminal_;

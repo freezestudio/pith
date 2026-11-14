@@ -1,6 +1,7 @@
 #include "tool/read.hpp"
 
 #include "tool/fs.hpp"
+#include "util/image.hpp"
 
 #include <algorithm>
 #include <cstddef>
@@ -37,6 +38,29 @@ agent::ToolResult ReadTool::execute(const agent::Json& arguments,
   }
 
   const auto path = resolve_path(raw_path, context.cwd);
+
+  if (util::detect_image_mime(path).has_value()) {
+    std::string image_error;
+    const auto image = util::read_image_file(path, image_error);
+    if (!image.has_value()) {
+      return agent::ToolResult{image_error, true, agent::Json::object()};
+    }
+    const std::string preview =
+        "[image: " + image->mime + ", " + std::to_string(image->bytes) + " bytes]";
+    agent::Json image_block = agent::Json::object();
+    image_block["type"] = "image";
+    image_block["mimeType"] = image->mime;
+    image_block["data"] = image->base64;
+    agent::Json text_block = agent::Json::object();
+    text_block["type"] = "text";
+    text_block["text"] = preview;
+    agent::ToolResult result;
+    result.text = preview;
+    result.details = agent::Json{{"mimeType", image->mime}, {"bytes", image->bytes}};
+    result.content = {std::move(text_block), std::move(image_block)};
+    return result;
+  }
+
   std::string error;
   const std::string data = read_text_file(path, error);
   if (!error.empty()) {

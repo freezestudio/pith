@@ -68,7 +68,15 @@ Json build_responses_body(const Config& config, const ChatRequest& request) {
       Json item = Json::object();
       item["type"] = "function_call_output";
       item["call_id"] = message.value("toolCallId", "");
-      item["output"] = content == message.end() ? std::string{} : content_text(*content);
+      std::string output = content == message.end() ? std::string{} : content_text(*content);
+      if (content != message.end() && content->is_array()) {
+        for (const auto& block : *content) {
+          if (block.value("type", "") == "image") {
+            output += "\n[image: " + block.value("mimeType", std::string{"image/png"}) + "]";
+          }
+        }
+      }
+      item["output"] = std::move(output);
       input.push_back(std::move(item));
       continue;
     }

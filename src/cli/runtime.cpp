@@ -450,6 +450,7 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
   agent_options.thinking_level = thinking_level;
   agent_options.max_turns = options.max_turns;
   agent_options.cwd = runtime.cwd;
+  agent_options.supports_images = runtime.model.image_input;
   agent_options.compaction.enabled = options.auto_compaction;
   agent_options.compaction.context_window =
       options.context_window_set ? options.context_window : runtime.model.context_window;
@@ -501,6 +502,7 @@ bool Runtime::switch_model(const std::string& pattern, const std::string& provid
   loop_options.thinking = thinking;
   loop_options.effort = effort;
   loop_options.thinking_level = thinking_level;
+  loop_options.supports_images = model.image_input;
   loop_options.compaction.context_window =
       options.context_window_set ? options.context_window : model.context_window;
 

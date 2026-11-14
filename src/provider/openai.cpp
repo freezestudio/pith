@@ -143,7 +143,15 @@ Json to_openai_message(const Json& pi_message) {
   if (role == "toolResult") {
     out["role"] = "tool";
     out["tool_call_id"] = pi_message.value("toolCallId", "");
-    out["content"] = blocks_text(content);
+    std::string text = blocks_text(content);
+    if (content.is_array()) {
+      for (const auto& block : content) {
+        if (block.value("type", "") == "image") {
+          text += "\n[image: " + block.value("mimeType", std::string{"image/png"}) + "]";
+        }
+      }
+    }
+    out["content"] = std::move(text);
     return out;
   }
 

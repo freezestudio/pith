@@ -230,15 +230,27 @@ void test_file_args_expand() {
     const char data[] = {'a', '\0', 'b'};
     out.write(data, sizeof(data));
   }
+  {
+    std::ofstream out(dir.path / "pixel.png", std::ios::binary);
+    const char data[] = {'\x89', 'P', 'N', 'G', '\r', '\n', '\x1a', '\n', 'x'};
+    out.write(data, sizeof(data));
+  }
 
   std::string error;
   auto expanded = pi::cli::expand_file_args({"a.txt", "empty.txt"}, dir.path, error);
   check(expanded.has_value(), "file: 展开成功");
   if (expanded.has_value()) {
-    check(expanded->find("<file name=\"") != std::string::npos, "file: 带 file 标签");
-    check(expanded->find("CONTENT-42") != std::string::npos, "file: 包含内容");
-    check(expanded->find("empty.txt") == std::string::npos, "file: 跳过空文件");
+    check(expanded->text.find("<file name=\"") != std::string::npos, "file: 带 file 标签");
+    check(expanded->text.find("CONTENT-42") != std::string::npos, "file: 包含内容");
+    check(expanded->text.find("empty.txt") == std::string::npos, "file: 跳过空文件");
+    check(expanded->images.empty(), "file: 文本无图片");
   }
+
+  error.clear();
+  expanded = pi::cli::expand_file_args({"pixel.png"}, dir.path, error);
+  check(expanded.has_value() && expanded->images.size() == 1 &&
+            expanded->images[0].mime == "image/png" && !expanded->images[0].base64.empty(),
+        "file: 图片附件");
 
   error.clear();
   expanded = pi::cli::expand_file_args({"missing.txt"}, dir.path, error);

@@ -428,6 +428,24 @@ void test_edit_semantics() {
         "edit: 无变化报错");
 }
 
+void test_read_image() {
+  TempDir dir;
+  const auto ctx = context_for(dir.path);
+  const std::string png = std::string("\x89PNG\r\n\x1a\n", 8) + "fake-image-bytes";
+  write_file(dir.path / "pixel.png", png);
+  pi::tool::ReadTool read;
+  const auto result = read.execute(Json::parse(R"({"path":"pixel.png"})"), ctx);
+  check(!result.is_error, "read image: 成功");
+  check(result.text.find("[image: image/png") != std::string::npos, "read image: 预览");
+  check(result.content.size() == 2, "read image: 内容块");
+  if (result.content.size() == 2) {
+    check(result.content[0].value("type", "") == "text", "read image: text 块");
+    check(result.content[1].value("type", "") == "image", "read image: image 块");
+    check(result.content[1].value("mimeType", "") == "image/png", "read image: mime");
+    check(!result.content[1].value("data", std::string{}).empty(), "read image: base64");
+  }
+}
+
 void test_read_limits() {
   TempDir dir;
   pi::tool::ReadTool read;
@@ -529,6 +547,7 @@ void test_live_agent() {
 int main() {
   test_registry();
   test_read();
+  test_read_image();
   test_write();
   test_edit();
   test_edit_semantics();

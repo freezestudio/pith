@@ -106,6 +106,7 @@ pith @README.md "总结这个项目"
 | `Ctrl-W` | 删除前一个词 |
 | `↑` / `↓`、`Ctrl-N` | 无补全菜单时浏览历史 |
 | `Ctrl-P` | 循环切换模型（`--models` 限定集合） |
+| `/image <path>` | 附加图片到下一轮（视觉模型） |
 | `Tab` / `Esc` | 应用补全 / 关闭补全 |
 | `PgUp` / `PgDn` | fullscreen 模式翻阅 transcript |
 | 粘贴 | 支持 bracketed paste；换行折叠为空格 |
@@ -114,6 +115,7 @@ pith @README.md "总结这个项目"
 | `/session` | 查看消息数、上下文占用与自动压缩状态 |
 | `/thinking <level>` | 切换 off/minimal/low/medium/high/xhigh/max |
 | `/trust` | 保存当前项目的 trust 决策；重启后加载项目资源 |
+| `/image <path>` | 附加图片（png/jpeg/gif/webp）到下一条消息 |
 | `/tools` | 列出当前启用的工具 |
 | `/hotkeys` | 显示快捷键 |
 | `/model` | 打开模型选择器（↑/↓ 选择，Enter 切换，Esc 取消） |
@@ -189,8 +191,8 @@ tmux capture-pane -p -t pi
 - 不支持多行编辑；粘贴内容折叠为单行。
 - 不做完整 Markdown（表格、嵌套列表、脚注、LaTeX 等仍按纯文本/简化处理）。
 - 斜杠命令：`/exit`、`/model`（选择器）、`/thinking`、`/compact`、`/session`、
-  `/tools`、`/trust`、`/resume`、`/new`、`/fork`、`/name`、`/tree`、`/hotkeys`，
-  以及 skills 与 prompt templates。
+  `/tools`、`/image`、`/trust`、`/resume`、`/new`、`/fork`、`/name`、`/tree`、
+  `/hotkeys`，以及 skills 与 prompt templates。
 - 会话可通过 `/resume`、`/new`、`/fork`/`/clone`（或启动时 `-r`）切换；
   `/tree` 支持分支切换并生成 branch summary。
 - 暂不支持 Windows ConPTY；目标平台为 Linux/macOS 终端与 tmux。

@@ -77,6 +77,8 @@ struct AgentOptions {
   int max_turns = 50;
   // 工具的工作目录；空表示进程当前目录。
   std::filesystem::path cwd;
+  // 当前模型是否支持图片输入。
+  bool supports_images = false;
   context::CompactionSettings compaction;
   // 扩展 hooks：返回非空字符串表示拒绝该工具调用。
   std::function<std::optional<std::string>(const std::string& tool, const Json& args)> before_tool;
@@ -119,7 +121,8 @@ public:
   AgentLoop& operator=(const AgentLoop&) = delete;
 
   // 追加一条用户消息并运行到结束。
-  RunResult run(std::string user_text, AgentEventCallback on_event = {});
+  RunResult run(std::string user_text, AgentEventCallback on_event = {},
+                const std::vector<Json>& images = {});
 
   // 不追加用户消息，直接从当前活跃分支继续（用于重试/恢复）。
   RunResult continue_run(AgentEventCallback on_event = {});
@@ -148,7 +151,8 @@ private:
   RunResult run_loop(const AgentEventCallback& on_event);
   [[nodiscard]] provider::ChatRequest build_request() const;
 
-  void append_user_message(const std::string& text, const AgentEventCallback& on_event);
+  void append_user_message(const std::string& text, const AgentEventCallback& on_event,
+                           const std::vector<Json>& images = {});
   void append_tool_result(const provider::ToolCall& call, const ToolResult& result,
                           const AgentEventCallback& on_event);
   [[nodiscard]] ToolResult execute_tool(const provider::ToolCall& call, const ToolContext& context);
