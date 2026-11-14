@@ -2,6 +2,7 @@
 
 #include "cli/paths.hpp"
 #include "context/compaction.hpp"
+#include "tui/external_editor.hpp"
 #include "util/image.hpp"
 #include "util/utf8.hpp"
 
@@ -1109,6 +1110,9 @@ void App::handle_idle_key(const Key& key) {
     completion_ = CompletionState{};
   } else if (match("app.interrupt")) {
     completion_ = CompletionState{};
+  } else if (match("app.editor.external")) {
+    open_external_editor();
+    return;
   } else if (match("tui.editor.deleteCharBackward")) {
     editor_.backspace();
   } else if (match("tui.editor.deleteCharForward")) {
@@ -1153,6 +1157,47 @@ void App::handle_idle_key(const Key& key) {
     refresh_completion();
     draw_footer();
   }
+}
+
+void App::open_external_editor() {
+  if (running_) {
+    return;
+  }
+  if (fullscreen_) {
+    std::lock_guard lock(io_);
+    std::cout << "\x1b[?1000l\x1b[?1006l\x1b[?25h\x1b[?1049l" << std::flush;
+  } else {
+    std::lock_guard lock(io_);
+    erase_footer_locked();
+    if (!at_line_start_) {
+      std::cout << '\n';
+      at_line_start_ = true;
+    }
+    std::cout << "\x1b[?25h" << std::flush;
+  }
+  terminal_.restore();
+
+  std::string error;
+  auto text = edit_externally(editor_.text(), error);
+
+  std::string enable_error;
+  if (!terminal_.enable(enable_error)) {
+    std::fprintf(stderr, "pith: %s\n", enable_error.c_str());
+    quit_ = true;
+    return;
+  }
+  if (fullscreen_) {
+    std::cout << "\x1b[?1049h\x1b[2J\x1b[H\x1b[?1000h\x1b[?1006h" << std::flush;
+  }
+
+  if (!text) {
+    emit_line(paint("\u2717 " + error, c_error()));
+    ensure_blank_line();
+  } else {
+    editor_.set_text(*text, text->size());
+  }
+  refresh_completion();
+  draw_footer();
 }
 
 void App::handle_mouse(const MouseEvent& event) {

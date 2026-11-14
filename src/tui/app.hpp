@@ -57,6 +57,7 @@ private:
   void handle_key(const Key& key);
   void handle_idle_key(const Key& key);
   void handle_mouse(const MouseEvent& event);
+  void open_external_editor();
 
   void refresh_completion();
   void move_completion(int delta);

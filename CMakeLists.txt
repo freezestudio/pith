@@ -73,6 +73,7 @@ add_library(pi_core STATIC
   src/tool/write.cpp
   src/tui/app.cpp
   src/tui/completion.cpp
+  src/tui/external_editor.cpp
   src/tui/format.cpp
   src/tui/key_parser.cpp
   src/tui/keybindings.cpp

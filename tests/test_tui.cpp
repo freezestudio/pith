@@ -1,4 +1,5 @@
 #include "tui/completion.hpp"
+#include "tui/external_editor.hpp"
 #include "tui/format.hpp"
 #include "tui/key_parser.hpp"
 #include "tui/keybindings.hpp"
@@ -9,6 +10,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -269,6 +271,48 @@ void test_theme() {
   std::filesystem::remove_all(dir, ec);
 }
 
+void test_external_editor() {
+  const auto dir = std::filesystem::temp_directory_path() /
+                   ("pith-editor-test-" +
+                    std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+  std::filesystem::create_directories(dir);
+  const auto script = dir / "editor.sh";
+  {
+    std::ofstream out(script, std::ios::binary);
+    out << "#!/bin/sh\nprintf 'line1\nline2\n' > \"$1\"\n";
+  }
+  std::filesystem::permissions(script,
+                               std::filesystem::perms::owner_exec |
+                                   std::filesystem::perms::owner_read |
+                                   std::filesystem::perms::owner_write,
+                               std::filesystem::perm_options::add);
+
+  setenv("EDITOR", script.c_str(), 1);
+  unsetenv("VISUAL");
+  std::string error;
+  const auto text = pi::tui::edit_externally("BASE", error);
+  check(text.has_value() && *text == "line1 line2", "editor: 读取并折叠换行");
+
+  {
+    std::ofstream out(script, std::ios::binary | std::ios::trunc);
+    out << "#!/bin/sh\nexit 3\n";
+  }
+  error.clear();
+  check(!pi::tui::edit_externally("BASE", error).has_value() &&
+            error.find("3") != std::string::npos,
+        "editor: 非零退出码");
+
+  unsetenv("EDITOR");
+  unsetenv("VISUAL");
+  error.clear();
+  check(!pi::tui::edit_externally("BASE", error).has_value() &&
+            error.find("VISUAL") != std::string::npos,
+        "editor: 未配置编辑器");
+
+  std::error_code ec;
+  std::filesystem::remove_all(dir, ec);
+}
+
 struct StdFsGuard {
   std::filesystem::path path;
   ~StdFsGuard() {
@@ -478,6 +522,7 @@ int main() {
   test_markdown();
   test_theme();
   test_keybindings();
+  test_external_editor();
   test_completion();
   test_file_index();
   test_format();
