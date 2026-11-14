@@ -114,7 +114,7 @@ pi @README.md "总结这个项目"
 | `/model` | 打开模型选择器（↑/↓ 选择，Enter 切换，Esc 取消） |
 | `/model <pattern>` | 直接热切换模型（provider/id 或模糊匹配） |
 | `/tree` | 显示当前会话树（只读，* 为叶子） |
-| `/resume` | 打开会话选择器（↑/↓ 选择，Enter 切换；保留当前模型与 thinking） |
+| `/resume` | 打开会话选择器（↑/↓ 选择，Enter 切换；恢复该会话的模型与 thinking） |
 | `/new` | 新建会话（保留当前模型与 thinking） |
 | `/fork` / `/clone` | 复制当前会话并切换（保留模型与 thinking） |
 | `/sessions` | 列出当前目录最近会话（只读） |

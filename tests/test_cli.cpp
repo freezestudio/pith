@@ -133,10 +133,15 @@ void test_thinking_and_files() {
   check(result.error.empty() && result.options.thinking, "args: thinking minimal");
   check(result.options.effort == "low", "args: minimal 映射 low");
   check(result.options.thinking_level == "minimal", "args: 保留 minimal 级别");
+  check(result.options.thinking_set, "args: thinking_set");
   check(result.options.prompt == "hi", "args: thinking 不吞 prompt");
 
   result = parse({"--thinking", "off", "hi"});
   check(!result.options.thinking && result.options.thinking_level == "off", "args: thinking off");
+  check(result.options.thinking_set, "args: thinking off 标记显式");
+
+  result = parse({"--model", "deepseek-flash", "hi"});
+  check(!result.options.thinking_set, "args: --model 不标记 thinking 显式");
 
   result = parse({"--thinking=xhigh", "hi"});
   check(result.options.thinking && result.options.effort == "max", "args: thinking xhigh 映射 max");

@@ -59,6 +59,8 @@ struct Options {
   std::vector<std::string> skill_paths;
   std::vector<std::string> prompt_template_paths;
   bool thinking = true;
+  // 用户是否显式指定了 thinking（--thinking/--effort/--no-thinking）。
+  bool thinking_set = false;
   // 用户选择的原始级别（off/minimal/low/medium/high/xhigh/max）。
   std::string thinking_level = "high";
   // 发送给 provider 的 effort（minimal→low，xhigh→max）。

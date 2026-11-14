@@ -129,11 +129,13 @@ ParseResult parse_args(int argc, char** argv) {
     }
     if (arg == "--no-thinking") {
       options.thinking = false;
+      options.thinking_set = true;
       options.thinking_level = "off";
       continue;
     }
     if (arg == "--thinking") {
       options.thinking = true;
+      options.thinking_set = true;
       if (i + 1 < argc) {
         const std::string_view next{argv[i + 1]};
         if (is_thinking_level(next)) {
@@ -156,6 +158,7 @@ ParseResult parse_args(int argc, char** argv) {
         return result;
       }
       options.thinking = value != "off";
+      options.thinking_set = true;
       options.thinking_level = std::string{value};
       if (options.thinking) {
         options.effort = normalize_effort(value);
@@ -298,6 +301,7 @@ ParseResult parse_args(int argc, char** argv) {
           return result;
         }
         options.thinking_level = text;
+        options.thinking_set = true;
         if (text == "off") {
           options.thinking = false;
         } else {

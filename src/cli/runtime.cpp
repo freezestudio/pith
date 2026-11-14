@@ -8,8 +8,10 @@
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace pi::cli {
 
@@ -39,6 +41,39 @@ std::string normalize_thinking_effort(std::string_view level) {
     return "max";
   }
   return std::string{level};
+}
+
+std::optional<std::pair<std::string, std::string>>
+last_model_change(const session::Session& session) {
+  const auto branch = session.active_branch();
+  for (auto it = branch.rbegin(); it != branch.rend(); ++it) {
+    const session::Entry* entry = *it;
+    if (!entry->is("model_change")) {
+      continue;
+    }
+    const auto& raw = entry->raw();
+    const std::string provider = raw.value("provider", "");
+    const std::string model = raw.value("modelId", "");
+    if (!provider.empty() && !model.empty()) {
+      return std::make_pair(provider, model);
+    }
+  }
+  return std::nullopt;
+}
+
+std::optional<std::string> last_thinking_level(const session::Session& session) {
+  const auto branch = session.active_branch();
+  for (auto it = branch.rbegin(); it != branch.rend(); ++it) {
+    const session::Entry* entry = *it;
+    if (!entry->is("thinking_level_change")) {
+      continue;
+    }
+    const std::string level = entry->raw().value("thinkingLevel", "");
+    if (!level.empty()) {
+      return level;
+    }
+  }
+  return std::nullopt;
 }
 
 struct ProviderBuild {
@@ -206,22 +241,40 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
     runtime.model_cycle = runtime.registry.match_patterns({});
   }
 
+  std::string model_pattern = options.model;
+  std::string provider_filter = options.provider;
+  bool restored_model = false;
+  if (!options.model_set && !options.provider_set) {
+    if (const auto saved = last_model_change(*runtime.session)) {
+      model_pattern = saved->first + "/" + saved->second;
+      provider_filter.clear();
+      restored_model = true;
+    }
+  }
+
   provider::ModelResolveResult resolved;
-  if (options.provider_set && !options.model_set) {
-    for (const auto* candidate : runtime.registry.search(options.provider)) {
-      if (candidate->provider == options.provider) {
+  if (!provider_filter.empty() && !options.model_set) {
+    for (const auto* candidate : runtime.registry.search(provider_filter)) {
+      if (candidate->provider == provider_filter) {
         resolved.model = candidate;
         break;
       }
     }
   } else {
-    resolved = runtime.registry.resolve(options.model, options.provider);
+    resolved = runtime.registry.resolve(model_pattern, provider_filter);
+  }
+
+  if (resolved.model == nullptr && restored_model) {
+    std::fprintf(stderr, "pi: 警告: 会话模型 %s 不可用，使用默认模型\n", model_pattern.c_str());
+    model_pattern = options.model;
+    provider_filter = options.provider;
+    resolved = runtime.registry.resolve(model_pattern, provider_filter);
   }
 
   if (resolved.model == nullptr) {
     std::fprintf(stderr, "pi: 未知模型: %s\n",
-                 options.provider_set ? (options.provider + "/" + options.model).c_str()
-                                      : options.model.c_str());
+                 provider_filter.empty() ? model_pattern.c_str()
+                                         : (provider_filter + "/" + model_pattern).c_str());
     exit_code = 2;
     return std::nullopt;
   }
@@ -285,12 +338,19 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
   }
 
   std::string level = options.thinking_level;
-  std::string effort = options.effort;
+  bool thinking_enabled = options.thinking;
+  if (!options.thinking_set && resolved.thinking_level.empty()) {
+    if (const auto saved = last_thinking_level(*runtime.session)) {
+      level = *saved;
+      thinking_enabled = level != "off";
+    }
+  }
   if (!resolved.thinking_level.empty()) {
     level = resolved.thinking_level;
-    effort = normalize_thinking_effort(level);
+    thinking_enabled = level != "off";
   }
-  bool thinking = options.thinking && runtime.model.reasoning && level != "off";
+  const std::string effort = normalize_thinking_effort(level);
+  bool thinking = thinking_enabled && runtime.model.reasoning && level != "off";
 
   const std::string thinking_level = thinking ? level : "off";
   context::ensure_selection(*runtime.session, runtime.model.provider, runtime.model.id,

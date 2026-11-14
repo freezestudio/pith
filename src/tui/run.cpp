@@ -19,6 +19,8 @@ int run(const cli::Options& options) {
   }
 
   cli::Options current = options;
+  const bool cli_model_explicit = options.model_set || options.provider_set;
+  const bool cli_thinking_explicit = options.thinking_set;
   bool first = true;
   bool open_resume_picker = current.resume;
   App::SessionAction note_action = App::SessionAction::None;
@@ -67,20 +69,35 @@ int run(const cli::Options& options) {
       return code;
     }
 
-    // 保留 TUI 内热切换后的模型 / thinking，供新会话继续使用。
-    current.provider = runtime->model.provider;
-    current.provider_set = true;
-    current.model = runtime->model.id;
-    current.model_set = true;
-    current.api = runtime->api;
-    current.api_set = true;
-    if (!runtime->model.base_url.empty()) {
-      current.base_url = runtime->model.base_url;
-      current.base_url_set = true;
+    // 保留 TUI 内热切换后的模型 / thinking；恢复其它会话时优先使用会话自身的记录。
+    const bool keep_model = request.action != App::SessionAction::Resume || cli_model_explicit;
+    const bool keep_thinking =
+        request.action != App::SessionAction::Resume || cli_thinking_explicit;
+    if (keep_model) {
+      current.provider = runtime->model.provider;
+      current.provider_set = true;
+      current.model = runtime->model.id;
+      current.model_set = true;
+      current.api = runtime->api;
+      current.api_set = true;
+      if (!runtime->model.base_url.empty()) {
+        current.base_url = runtime->model.base_url;
+        current.base_url_set = true;
+      }
+    } else {
+      current.provider_set = false;
+      current.model_set = false;
+      current.api_set = false;
+      current.base_url_set = false;
     }
-    current.thinking = loop.options().thinking;
-    current.thinking_level = loop.options().thinking_level;
-    current.effort = loop.options().effort;
+    if (keep_thinking) {
+      current.thinking = loop.options().thinking;
+      current.thinking_set = true;
+      current.thinking_level = loop.options().thinking_level;
+      current.effort = loop.options().effort;
+    } else {
+      current.thinking_set = false;
+    }
 
     if (request.action == App::SessionAction::New) {
       current.session_path.clear();

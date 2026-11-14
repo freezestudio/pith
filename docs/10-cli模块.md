@@ -87,6 +87,13 @@ pi --list-sessions
 | `--selftest` | 内部冒烟（SSE / UTF-8 / stdexec） |
 | `-h, --help` / `--version` | 帮助 / 版本 |
 
+### 会话恢复语义
+
+- `--session`、`-c`、`-r`、TUI `/resume` 会从会话中恢复最后一次
+  `model_change` 与 `thinking_level_change`。
+- CLI 显式 `--model/--provider/--thinking/--effort/--no-thinking` 优先于会话记录。
+- `/new` 与 `/fork` 保留当前 TUI 的模型与 thinking。
+
 ### `@file` 参数
 
 - 位置参数中以 `@` 开头且长度大于 1 的项按文件处理，例如
