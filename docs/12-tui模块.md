@@ -82,7 +82,7 @@ pith @README.md "总结这个项目"
   (1/2)
 ```
 
-- `/`：内置命令、prompt templates、skills（`/skill:name`）。
+- `/`：内置命令、prompt templates、skills（`/skill:name`）与 JSON 扩展命令。
 - `@`：当前 cwd 的文件与目录；目录带 `/`，再次补全进入下一级。
 - `↑` / `↓` 移动选择，`Tab` 应用，`Esc` 关闭。
 - `Enter`：

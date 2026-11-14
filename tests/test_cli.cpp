@@ -209,6 +209,11 @@ void test_thinking_and_files() {
         "args: --tui-mode");
   result = parse({"--tui-mode", "bad"});
   check(!result.error.empty(), "args: --tui-mode 校验");
+
+  result = parse({"--extension", "a.json", "-e", "dir"});
+  check(result.options.extension_paths.size() == 2, "args: --extension");
+  result = parse({"--no-extensions"});
+  check(!result.options.load_extensions, "args: --no-extensions");
 }
 
 void test_file_args_expand() {

@@ -62,3 +62,7 @@ target_link_libraries(test_mcp PRIVATE pi_core)
 target_compile_definitions(test_mcp PRIVATE FAKE_MCP_SERVER="$<TARGET_FILE:fake_mcp_server>")
 add_dependencies(test_mcp fake_mcp_server)
 add_test(NAME mcp COMMAND test_mcp)
+
+add_executable(test_extension test_extension.cpp)
+target_link_libraries(test_extension PRIVATE pi_core)
+add_test(NAME extension COMMAND test_extension)

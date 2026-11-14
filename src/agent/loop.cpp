@@ -493,6 +493,7 @@ RunResult AgentLoop::run_loop(const AgentEventCallback& on_event) {
       }
 
       const auto& call = reply.tool_calls[i];
+      const Json arguments = call.parsed_arguments();
 
       {
         AgentEvent event;
@@ -500,11 +501,21 @@ RunResult AgentLoop::run_loop(const AgentEventCallback& on_event) {
         event.turn = turn;
         event.tool_call_id = call.id;
         event.tool_name = call.name;
-        event.tool_arguments = call.parsed_arguments();
+        event.tool_arguments = arguments;
         emit(on_event, event);
       }
 
+      if (options_.before_tool) {
+        if (const auto denied = options_.before_tool(call.name, arguments)) {
+          append_tool_result(call, ToolResult{*denied, true, Json::object()}, on_event);
+          continue;
+        }
+      }
+
       const ToolResult tool_result = execute_tool(call, context);
+      if (options_.after_tool) {
+        options_.after_tool(call.name, arguments, tool_result);
+      }
       append_tool_result(call, tool_result, on_event);
     }
 

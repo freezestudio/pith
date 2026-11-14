@@ -5,6 +5,7 @@
 #include "context/prompt.hpp"
 #include "context/settings.hpp"
 #include "context/transcript.hpp"
+#include "extension/extension.hpp"
 
 #include <cstdio>
 #include <cstdlib>
@@ -362,6 +363,30 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
     std::fprintf(stderr, "pith: %s\n", warning.c_str());
   }
 
+  std::vector<std::string> extension_paths = runtime.settings.extensions;
+  extension_paths.insert(extension_paths.end(), options.extension_paths.begin(),
+                         options.extension_paths.end());
+  const extension::Set extension_set =
+      extension::load(runtime.agent_dir, runtime.cwd, runtime.project_trusted, extension_paths,
+                      options.load_extensions);
+  for (const auto& warning : extension_set.warnings) {
+    std::fprintf(stderr, "pith: %s\n", warning.c_str());
+  }
+  for (const auto& spec : extension_set.tools) {
+    try {
+      runtime.tools->add(extension::make_tool(spec));
+    } catch (const std::exception& e) {
+      std::fprintf(stderr, "pith: 扩展工具 %s 注册失败: %s\n", spec.name.c_str(), e.what());
+    }
+  }
+  for (const auto& command : extension_set.commands) {
+    context::PromptTemplate tmpl;
+    tmpl.name = command.name;
+    tmpl.description = command.description;
+    tmpl.body = command.body;
+    runtime.resources.templates.push_back(std::move(tmpl));
+  }
+
   const ToolFilter tool_filter{options.no_tools, options.no_builtin_tools, options.tool_allow,
                                options.tool_exclude};
   runtime.tools->retain([&](const agent::Tool& tool) { return tool_filter.allowed(tool.name()); });
@@ -430,6 +455,8 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
       options.context_window_set ? options.context_window : runtime.model.context_window;
   agent_options.compaction.reserve_tokens = options.reserve_tokens;
   agent_options.compaction.keep_recent_tokens = options.keep_recent_tokens;
+  agent_options.before_tool = extension::make_before_hook(extension_set.hooks, runtime.cwd);
+  agent_options.after_tool = extension::make_after_hook(extension_set.hooks, runtime.cwd);
   runtime.agent_options = std::move(agent_options);
 
   return runtime;

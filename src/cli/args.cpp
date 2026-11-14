@@ -156,6 +156,24 @@ ParseResult parse_args(int argc, char** argv) {
       options.load_skills = false;
       continue;
     }
+    {
+      std::string text;
+      int extension_match = take_value("--extension", text);
+      if (extension_match == 0) {
+        extension_match = take_value("-e", text);
+      }
+      if (extension_match != 0) {
+        if (extension_match < 0) {
+          return result;
+        }
+        options.extension_paths.push_back(text);
+        continue;
+      }
+    }
+    if (arg == "--no-extensions" || arg == "-ne") {
+      options.load_extensions = false;
+      continue;
+    }
     if (arg == "--no-prompt-templates" || arg == "-np") {
       options.load_prompt_templates = false;
       continue;
@@ -568,6 +586,8 @@ std::string help_text() {
   --no-context-files, -nc 不加载 AGENTS.md / CLAUDE.md
   --skill <path>          加载 skill 文件或目录（可重复）
   --no-skills, -ns        关闭 skills 发现
+  --extension, -e <path>  加载 JSON 扩展（文件/目录，可重复）
+  --no-extensions, -ne    关闭扩展发现
   --prompt-template <path> 加载 prompt 模板（可重复）
   --no-prompt-templates, -np
                           关闭模板发现

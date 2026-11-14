@@ -21,6 +21,7 @@
 #include <filesystem>
 #include <functional>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -77,6 +78,10 @@ struct AgentOptions {
   // 工具的工作目录；空表示进程当前目录。
   std::filesystem::path cwd;
   context::CompactionSettings compaction;
+  // 扩展 hooks：返回非空字符串表示拒绝该工具调用。
+  std::function<std::optional<std::string>(const std::string& tool, const Json& args)> before_tool;
+  std::function<void(const std::string& tool, const Json& args, const ToolResult& result)>
+      after_tool;
 };
 
 struct CompactionOutcome {

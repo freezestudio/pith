@@ -39,6 +39,7 @@ add_library(pi_core STATIC
   src/context/settings.cpp
   src/context/tokens.cpp
   src/context/transcript.cpp
+  src/extension/extension.cpp
   src/mcp/client.cpp
   src/provider/anthropic.cpp
   src/provider/azure.cpp

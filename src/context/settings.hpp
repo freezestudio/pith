@@ -17,6 +17,7 @@ struct Settings {
   std::string default_model;
   std::string default_thinking_level;
   std::string tui_mode;
+  std::vector<std::string> extensions;
   bool loaded = false;
 };
 

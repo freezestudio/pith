@@ -65,6 +65,8 @@ pith --list-sessions
 | `--no-context-files`, `-nc` | 不加载 AGENTS.md / CLAUDE.md |
 | `--skill <path>` | 加载 skill 文件/目录（可重复） |
 | `--no-skills`, `-ns` | 关闭 skills 发现 |
+| `--extension`, `-e <path>` | 加载 JSON 扩展文件/目录（可重复） |
+| `--no-extensions`, `-ne` | 关闭扩展目录发现（显式 `-e` 仍加载） |
 | `--prompt-template <path>` | 加载模板（可重复） |
 | `--no-prompt-templates`, `-np` | 关闭模板发现 |
 | `--no-mcp` | 不启动 MCP servers |
@@ -109,7 +111,7 @@ pith --list-sessions
 ### settings / trust
 
 - `~/.pi/agent/settings.json` 支持 `defaultProvider`、`defaultModel`、
-  `defaultThinkingLevel`、`tuiMode`；CLI 与会话记录优先于 settings。
+  `defaultThinkingLevel`、`tuiMode`、`extensions`（路径数组）。CLI 与会话记录优先于 settings。
 - `~/.pi/agent/trust.json` 为 `{"<绝对路径>": true|false}`，从 cwd 向上取最近条目。
 - 项目存在 `.pi` 配置或 AGENTS/CLAUDE 时，默认不加载；使用 `--approve` 或 TUI
   `/trust` 保存信任后重启。

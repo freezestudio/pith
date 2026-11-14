@@ -61,6 +61,14 @@ Settings load_settings(const std::filesystem::path& agent_dir) {
     settings.default_thinking_level = level;
   }
   settings.tui_mode = raw.value("tuiMode", "");
+  if (const auto extensions = raw.find("extensions");
+      extensions != raw.end() && extensions->is_array()) {
+    for (const auto& item : *extensions) {
+      if (item.is_string() && !item.get<std::string>().empty()) {
+        settings.extensions.push_back(item.get<std::string>());
+      }
+    }
+  }
   return settings;
 }
 

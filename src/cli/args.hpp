@@ -69,6 +69,8 @@ struct Options {
   std::vector<std::string> tool_exclude;
   std::vector<std::string> skill_paths;
   std::vector<std::string> prompt_template_paths;
+  std::vector<std::string> extension_paths;
+  bool load_extensions = true;
   bool thinking = true;
   // 用户是否显式指定了 thinking（--thinking/--effort/--no-thinking）。
   bool thinking_set = false;
