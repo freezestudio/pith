@@ -99,6 +99,8 @@ private:
   void cmd_set_thinking_level(const agent::Json& command, const std::string& id);
   void cmd_cycle_thinking_level(const std::string& id);
   void cmd_get_available_thinking_levels(const std::string& id);
+  void cmd_set_auto_retry(const agent::Json& command, const std::string& id);
+  void cmd_abort_retry(const std::string& id);
   void cmd_set_steering_mode(const agent::Json& command, const std::string& id);
   void cmd_set_follow_up_mode(const agent::Json& command, const std::string& id);
   void cmd_get_commands(const std::string& id);

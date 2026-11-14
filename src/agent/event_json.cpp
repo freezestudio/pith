@@ -79,6 +79,20 @@ Json agent_event_to_json(const AgentEvent& event) {
     out["result"] = std::move(result);
     break;
   }
+  case Kind::AutoRetryStart:
+    out["type"] = "auto_retry_start";
+    out["attempt"] = event.retry_attempt;
+    out["delayMs"] = event.retry_delay_ms;
+    if (!event.error.empty()) {
+      out["errorMessage"] = event.error;
+    }
+    break;
+  case Kind::AutoRetryEnd:
+    out["type"] = "auto_retry_end";
+    out["attempt"] = event.retry_attempt;
+    out["delayMs"] = event.retry_delay_ms;
+    out["aborted"] = event.aborted;
+    break;
   case Kind::AgentEnd:
     out["type"] = "agent_end";
     out["reason"] = event.reason;

@@ -221,6 +221,10 @@ void Server::handle_command(const Json& command, const std::string& id, const st
     cmd_cycle_thinking_level(id);
   } else if (type == "get_available_thinking_levels") {
     cmd_get_available_thinking_levels(id);
+  } else if (type == "set_auto_retry") {
+    cmd_set_auto_retry(command, id);
+  } else if (type == "abort_retry") {
+    cmd_abort_retry(id);
   } else if (type == "set_steering_mode") {
     cmd_set_steering_mode(command, id);
   } else if (type == "set_follow_up_mode") {
@@ -936,6 +940,21 @@ void Server::cmd_cycle_thinking_level(const std::string& id) {
 
 void Server::cmd_get_available_thinking_levels(const std::string& id) {
   respond(id, "get_available_thinking_levels", Json{{"levels", available_thinking_levels()}});
+}
+
+void Server::cmd_set_auto_retry(const Json& command, const std::string& id) {
+  const auto it = command.find("enabled");
+  if (it == command.end() || !it->is_boolean()) {
+    respond_error(id, "set_auto_retry", "缺少布尔参数 enabled");
+    return;
+  }
+  loop_.options().auto_retry = it->get<bool>();
+  respond(id, "set_auto_retry", Json{{"enabled", loop_.options().auto_retry}});
+}
+
+void Server::cmd_abort_retry(const std::string& id) {
+  loop_.abort_retry();
+  respond(id, "abort_retry", Json::object());
 }
 
 void Server::cmd_set_steering_mode(const Json& command, const std::string& id) {

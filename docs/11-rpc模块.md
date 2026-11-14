@@ -62,6 +62,8 @@ pith --mode rpc --session /tmp/demo.jsonl --cwd ./repo
 | `set_thinking_level` | `level` 必填；按模型能力 clamp，返回 `{level}` |
 | `cycle_thinking_level` | 循环 thinking 级别；不支持 thinking 时返回 `null` |
 | `get_available_thinking_levels` | 返回 `{levels}`（非 reasoning 模型只有 `off`） |
+| `set_auto_retry` | `enabled` 布尔；provider 重试耗尽后是否自动重试 |
+| `abort_retry` | 取消当前自动重试等待（不中止整个任务） |
 | `set_steering_mode` | `mode` 为 `all` 或 `one-at-a-time` |
 | `set_follow_up_mode` | `mode` 为 `all` 或 `one-at-a-time` |
 | `get_commands` | 返回 prompt templates 与 skills 的 `{name,description,source,sourceInfo}` |
@@ -80,7 +82,8 @@ pith --mode rpc --session /tmp/demo.jsonl --cwd ./repo
 
 ## 四、事件流
 
-运行期间按行输出与 `--mode json` 相同的事件，另加 `agent_settled`：
+运行期间按行输出与 `--mode json` 相同的事件，另加 `agent_settled`。
+自动重试会额外输出 `auto_retry_start` / `auto_retry_end`（attempt、delayMs、errorMessage/aborted）：
 
 ```json
 {"type":"agent_start"}

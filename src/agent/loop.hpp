@@ -38,6 +38,8 @@ struct AgentEvent {
     ToolEnd,
     CompactionStart,
     CompactionEnd,
+    AutoRetryStart,
+    AutoRetryEnd,
     AgentEnd,
   };
 
@@ -56,6 +58,9 @@ struct AgentEvent {
   // AgentEnd
   std::string reason;
   std::string error;
+  // AutoRetryStart / AutoRetryEnd
+  int retry_attempt = 0;
+  std::int64_t retry_delay_ms = 0;
   // CompactionStart / CompactionEnd
   std::string summary;
   std::string first_kept_entry_id;
@@ -79,6 +84,11 @@ struct AgentOptions {
   std::filesystem::path cwd;
   // 当前模型是否支持图片输入。
   bool supports_images = false;
+  // provider 内部重试耗尽后的 agent 级自动重试。
+  bool auto_retry = true;
+  int auto_retry_max = 3;
+  std::int64_t auto_retry_base_ms = 1000;
+  std::int64_t auto_retry_max_delay_ms = 30000;
   context::CompactionSettings compaction;
   // 扩展 hooks：返回非空字符串表示拒绝该工具调用。
   std::function<std::optional<std::string>(const std::string& tool, const Json& args)> before_tool;
@@ -134,6 +144,8 @@ public:
   void steer(std::string text);
   void follow_up(std::string text);
   void abort();
+  // 仅取消正在进行的自动重试等待（不中止整个任务）。
+  void abort_retry();
   // abort 后再次运行前调用。
   void clear_abort();
 
@@ -186,6 +198,7 @@ private:
   QueueMode steering_mode_ = QueueMode::All;
   QueueMode follow_up_mode_ = QueueMode::All;
   std::atomic_bool abort_{false};
+  std::atomic_bool abort_retry_{false};
   std::atomic_bool running_{false};
   mutable std::atomic<std::int64_t> cached_context_tokens_{0};
 };

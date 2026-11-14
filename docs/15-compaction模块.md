@@ -92,6 +92,16 @@ contextTokens > contextWindow - reserveTokens
   总上限 `max_retry_delay_ms`（默认 60s），睡眠可被 abort 打断。
 - 成功/失败的重试对上层透明，不额外发事件。
 
+## 六之一、agent 级自动重试
+
+provider 内部重试耗尽后，AgentLoop 默认还会做最多 3 次自动重试：
+
+- 仅重试尚未向 UI 交付任何增量（text/thinking/tool）的请求，避免重复输出。
+- 退避从 1s 起指数增长，上限 30s；等待期间可被 `abort` 或 `abort_retry` 打断。
+- 发出 `auto_retry_start` / `auto_retry_end` 事件；RPC 对应
+  `set_auto_retry`、`abort_retry`。
+- 上下文溢出恢复优先于自动重试；自动重试不会绕过 overflow 压缩逻辑。
+
 ## 六之二、分支摘要
 
 `/tree` 切换到其它分支时，TUI 会对被放弃的分支生成 `branch_summary`：

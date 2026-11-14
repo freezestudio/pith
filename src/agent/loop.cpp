@@ -2,9 +2,11 @@
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <filesystem>
 #include <stdexcept>
 #include <string_view>
+#include <thread>
 #include <utility>
 
 namespace pi::agent {
@@ -86,6 +88,10 @@ void AgentLoop::follow_up(std::string text) {
 
 void AgentLoop::abort() {
   abort_.store(true, std::memory_order_relaxed);
+}
+
+void AgentLoop::abort_retry() {
+  abort_retry_.store(true, std::memory_order_relaxed);
 }
 
 void AgentLoop::clear_abort() {
@@ -363,6 +369,7 @@ RunResult AgentLoop::run(std::string user_text, AgentEventCallback on_event,
     emit(on_event, agent_end_event("error", result.error));
     return result;
   }
+  abort_retry_.store(false, std::memory_order_relaxed);
   append_user_message(user_text, on_event, images);
   running_.store(true, std::memory_order_relaxed);
   RunResult result = run_loop(on_event);
@@ -376,6 +383,7 @@ RunResult AgentLoop::continue_run(AgentEventCallback on_event) {
     event.kind = AgentEvent::Kind::AgentStart;
     emit(on_event, event);
   }
+  abort_retry_.store(false, std::memory_order_relaxed);
   running_.store(true, std::memory_order_relaxed);
   RunResult result = run_loop(on_event);
   running_.store(false, std::memory_order_relaxed);
@@ -439,57 +447,122 @@ RunResult AgentLoop::run_loop(const AgentEventCallback& on_event) {
     }
 
     provider::ChatResult reply;
-    try {
-      reply = provider_.chat(
-          request,
-          [&on_event, turn](const provider::StreamEvent& stream_event) {
+    int retry_attempt = 0;
+    bool restart_turn = false;
+    while (true) {
+      bool streamed = false;
+      try {
+        reply = provider_.chat(
+            request,
+            [&on_event, turn, &streamed](const provider::StreamEvent& stream_event) {
+              AgentEvent event;
+              event.kind = AgentEvent::Kind::MessageDelta;
+              event.turn = turn;
+              switch (stream_event.kind) {
+              case provider::StreamEvent::Kind::TextDelta:
+                streamed = true;
+                event.channel = "text";
+                event.text = stream_event.text;
+                break;
+              case provider::StreamEvent::Kind::ThinkingDelta:
+                streamed = true;
+                event.channel = "thinking";
+                event.text = stream_event.text;
+                break;
+              case provider::StreamEvent::Kind::ToolCallDelta:
+                streamed = true;
+                event.channel = "tool";
+                event.tool_call_id = stream_event.tool_id;
+                event.tool_name = stream_event.tool_name;
+                event.text = stream_event.arguments_delta;
+                break;
+              case provider::StreamEvent::Kind::Stop:
+              case provider::StreamEvent::Kind::Error:
+                return;
+              }
+              emit(on_event, event);
+            },
+            &abort_);
+        break;
+      } catch (const std::exception& e) {
+        if (abort_.load(std::memory_order_relaxed)) {
+          result.aborted = true;
+          result.pending_steering = take_steering();
+          result.pending_follow_up = take_follow_up();
+          emit(on_event, agent_end_event("aborted", ""));
+          return result;
+        }
+        // 上下文溢出：压缩后重试同一轮一次。
+        if (!overflow_recovered && options_.compaction.enabled &&
+            looks_like_context_overflow(e.what())) {
+          overflow_recovered = true;
+          if (compact_internal("overflow", "", on_event).compacted) {
+            restart_turn = true;
+            break;
+          }
+        }
+        // provider 内部重试耗尽后，agent 级自动重试（仅限尚未输出内容）。
+        if (!streamed && options_.auto_retry && retry_attempt < options_.auto_retry_max &&
+            !abort_retry_.load(std::memory_order_relaxed)) {
+          ++retry_attempt;
+          std::int64_t delay = options_.auto_retry_base_ms;
+          for (int i = 1; i < retry_attempt; ++i) {
+            delay = std::min(delay * 2, options_.auto_retry_max_delay_ms);
+          }
+          {
             AgentEvent event;
-            event.kind = AgentEvent::Kind::MessageDelta;
+            event.kind = AgentEvent::Kind::AutoRetryStart;
             event.turn = turn;
-            switch (stream_event.kind) {
-            case provider::StreamEvent::Kind::TextDelta:
-              event.channel = "text";
-              event.text = stream_event.text;
-              break;
-            case provider::StreamEvent::Kind::ThinkingDelta:
-              event.channel = "thinking";
-              event.text = stream_event.text;
-              break;
-            case provider::StreamEvent::Kind::ToolCallDelta:
-              event.channel = "tool";
-              event.tool_call_id = stream_event.tool_id;
-              event.tool_name = stream_event.tool_name;
-              event.text = stream_event.arguments_delta;
-              break;
-            case provider::StreamEvent::Kind::Stop:
-            case provider::StreamEvent::Kind::Error:
-              return;
-            }
+            event.retry_attempt = retry_attempt;
+            event.retry_delay_ms = delay;
+            event.error = e.what();
             emit(on_event, event);
-          },
-          &abort_);
-    } catch (const std::exception& e) {
-      if (abort_.load(std::memory_order_relaxed)) {
-        result.aborted = true;
+          }
+          bool wait_cancelled = false;
+          const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(delay);
+          while (std::chrono::steady_clock::now() < deadline) {
+            if (abort_.load(std::memory_order_relaxed) ||
+                abort_retry_.load(std::memory_order_relaxed)) {
+              wait_cancelled = true;
+              break;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+          }
+          {
+            AgentEvent event;
+            event.kind = AgentEvent::Kind::AutoRetryEnd;
+            event.turn = turn;
+            event.retry_attempt = retry_attempt;
+            event.retry_delay_ms = delay;
+            event.aborted = wait_cancelled;
+            emit(on_event, event);
+          }
+          if (!wait_cancelled) {
+            continue;
+          }
+          if (abort_.load(std::memory_order_relaxed)) {
+            result.aborted = true;
+            result.pending_steering = take_steering();
+            result.pending_follow_up = take_follow_up();
+            emit(on_event, agent_end_event("aborted", ""));
+            return result;
+          }
+          result.error = std::string{e.what()} + "（自动重试已取消）";
+          result.pending_steering = take_steering();
+          result.pending_follow_up = take_follow_up();
+          emit(on_event, agent_end_event("error", result.error));
+          return result;
+        }
+        result.error = e.what();
         result.pending_steering = take_steering();
         result.pending_follow_up = take_follow_up();
-        emit(on_event, agent_end_event("aborted", ""));
+        emit(on_event, agent_end_event("error", result.error));
         return result;
       }
-      // 上下文溢出：压缩后重试同一轮一次。
-      if (!overflow_recovered && options_.compaction.enabled &&
-          looks_like_context_overflow(e.what())) {
-        overflow_recovered = true;
-        if (compact_internal("overflow", "", on_event).compacted) {
-          --turn;
-          continue;
-        }
-      }
-      result.error = e.what();
-      result.pending_steering = take_steering();
-      result.pending_follow_up = take_follow_up();
-      emit(on_event, agent_end_event("error", result.error));
-      return result;
+    }
+    if (restart_turn) {
+      --turn;
+      continue;
     }
 
     Json assistant_message = reply.to_session_message(session::epoch_millis_now());

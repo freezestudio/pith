@@ -388,6 +388,78 @@ void test_image_input() {
   }
 }
 
+void test_auto_retry() {
+  TempDir dir;
+  {
+    auto session = pi::session::Session::create(dir.path / "retry.jsonl", "/tmp");
+    ToolRegistry tools;
+    MockProvider provider;
+    int calls = 0;
+    provider.handler = [&calls](const ChatRequest&, const std::atomic_bool*) {
+      ++calls;
+      if (calls < 3) {
+        throw std::runtime_error("boom");
+      }
+      return text_reply("OK");
+    };
+    AgentOptions options;
+    options.auto_retry = true;
+    options.auto_retry_max = 3;
+    options.auto_retry_base_ms = 1;
+    AgentLoop loop(provider, session, tools, options);
+    int starts = 0;
+    int ends = 0;
+    const auto result = loop.run("hi", [&](const AgentEvent& event) {
+      if (event.kind == AgentEvent::Kind::AutoRetryStart) {
+        ++starts;
+      } else if (event.kind == AgentEvent::Kind::AutoRetryEnd) {
+        ++ends;
+      }
+    });
+    check(result.completed, "retry: 最终成功");
+    check(calls == 3 && provider.requests.size() == 3, "retry: 请求三次");
+    check(starts == 2 && ends == 2, "retry: 事件两次");
+    check(session.message_count() == 2, "retry: 只落盘一条 assistant");
+  }
+
+  {
+    auto session = pi::session::Session::create(dir.path / "no-retry.jsonl", "/tmp");
+    ToolRegistry tools;
+    MockProvider provider;
+    provider.handler = [](const ChatRequest&, const std::atomic_bool*) -> ChatResult {
+      throw std::runtime_error("boom");
+    };
+    AgentOptions options;
+    options.auto_retry = false;
+    AgentLoop loop(provider, session, tools, options);
+    const auto result = loop.run("hi");
+    check(!result.completed && result.error == "boom", "retry: 关闭时不重试");
+    check(provider.requests.size() == 1, "retry: 关闭时一次请求");
+  }
+
+  {
+    auto session = pi::session::Session::create(dir.path / "abort-retry.jsonl", "/tmp");
+    ToolRegistry tools;
+    MockProvider provider;
+    provider.handler = [](const ChatRequest&, const std::atomic_bool*) -> ChatResult {
+      throw std::runtime_error("boom");
+    };
+    AgentOptions options;
+    options.auto_retry = true;
+    options.auto_retry_max = 5;
+    options.auto_retry_base_ms = 200;
+    AgentLoop loop(provider, session, tools, options);
+    const auto result = loop.run("hi", [&](const AgentEvent& event) {
+      if (event.kind == AgentEvent::Kind::AutoRetryStart) {
+        loop.abort_retry();
+      }
+    });
+    check(!result.completed && result.error.find("取消") != std::string::npos,
+          "retry: abort_retry 取消等待");
+    check(provider.requests.size() == 1, "retry: 取消后不再请求");
+  }
+}
+
 void test_queue_modes() {
   TempDir dir;
   auto session = pi::session::Session::create(dir.path / "queue.jsonl", "/tmp");
@@ -719,6 +791,7 @@ int main() {
   test_steering_after_text_turn();
   test_steering_before_follow_up();
   test_image_input();
+  test_auto_retry();
   test_queue_modes();
   test_branch_summary_request();
   test_follow_up();

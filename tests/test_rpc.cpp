@@ -172,6 +172,10 @@ void test_rpc_protocol() {
       "\n"
       R"({"id":"ct","type":"cycle_thinking_level"})"
       "\n"
+      R"({"id":"ar1","type":"set_auto_retry","enabled":false})"
+      "\n"
+      R"({"id":"ar2","type":"abort_retry"})"
+      "\n"
       R"({"id":"smode","type":"set_steering_mode","mode":"one-at-a-time"})"
       "\n"
       R"({"id":"fmode","type":"set_follow_up_mode","mode":"all"})"
@@ -347,6 +351,14 @@ void test_rpc_protocol() {
   if (cycle_level != nullptr) {
     check((*cycle_level)["data"].value("level", "") == "off", "rpc: cycle_thinking_level 回绕");
   }
+  const Json* auto_retry = find_response(records, "ar1");
+  check(auto_retry != nullptr && (*auto_retry).value("success", false), "rpc: set_auto_retry");
+  if (auto_retry != nullptr) {
+    check(!(*auto_retry)["data"].value("enabled", true), "rpc: set_auto_retry 返回");
+  }
+  check(find_response(records, "ar2") != nullptr &&
+            (*find_response(records, "ar2")).value("success", false),
+        "rpc: abort_retry");
   check(find_response(records, "smode") != nullptr &&
             (*find_response(records, "smode")).value("success", false),
         "rpc: set_steering_mode");

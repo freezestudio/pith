@@ -1853,6 +1853,14 @@ void App::render_event(const agent::AgentEvent& event) {
     last_delta_channel_.clear();
     markdown_.reset();
     break;
+  case Kind::AutoRetryStart:
+    emit_line(paint("\u00b7 自动重试 " + std::to_string(event.retry_attempt) + "/" +
+                        std::to_string(loop_.options().auto_retry_max) + "（" +
+                        std::to_string(event.retry_delay_ms) + "ms）: " + one_line(event.error),
+                    c_warning()));
+    break;
+  case Kind::AutoRetryEnd:
+    break;
   case Kind::MessageDelta:
     if (event.channel == "text") {
       if (last_delta_channel_ == "thinking") {
