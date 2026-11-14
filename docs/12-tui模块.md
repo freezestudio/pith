@@ -151,8 +151,9 @@ src/tui/
 
 ## 六、渲染策略
 
-- 流式文本按行做轻量 Markdown 渲染：标题、列表、引用、围栏代码、粗体、行内代码、
-  删除线、链接；颜色通过主题角色获取（见 `docs/19-theme模块.md`）。
+- 流式文本按行做轻量 Markdown 渲染：标题、列表（含嵌套缩进）、引用、围栏代码、
+  粗体、行内代码、删除线、链接、pipe 表格（宽度对齐、CJK 宽度、自动换行）。
+- 表格会缓冲到空行或消息结束再排版；颜色通过主题角色获取（见 `docs/19-theme模块.md`）。
 - 围栏代码按语言做基础语法着色（C/C++/Rust/Go/JS/TS/Python/Shell 等关键字、
   数字、字符串、注释）。
 - 不完整行在消息结束/工具调用前 flush，避免丢字。
@@ -169,7 +170,7 @@ ctest --test-dir build --output-on-failure
 
 离线用例覆盖：ASCII/UTF-8 插入与退格、跨码点移动、词移动、删词、历史、CSI 按键
 （含 PgUp/PgDn）、UTF-8 分片、bracketed paste、`set_text`、`/`/`@` 补全检测与过滤、
-文件索引、状态栏格式化、工具标题与耗时、Markdown/代码着色。
+文件索引、状态栏格式化、工具标题与耗时、Markdown（表格/嵌套列表/代码着色）。
 
 真实终端冒烟（`tmux` / `script` 分配 pty）：
 
@@ -189,7 +190,7 @@ tmux capture-pane -p -t pi
 - 没有鼠标、搜索、主题、图片、LaTeX。
 - 运行中除 Ctrl-C 外不接收输入（暂不支持边跑边 steer；该能力在 RPC 模式可用）。
 - 不支持多行编辑；粘贴内容折叠为单行。
-- 不做完整 Markdown（表格、嵌套列表、脚注、LaTeX 等仍按纯文本/简化处理）。
+- 不做完整 Markdown（表格合并单元格、脚注、LaTeX 等仍不支持）。
 - 斜杠命令：`/exit`、`/model`（选择器）、`/thinking`、`/compact`、`/session`、
   `/tools`、`/image`、`/trust`、`/resume`、`/new`、`/fork`、`/name`、`/tree`、
   `/hotkeys`，以及 skills 与 prompt templates。

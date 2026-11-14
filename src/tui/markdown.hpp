@@ -5,8 +5,10 @@
 
 #include "tui/theme.hpp"
 
+#include <cstddef>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace pi::tui {
 
@@ -16,6 +18,7 @@ public:
 
   void set_color(bool color) noexcept { color_ = color; }
   void set_theme(const Theme& theme) { theme_ = theme; }
+  void set_width(std::size_t width) noexcept { max_width_ = width; }
 
   // 追加文本，返回已经完成的渲染行（含换行）。
   [[nodiscard]] std::string feed(std::string_view text);
@@ -29,12 +32,19 @@ private:
   [[nodiscard]] std::string render_line(std::string_view line) const;
   [[nodiscard]] std::string render_inline(std::string_view text) const;
   [[nodiscard]] std::string highlight_code(std::string_view line) const;
+  [[nodiscard]] std::string render_table() const;
+  [[nodiscard]] std::string flush_table();
   [[nodiscard]] std::string paint(std::string_view text, std::string_view code) const;
+  void process_line(std::string_view line, std::string& out);
 
   bool color_ = true;
   bool in_code_ = false;
   std::string code_language_;
   std::string pending_;
+  std::string table_header_;
+  std::vector<std::string> table_rows_;
+  bool in_table_ = false;
+  std::size_t max_width_ = 100;
   Theme theme_;
 };
 

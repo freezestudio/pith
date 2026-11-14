@@ -191,6 +191,28 @@ void test_markdown() {
   check(code.find("\x1b[36m") != std::string::npos, "markdown: 关键字着色");
   check(code.find("\x1b[33m") != std::string::npos, "markdown: 数字着色");
   check(code.find("\x1b[2m") != std::string::npos, "markdown: 注释着色");
+
+  pi::tui::MarkdownRenderer table(false);
+  table.set_width(80);
+  const std::string rendered_table =
+      table.feed("| Name | Age |\n| --- | ---: |\n| Alice | 30 |\n\nAfter\n");
+  check(rendered_table.find("Name") != std::string::npos &&
+            rendered_table.find("Alice") != std::string::npos,
+        "markdown: 表格内容");
+  check(rendered_table.find("\u2502") != std::string::npos, "markdown: 表格分隔");
+  check(rendered_table.find("\u253c") != std::string::npos, "markdown: 表格横线");
+  check(rendered_table.find("After") != std::string::npos, "markdown: 表格后段落");
+
+  pi::tui::MarkdownRenderer flush_table(false);
+  check(flush_table.feed("| A | B |\n| --- | --- |\n| 1 | 2 |\n").find("A") == std::string::npos,
+        "markdown: 表格缓冲");
+  check(flush_table.flush().find("\u2502") != std::string::npos, "markdown: 表格 flush");
+
+  pi::tui::MarkdownRenderer nested(false);
+  const std::string nested_out = nested.feed("- a\n  - b\n    - c\n");
+  check(nested_out.find(" - a\n") != std::string::npos, "markdown: 列表一级");
+  check(nested_out.find("   - b\n") != std::string::npos, "markdown: 列表二级");
+  check(nested_out.find("     - c\n") != std::string::npos, "markdown: 列表三级");
 }
 
 void test_theme() {
