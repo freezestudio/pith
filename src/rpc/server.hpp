@@ -31,6 +31,10 @@ struct ModelControl {
                      std::string& error)>
       switch_model;
   std::function<std::vector<provider::ModelInfo>()> list_models;
+  // 按 delta 在 --models 集合中循环；成功时返回新模型。
+  std::function<bool(int delta, agent::AgentOptions& options, provider::ModelInfo& selected,
+                     std::string& error)>
+      cycle_model;
 };
 
 struct BashControl {
@@ -91,6 +95,15 @@ private:
   void cmd_set_model(const agent::Json& command, const std::string& id);
   void cmd_set_session_name(const agent::Json& command, const std::string& id);
   void cmd_get_available_models(const std::string& id);
+  void cmd_cycle_model(const std::string& id);
+  void cmd_set_thinking_level(const agent::Json& command, const std::string& id);
+  void cmd_cycle_thinking_level(const std::string& id);
+  void cmd_get_available_thinking_levels(const std::string& id);
+  void cmd_set_steering_mode(const agent::Json& command, const std::string& id);
+  void cmd_set_follow_up_mode(const agent::Json& command, const std::string& id);
+  void cmd_get_commands(const std::string& id);
+  [[nodiscard]] std::vector<std::string> available_thinking_levels() const;
+  [[nodiscard]] bool apply_thinking_level(const std::string& level);
   void cmd_bash(const agent::Json& command, const std::string& id);
   void cmd_abort_bash(const std::string& id);
   void cmd_export_html(const agent::Json& command, const std::string& id);

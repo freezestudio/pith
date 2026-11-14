@@ -54,6 +54,34 @@ int run(const cli::Options& options) {
     return runtime->switch_model(pattern, provider, agent_options, selected, error);
   };
   model_control.list_models = [&runtime]() { return runtime->registry.all(); };
+  model_control.cycle_model = [&runtime](int delta, agent::AgentOptions& options,
+                                         provider::ModelInfo& selected, std::string& error) {
+    const auto& cycle = runtime->model_cycle;
+    if (cycle.empty()) {
+      error = "没有可切换的模型";
+      return false;
+    }
+    long long index = -1;
+    for (std::size_t i = 0; i < cycle.size(); ++i) {
+      if (cycle[i]->provider == runtime->model.provider && cycle[i]->id == runtime->model.id) {
+        index = static_cast<long long>(i);
+        break;
+      }
+    }
+    const auto size = static_cast<long long>(cycle.size());
+    if (index < 0) {
+      index = delta >= 0 ? -1 : 0;
+    }
+    index = (index + delta) % size;
+    if (index < 0) {
+      index += size;
+    }
+    const auto* item = cycle[static_cast<std::size_t>(index)];
+    if (item->provider == runtime->model.provider && item->id == runtime->model.id) {
+      return false;
+    }
+    return runtime->switch_model(item->provider + "/" + item->id, "", options, selected, error);
+  };
 
   BashControl bash_control;
   bash_control.run = [&runtime](const std::string& command,

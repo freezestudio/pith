@@ -121,6 +121,7 @@ void test_rpc_protocol() {
   meta.base_url = "http://127.0.0.1";
   meta.api = "openai-completions";
   meta.thinking_level = "off";
+  meta.reasoning = true;
 
   const std::string original_session_id = session.header().id;
 
@@ -163,6 +164,20 @@ void test_rpc_protocol() {
       "\n"
       R"({"id":"gm","type":"get_available_models"})"
       "\n"
+      R"({"id":"cm","type":"cycle_model"})"
+      "\n"
+      R"({"id":"tl","type":"get_available_thinking_levels"})"
+      "\n"
+      R"({"id":"st","type":"set_thinking_level","level":"high"})"
+      "\n"
+      R"({"id":"ct","type":"cycle_thinking_level"})"
+      "\n"
+      R"({"id":"smode","type":"set_steering_mode","mode":"one-at-a-time"})"
+      "\n"
+      R"({"id":"fmode","type":"set_follow_up_mode","mode":"all"})"
+      "\n"
+      R"({"id":"gc","type":"get_commands"})"
+      "\n"
       R"({"id":"b1","type":"bash","command":"echo BASH"})"
       "\n"
       R"({"id":"ab","type":"abort_bash"})"
@@ -198,6 +213,14 @@ void test_rpc_protocol() {
     model.provider = "fake";
     return std::vector<pi::provider::ModelInfo>{model};
   };
+  control.cycle_model = [](int, pi::agent::AgentOptions&, pi::provider::ModelInfo& selected,
+                           std::string&) {
+    selected.id = "fake-model-cycle";
+    selected.provider = "fake";
+    selected.api = "openai-completions";
+    selected.reasoning = true;
+    return true;
+  };
 
   pi::rpc::BashControl bash_control;
   bash_control.run = [](const std::string& command, const std::atomic_bool*) {
@@ -207,7 +230,12 @@ void test_rpc_protocol() {
   pi::rpc::SessionControl session_control;
   session_control.seed_new = [](pi::session::Session&) {};
 
-  pi::rpc::Server server(loop, session, pi::context::Resources{}, std::move(control),
+  pi::context::Resources resources;
+  resources.templates.push_back(
+      pi::context::PromptTemplate{"tpl", "template desc", "", "body", dir.path / "tpl.md"});
+  resources.skills.push_back(pi::context::Skill{"sk", "skill desc", dir.path / "SKILL.md"});
+
+  pi::rpc::Server server(loop, session, std::move(resources), std::move(control),
                          std::move(bash_control), std::move(session_control), std::move(meta),
                          input, output);
   const int code = server.serve();
@@ -299,6 +327,34 @@ void test_rpc_protocol() {
   const Json* available = find_response(records, "gm");
   check(available != nullptr && (*available)["data"]["models"].size() == 1,
         "rpc: get_available_models");
+
+  const Json* cycled = find_response(records, "cm");
+  check(cycled != nullptr && (*cycled).value("success", false), "rpc: cycle_model 成功");
+  if (cycled != nullptr) {
+    check((*cycled)["data"].value("id", "") == "fake-model-cycle", "rpc: cycle_model 返回模型");
+  }
+  const Json* levels = find_response(records, "tl");
+  check(levels != nullptr && (*levels)["data"]["levels"].size() == 5,
+        "rpc: get_available_thinking_levels");
+  const Json* set_level = find_response(records, "st");
+  check(set_level != nullptr && (*set_level).value("success", false), "rpc: set_thinking_level");
+  if (set_level != nullptr) {
+    check((*set_level)["data"].value("level", "") == "high", "rpc: set_thinking_level 返回");
+  }
+  const Json* cycle_level = find_response(records, "ct");
+  check(cycle_level != nullptr && (*cycle_level).value("success", false),
+        "rpc: cycle_thinking_level");
+  if (cycle_level != nullptr) {
+    check((*cycle_level)["data"].value("level", "") == "off", "rpc: cycle_thinking_level 回绕");
+  }
+  check(find_response(records, "smode") != nullptr &&
+            (*find_response(records, "smode")).value("success", false),
+        "rpc: set_steering_mode");
+  check(find_response(records, "fmode") != nullptr &&
+            (*find_response(records, "fmode")).value("success", false),
+        "rpc: set_follow_up_mode");
+  const Json* commands = find_response(records, "gc");
+  check(commands != nullptr && (*commands)["data"]["commands"].size() == 2, "rpc: get_commands");
 
   const Json* bash = find_response(records, "b1");
   check(bash != nullptr && (*bash).value("success", false), "rpc: bash 成功");

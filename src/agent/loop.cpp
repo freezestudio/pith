@@ -108,6 +108,13 @@ std::size_t AgentLoop::queued_count() const {
 std::vector<std::string> AgentLoop::take_steering() {
   std::lock_guard lock(mutex_);
   std::vector<std::string> out;
+  if (steering_mode_ == QueueMode::OneAtATime) {
+    if (!steering_.empty()) {
+      out.push_back(std::move(steering_.front()));
+      steering_.erase(steering_.begin());
+    }
+    return out;
+  }
   out.swap(steering_);
   return out;
 }
@@ -115,8 +122,35 @@ std::vector<std::string> AgentLoop::take_steering() {
 std::vector<std::string> AgentLoop::take_follow_up() {
   std::lock_guard lock(mutex_);
   std::vector<std::string> out;
+  if (follow_up_mode_ == QueueMode::OneAtATime) {
+    if (!follow_up_.empty()) {
+      out.push_back(std::move(follow_up_.front()));
+      follow_up_.erase(follow_up_.begin());
+    }
+    return out;
+  }
   out.swap(follow_up_);
   return out;
+}
+
+void AgentLoop::set_steering_mode(QueueMode mode) {
+  std::lock_guard lock(mutex_);
+  steering_mode_ = mode;
+}
+
+void AgentLoop::set_follow_up_mode(QueueMode mode) {
+  std::lock_guard lock(mutex_);
+  follow_up_mode_ = mode;
+}
+
+QueueMode AgentLoop::steering_mode() const {
+  std::lock_guard lock(mutex_);
+  return steering_mode_;
+}
+
+QueueMode AgentLoop::follow_up_mode() const {
+  std::lock_guard lock(mutex_);
+  return follow_up_mode_;
 }
 
 bool AgentLoop::has_steering() {

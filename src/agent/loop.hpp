@@ -112,6 +112,9 @@ struct QueuedMessages {
   std::vector<std::string> follow_up;
 };
 
+// 排队消息在下一轮/下一段时的取用方式。
+enum class QueueMode { All, OneAtATime };
+
 class AgentLoop {
 public:
   AgentLoop(provider::Provider& provider, session::Session& session, ToolRegistry& tools,
@@ -144,6 +147,12 @@ public:
   [[nodiscard]] QueuedMessages clear_queue();
   [[nodiscard]] std::size_t queued_count() const;
 
+  // 一次取全部，或一次只取一条（RPC set_steering_mode / set_follow_up_mode）。
+  void set_steering_mode(QueueMode mode);
+  void set_follow_up_mode(QueueMode mode);
+  [[nodiscard]] QueueMode steering_mode() const;
+  [[nodiscard]] QueueMode follow_up_mode() const;
+
   [[nodiscard]] const AgentOptions& options() const noexcept { return options_; }
   [[nodiscard]] AgentOptions& options() noexcept { return options_; }
 
@@ -174,6 +183,8 @@ private:
   mutable std::mutex mutex_;
   std::vector<std::string> steering_;
   std::vector<std::string> follow_up_;
+  QueueMode steering_mode_ = QueueMode::All;
+  QueueMode follow_up_mode_ = QueueMode::All;
   std::atomic_bool abort_{false};
   std::atomic_bool running_{false};
   mutable std::atomic<std::int64_t> cached_context_tokens_{0};

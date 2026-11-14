@@ -58,6 +58,13 @@ pith --mode rpc --session /tmp/demo.jsonl --cwd ./repo
 | `switch_session` | `sessionPath` 必填；切换到当前 cwd 的已有会话 |
 | `get_fork_messages` | 返回当前分支中的 user 消息 `{entryId,text}` |
 | `get_available_models` | 返回注册表中的全部模型 |
+| `cycle_model` | 在 `--models` 循环集合中切到下一个模型；返回模型对象或 `null` |
+| `set_thinking_level` | `level` 必填；按模型能力 clamp，返回 `{level}` |
+| `cycle_thinking_level` | 循环 thinking 级别；不支持 thinking 时返回 `null` |
+| `get_available_thinking_levels` | 返回 `{levels}`（非 reasoning 模型只有 `off`） |
+| `set_steering_mode` | `mode` 为 `all` 或 `one-at-a-time` |
+| `set_follow_up_mode` | `mode` 为 `all` 或 `one-at-a-time` |
+| `get_commands` | 返回 prompt templates 与 skills 的 `{name,description,source,sourceInfo}` |
 
 `prompt` 的响应：
 

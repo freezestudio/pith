@@ -388,6 +388,20 @@ void test_image_input() {
   }
 }
 
+void test_queue_modes() {
+  TempDir dir;
+  auto session = pi::session::Session::create(dir.path / "queue.jsonl", "/tmp");
+  ToolRegistry tools;
+  MockProvider provider;
+  AgentLoop loop(provider, session, tools, AgentOptions{});
+  check(loop.steering_mode() == pi::agent::QueueMode::All, "queue: steering 默认 all");
+  check(loop.follow_up_mode() == pi::agent::QueueMode::All, "queue: follow-up 默认 all");
+  loop.set_steering_mode(pi::agent::QueueMode::OneAtATime);
+  loop.set_follow_up_mode(pi::agent::QueueMode::OneAtATime);
+  check(loop.steering_mode() == pi::agent::QueueMode::OneAtATime, "queue: steering 切换");
+  check(loop.follow_up_mode() == pi::agent::QueueMode::OneAtATime, "queue: follow-up 切换");
+}
+
 void test_branch_summary_request() {
   TempDir dir;
   auto session = pi::session::Session::create(dir.path / "branch.jsonl", "/tmp");
@@ -705,6 +719,7 @@ int main() {
   test_steering_after_text_turn();
   test_steering_before_follow_up();
   test_image_input();
+  test_queue_modes();
   test_branch_summary_request();
   test_follow_up();
   test_abort();

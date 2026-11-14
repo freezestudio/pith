@@ -29,7 +29,7 @@ pi（https://pi.dev）核心功能的 C++ 移植版。可执行文件名为 `pit
 - [x] auth.json 与 `pith auth list/check/login/refresh/logout`（GitHub Copilot 设备码 + OAuth 自动刷新）
 - [x] CLI（print / json、`@file`、会话续写、`-r` 会话选择器、SIGINT 中止）
 - [x] CLI / RPC 导出（`--export`、RPC `export_html`，自包含 HTML）
-- [x] RPC 模式（JSONL stdio，prompt/steer/abort/会话切换/fork/clone/bash/export，含单测与真实冒烟）
+- [x] RPC 模式（JSONL stdio，prompt/steer/abort/会话切换/fork/clone/bash/export/模型与 thinking 控制，含单测与真实冒烟）
 - [x] TUI（regular/fullscreen：原生 pi 风格状态栏、`/`/`@` 补全、`!bash`、工具渲染、Markdown（表格/嵌套列表/代码着色）、会话切换、fullscreen 鼠标滚轮/点击，含单测与真实终端冒烟）
 
 ## 依赖

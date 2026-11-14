@@ -2,6 +2,7 @@
 
 #include "agent/event_json.hpp"
 #include "cli/paths.hpp"
+#include "context/settings.hpp"
 #include "session/export_html.hpp"
 
 #include <algorithm>
@@ -227,6 +228,20 @@ void Server::handle_command(const Json& command, const std::string& id, const st
     cmd_set_model(command, id);
   } else if (type == "get_available_models") {
     cmd_get_available_models(id);
+  } else if (type == "cycle_model") {
+    cmd_cycle_model(id);
+  } else if (type == "set_thinking_level") {
+    cmd_set_thinking_level(command, id);
+  } else if (type == "cycle_thinking_level") {
+    cmd_cycle_thinking_level(id);
+  } else if (type == "get_available_thinking_levels") {
+    cmd_get_available_thinking_levels(id);
+  } else if (type == "set_steering_mode") {
+    cmd_set_steering_mode(command, id);
+  } else if (type == "set_follow_up_mode") {
+    cmd_set_follow_up_mode(command, id);
+  } else if (type == "get_commands") {
+    cmd_get_commands(id);
   } else if (type == "set_session_name") {
     cmd_set_session_name(command, id);
   } else if (type == "bash") {
@@ -838,6 +853,162 @@ void Server::cmd_get_available_models(const std::string& id) {
     }
   }
   respond(id, "get_available_models", Json{{"models", std::move(models)}});
+}
+
+void Server::cmd_cycle_model(const std::string& id) {
+  if (!model_control_.cycle_model) {
+    respond_error(id, "cycle_model", "Model cycling is not available");
+    return;
+  }
+  if (busy_.load(std::memory_order_relaxed)) {
+    respond_error(id, "cycle_model", "Agent is running. Abort or wait before switching models.");
+    return;
+  }
+  provider::ModelInfo selected;
+  std::string error;
+  if (!model_control_.cycle_model(1, loop_.options(), selected, error)) {
+    if (error.empty()) {
+      respond(id, "cycle_model", Json(nullptr));
+    } else {
+      respond_error(id, "cycle_model", error);
+    }
+    return;
+  }
+  meta_.provider = selected.provider;
+  meta_.model = selected.id;
+  meta_.api = selected.api;
+  meta_.base_url = selected.base_url;
+  meta_.context_window = selected.context_window;
+  meta_.max_tokens = selected.max_tokens;
+  meta_.reasoning = selected.reasoning;
+  meta_.image_input = selected.image_input;
+  meta_.thinking_level = loop_.options().thinking ? loop_.options().thinking_level : "off";
+  respond(id, "cycle_model", model_object());
+}
+
+std::vector<std::string> Server::available_thinking_levels() const {
+  if (!meta_.reasoning) {
+    return {"off"};
+  }
+  return {"off", "minimal", "low", "medium", "high"};
+}
+
+bool Server::apply_thinking_level(const std::string& requested) {
+  if (!context::valid_thinking_level(requested)) {
+    return false;
+  }
+  const auto levels = available_thinking_levels();
+  std::string level = requested;
+  if (std::find(levels.begin(), levels.end(), level) == levels.end()) {
+    // 与 pi 一致：不支持的级别向下 clamp。
+    static const std::vector<std::string> order = {"max", "xhigh",   "high", "medium",
+                                                   "low", "minimal", "off"};
+    auto it = std::find(order.begin(), order.end(), requested);
+    level = "off";
+    for (; it != order.end(); ++it) {
+      if (std::find(levels.begin(), levels.end(), *it) != levels.end()) {
+        level = *it;
+        break;
+      }
+    }
+  }
+
+  const auto effort_for = [](std::string_view value) {
+    if (value == "minimal" || value == "low") {
+      return std::string{"low"};
+    }
+    if (value == "xhigh" || value == "max") {
+      return std::string{"max"};
+    }
+    return std::string{value};
+  };
+
+  loop_.options().thinking = level != "off";
+  loop_.options().thinking_level = level;
+  loop_.options().effort = effort_for(level);
+  meta_.thinking_level = level;
+  session_.append_thinking_level(level);
+  return true;
+}
+
+void Server::cmd_set_thinking_level(const Json& command, const std::string& id) {
+  const std::string level = command.value("level", "");
+  if (level.empty()) {
+    respond_error(id, "set_thinking_level", "缺少 level 参数");
+    return;
+  }
+  if (!apply_thinking_level(level)) {
+    respond_error(id, "set_thinking_level", "未知 thinking 级别: " + level);
+    return;
+  }
+  respond(id, "set_thinking_level", Json{{"level", meta_.thinking_level}});
+}
+
+void Server::cmd_cycle_thinking_level(const std::string& id) {
+  const auto levels = available_thinking_levels();
+  if (levels.size() <= 1) {
+    respond(id, "cycle_thinking_level", Json(nullptr));
+    return;
+  }
+  const std::string current = meta_.thinking_level;
+  auto it = std::find(levels.begin(), levels.end(), current);
+  const std::size_t index =
+      it == levels.end() ? 0 : (static_cast<std::size_t>(it - levels.begin()) + 1) % levels.size();
+  (void)apply_thinking_level(levels[index]);
+  respond(id, "cycle_thinking_level", Json{{"level", meta_.thinking_level}});
+}
+
+void Server::cmd_get_available_thinking_levels(const std::string& id) {
+  respond(id, "get_available_thinking_levels", Json{{"levels", available_thinking_levels()}});
+}
+
+void Server::cmd_set_steering_mode(const Json& command, const std::string& id) {
+  const std::string mode = command.value("mode", "");
+  if (mode == "all") {
+    loop_.set_steering_mode(agent::QueueMode::All);
+  } else if (mode == "one-at-a-time") {
+    loop_.set_steering_mode(agent::QueueMode::OneAtATime);
+  } else {
+    respond_error(id, "set_steering_mode", "mode 必须是 all 或 one-at-a-time");
+    return;
+  }
+  respond(id, "set_steering_mode", Json::object());
+}
+
+void Server::cmd_set_follow_up_mode(const Json& command, const std::string& id) {
+  const std::string mode = command.value("mode", "");
+  if (mode == "all") {
+    loop_.set_follow_up_mode(agent::QueueMode::All);
+  } else if (mode == "one-at-a-time") {
+    loop_.set_follow_up_mode(agent::QueueMode::OneAtATime);
+  } else {
+    respond_error(id, "set_follow_up_mode", "mode 必须是 all 或 one-at-a-time");
+    return;
+  }
+  respond(id, "set_follow_up_mode", Json::object());
+}
+
+void Server::cmd_get_commands(const std::string& id) {
+  Json commands = Json::array();
+  for (const auto& template_ : resources_.templates) {
+    commands.push_back(Json{{"name", template_.name},
+                            {"description", template_.description},
+                            {"source", "prompt"},
+                            {"sourceInfo", Json{{"path", template_.file_path.generic_string()},
+                                                {"source", "local"},
+                                                {"scope", "user"},
+                                                {"origin", "top-level"}}}});
+  }
+  for (const auto& skill : resources_.skills) {
+    commands.push_back(Json{{"name", "skill:" + skill.name},
+                            {"description", skill.description},
+                            {"source", "skill"},
+                            {"sourceInfo", Json{{"path", skill.file_path.generic_string()},
+                                                {"source", "local"},
+                                                {"scope", "user"},
+                                                {"origin", "top-level"}}}});
+  }
+  respond(id, "get_commands", Json{{"commands", std::move(commands)}});
 }
 
 void Server::start_worker(std::string message) {
