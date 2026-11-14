@@ -29,7 +29,7 @@ pi --list-sessions
 | 选项 | 说明 |
 |---|---|
 | `-p, --print` | print 模式（默认）；不会覆盖显式 `--mode json` |
-| `--mode <print\|json>` | 输出模式 |
+| `--mode <print\|json\|rpc>` | 输出模式；rpc 详见 `docs/11-rpc模块.md` |
 | `--api <openai\|anthropic>` | 协议，默认 `openai`（DeepSeek Chat Completions） |
 | `--model <id>` | 默认 `deepseek-flash` |
 | `--base-url <url>` | 默认 `https://api.deepseek.com` |
@@ -123,4 +123,4 @@ pwd
 - 没有交互式 TUI；不带 prompt 且 stdin 是 TTY 时打印帮助。
 - 没有会话选择器（`--resume` 的交互列表），只能 `-c` 或显式 `--session`。
 - `--mode json` 的事件字段是本实现自定义的稳定子集，尚未与 pi 的 json 模式逐字段对拍。
-- 每次运行只处理一轮用户输入；真正的 REPL/交互循环留给 TUI。
+- 每次 print/json 运行只处理一轮用户输入；长驻双向控制用 `--mode rpc`（见 `docs/11-rpc模块.md`），交互式 REPL/TUI 仍待实现。

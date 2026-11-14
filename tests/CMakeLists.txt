@@ -25,3 +25,7 @@ add_test(NAME tool COMMAND test_tool)
 add_executable(test_cli test_cli.cpp)
 target_link_libraries(test_cli PRIVATE pi_core)
 add_test(NAME cli COMMAND test_cli)
+
+add_executable(test_rpc test_rpc.cpp)
+target_link_libraries(test_rpc PRIVATE pi_core)
+add_test(NAME rpc COMMAND test_rpc)

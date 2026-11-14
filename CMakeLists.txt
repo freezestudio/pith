@@ -22,17 +22,21 @@ option(PICPP_WERROR "警告视为错误" OFF)
 include(cmake/Dependencies.cmake)
 
 add_library(pi_core STATIC
+  src/agent/event_json.cpp
   src/agent/loop.cpp
   src/agent/tool.cpp
   src/async/runtime.cpp
   src/cli/args.cpp
   src/cli/paths.cpp
   src/cli/run.cpp
+  src/cli/runtime.cpp
   src/cli/selftest.cpp
   src/provider/anthropic.cpp
   src/provider/http.cpp
   src/provider/openai.cpp
   src/provider/types.cpp
+  src/rpc/run.cpp
+  src/rpc/server.cpp
   src/session/entry.cpp
   src/session/store.cpp
   src/tool/bash.cpp

@@ -180,8 +180,8 @@ ParseResult parse_args(int argc, char** argv) {
     options.prompt += part;
   }
 
-  if (options.mode != "print" && options.mode != "json") {
-    result.error = "--mode 只支持 print 或 json";
+  if (options.mode != "print" && options.mode != "json" && options.mode != "rpc") {
+    result.error = "--mode 只支持 print、json 或 rpc";
   } else if (options.api != "openai" && options.api != "anthropic") {
     result.error = "--api 只支持 openai 或 anthropic";
   } else if (options.max_turns <= 0) {
@@ -202,7 +202,7 @@ std::string help_text() {
 
 选项：
   -p, --print             一次性执行并输出最终回答（默认）
-  --mode <print|json>     输出模式；json 逐行输出事件
+  --mode <print|json|rpc> 输出模式；json 逐行输出事件，rpc 走 JSONL 双向协议
   --api <openai|anthropic>  provider 协议，默认 openai
   --model <id>            模型，默认 deepseek-flash
   --base-url <url>        API 地址，默认 https://api.deepseek.com

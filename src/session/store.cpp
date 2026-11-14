@@ -31,7 +31,6 @@ std::string require_string(const Json& obj, const char* key, const std::filesyst
   return it->get<std::string>();
 }
 
-
 } // namespace
 
 // pi 的 session id 是 UUID 形态（v7），这里生成 v4 即可，仅要求唯一。
@@ -84,6 +83,23 @@ SessionHeader Session::parse_header(const Json& raw, const std::filesystem::path
   header.cwd = require_string(raw, "cwd", path, 1);
   header.raw = raw;
   return header;
+}
+
+Session::Session(Session&& other) noexcept
+    : path_(std::move(other.path_)), header_(std::move(other.header_)),
+      entries_(std::move(other.entries_)), index_(std::move(other.index_)),
+      children_(std::move(other.children_)), out_(std::move(other.out_)) {}
+
+Session& Session::operator=(Session&& other) noexcept {
+  if (this != &other) {
+    path_ = std::move(other.path_);
+    header_ = std::move(other.header_);
+    entries_ = std::move(other.entries_);
+    index_ = std::move(other.index_);
+    children_ = std::move(other.children_);
+    out_ = std::move(other.out_);
+  }
+  return *this;
 }
 
 Session Session::load(const std::filesystem::path& path) {
@@ -290,7 +306,30 @@ std::vector<const Entry*> Session::active_branch() const {
   return branch(*leaf);
 }
 
+std::vector<Json> Session::message_snapshot() const {
+  std::lock_guard lock(mutex_);
+  std::vector<Json> out;
+  for (const auto& entry : entries_) {
+    if (entry.is_message()) {
+      out.push_back(entry.message().raw());
+    }
+  }
+  return out;
+}
+
+std::size_t Session::message_count() const {
+  std::lock_guard lock(mutex_);
+  std::size_t count = 0;
+  for (const auto& entry : entries_) {
+    if (entry.is_message()) {
+      ++count;
+    }
+  }
+  return count;
+}
+
 std::string Session::append(Json draft) {
+  std::lock_guard lock(mutex_);
   if (!draft.is_object()) {
     throw std::runtime_error(describe(path_, 0, "append 的 draft 必须是 JSON 对象"));
   }

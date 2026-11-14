@@ -19,6 +19,7 @@
 #include <deque>
 #include <filesystem>
 #include <fstream>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -51,8 +52,9 @@ public:
 
   Session(const Session&) = delete;
   Session& operator=(const Session&) = delete;
-  Session(Session&&) noexcept = default;
-  Session& operator=(Session&&) noexcept = default;
+  // 互斥量使默认移动失效；移动只用于构造阶段（单线程）。
+  Session(Session&& other) noexcept;
+  Session& operator=(Session&& other) noexcept;
   ~Session() = default;
 
   [[nodiscard]] const SessionHeader& header() const noexcept { return header_; }
@@ -73,6 +75,11 @@ public:
   [[nodiscard]] std::vector<const Entry*> branch(std::string_view leaf_id) const;
 
   [[nodiscard]] std::vector<const Entry*> active_branch() const;
+
+  // 线程安全快照：复制全部 message entry 的原始 message 对象。
+  // 供 RPC 等跨线程读取；普通访问器仍假设单线程。
+  [[nodiscard]] std::vector<Json> message_snapshot() const;
+  [[nodiscard]] std::size_t message_count() const;
 
   // 追加一条 entry。
   //   - draft 必须是非空对象且含字符串 type；
@@ -116,6 +123,7 @@ private:
   std::unordered_map<std::string, std::size_t> index_;
   std::unordered_map<std::string, std::vector<std::size_t>> children_;
   std::ofstream out_;
+  mutable std::mutex mutex_;
 };
 
 } // namespace pi::session

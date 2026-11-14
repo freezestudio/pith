@@ -60,6 +60,9 @@ void test_basic_args() {
   result = parse({"--mode", "json", "-p", "hi"});
   check(result.options.mode == "json", "args: -p 不覆盖 --mode json");
 
+  result = parse({"--mode", "rpc"});
+  check(result.options.mode == "rpc", "args: --mode rpc");
+
   result = parse({"--api", "anthropic", "hi"});
   check(result.options.api == "anthropic", "args: --api anthropic");
 

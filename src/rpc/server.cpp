@@ -1,0 +1,413 @@
+#include "rpc/server.hpp"
+
+#include "agent/event_json.hpp"
+
+#include <algorithm>
+#include <cstdint>
+#include <istream>
+#include <ostream>
+#include <string_view>
+#include <utility>
+
+namespace pi::rpc {
+
+namespace {
+
+using Json = agent::Json;
+
+std::string_view role_of(const Json& message) {
+  const auto it = message.find("role");
+  return it != message.end() && it->is_string() ? it->get_ref<const std::string&>()
+                                                : std::string_view{};
+}
+
+// 提取 message.content 中所有 text 块。
+std::string text_of(const Json& message) {
+  std::string out;
+  const auto content = message.find("content");
+  if (content == message.end() || !content->is_array()) {
+    return out;
+  }
+  for (const auto& block : *content) {
+    if (block.is_object() && block.value("type", "") == "text") {
+      out += block.value("text", "");
+    }
+  }
+  return out;
+}
+
+bool message_has_block(const Json& message, std::string_view type) {
+  const auto content = message.find("content");
+  if (content == message.end() || !content->is_array()) {
+    return false;
+  }
+  return std::any_of(content->begin(), content->end(), [&](const Json& block) {
+    return block.is_object() && block.value("type", "") == type;
+  });
+}
+
+std::int64_t usage_of(const Json& message, std::string_view key) {
+  const auto usage = message.find("usage");
+  if (usage == message.end() || !usage->is_object()) {
+    return 0;
+  }
+  const auto value = usage->find(std::string{key});
+  if (value == usage->end() || !value->is_number()) {
+    return 0;
+  }
+  return value->get<std::int64_t>();
+}
+
+double cost_of(const Json& message) {
+  const auto usage = message.find("usage");
+  if (usage == message.end() || !usage->is_object()) {
+    return 0.0;
+  }
+  const auto cost = usage->find("cost");
+  if (cost == usage->end() || !cost->is_object()) {
+    return 0.0;
+  }
+  const auto total = cost->find("total");
+  return total != cost->end() && total->is_number() ? total->get<double>() : 0.0;
+}
+
+bool read_message(const Json& command, std::string& out, std::string& error) {
+  const auto it = command.find("message");
+  if (it == command.end() || !it->is_string()) {
+    error = "缺少 message 参数";
+    return false;
+  }
+  out = it->get<std::string>();
+  return true;
+}
+
+} // namespace
+
+Server::Server(agent::AgentLoop& loop, session::Session& session, Meta meta, std::istream& input,
+               std::ostream& output)
+    : loop_(loop), session_(session), meta_(std::move(meta)), input_(input), output_(output) {}
+
+Server::~Server() {
+  shutdown();
+}
+
+int Server::serve() {
+  std::string line;
+  while (std::getline(input_, line)) {
+    if (!line.empty() && line.back() == '\r') {
+      line.pop_back();
+    }
+    if (line.empty()) {
+      continue;
+    }
+    handle_line(line);
+  }
+  shutdown();
+  return 0;
+}
+
+void Server::shutdown() {
+  if (busy_.load()) {
+    loop_.abort();
+  }
+  if (worker_.joinable()) {
+    worker_.join();
+  }
+}
+
+void Server::write(Json record) {
+  std::lock_guard lock(write_mutex_);
+  output_ << record.dump() << '\n';
+  output_.flush();
+}
+
+void Server::respond(const std::string& id, const std::string& command, Json data) {
+  Json out = Json::object();
+  if (!id.empty()) {
+    out["id"] = id;
+  }
+  out["type"] = "response";
+  out["command"] = command;
+  out["success"] = true;
+  if (!data.is_null()) {
+    out["data"] = std::move(data);
+  }
+  write(std::move(out));
+}
+
+void Server::respond_error(const std::string& id, const std::string& command,
+                           const std::string& error) {
+  Json out = Json::object();
+  if (!id.empty()) {
+    out["id"] = id;
+  }
+  out["type"] = "response";
+  out["command"] = command;
+  out["success"] = false;
+  out["error"] = error;
+  write(std::move(out));
+}
+
+void Server::handle_line(const std::string& line) {
+  Json command;
+  try {
+    command = Json::parse(line);
+  } catch (const std::exception& e) {
+    respond_error({}, "parse", std::string{"Failed to parse command: "} + e.what());
+    return;
+  }
+  if (!command.is_object()) {
+    respond_error({}, "parse", "Failed to parse command: 顶层必须是 JSON 对象");
+    return;
+  }
+
+  std::string id;
+  const auto id_it = command.find("id");
+  if (id_it != command.end() && id_it->is_string()) {
+    id = id_it->get<std::string>();
+  }
+
+  const auto type_it = command.find("type");
+  if (type_it == command.end() || !type_it->is_string()) {
+    respond_error(id, "parse", "缺少字符串 type");
+    return;
+  }
+
+  handle_command(command, id, type_it->get<std::string>());
+}
+
+void Server::handle_command(const Json& command, const std::string& id, const std::string& type) {
+  if (type == "prompt") {
+    cmd_prompt(command, id);
+  } else if (type == "steer") {
+    cmd_steer(command, id, false);
+  } else if (type == "follow_up") {
+    cmd_steer(command, id, true);
+  } else if (type == "abort") {
+    cmd_abort(id);
+  } else if (type == "clear_queue") {
+    cmd_clear_queue(id);
+  } else if (type == "get_state") {
+    cmd_get_state(id);
+  } else if (type == "get_messages") {
+    cmd_get_messages(id);
+  } else if (type == "get_last_assistant_text") {
+    cmd_get_last_assistant_text(id);
+  } else if (type == "get_session_stats") {
+    cmd_get_session_stats(id);
+  } else {
+    respond_error(id, type, "Unsupported command: " + type);
+  }
+}
+
+void Server::cmd_prompt(const Json& command, const std::string& id) {
+  std::string message;
+  std::string error;
+  if (!read_message(command, message, error)) {
+    respond_error(id, "prompt", error);
+    return;
+  }
+
+  std::string behavior;
+  const auto behavior_it = command.find("streamingBehavior");
+  if (behavior_it != command.end() && behavior_it->is_string()) {
+    behavior = behavior_it->get<std::string>();
+  }
+
+  if (busy_.load(std::memory_order_relaxed)) {
+    if (behavior == "steer") {
+      loop_.steer(std::move(message));
+      respond(id, "prompt", Json{{"disposition", "queued"}});
+    } else if (behavior == "followUp") {
+      loop_.follow_up(std::move(message));
+      respond(id, "prompt", Json{{"disposition", "queued"}});
+    } else {
+      respond_error(id, "prompt",
+                    "Agent is already streaming. Specify streamingBehavior (steer/followUp).");
+    }
+    return;
+  }
+
+  if (worker_.joinable()) {
+    worker_.join();
+  }
+  loop_.clear_abort();
+  busy_.store(true, std::memory_order_relaxed);
+  respond(id, "prompt", Json{{"disposition", "started"}});
+  start_worker(std::move(message));
+}
+
+void Server::cmd_steer(const Json& command, const std::string& id, bool follow_up) {
+  std::string message;
+  std::string error;
+  const std::string name = follow_up ? "follow_up" : "steer";
+  if (!read_message(command, message, error)) {
+    respond_error(id, name, error);
+    return;
+  }
+
+  if (follow_up) {
+    loop_.follow_up(std::move(message));
+  } else {
+    loop_.steer(std::move(message));
+  }
+  respond(id, name, Json{{"disposition", "queued"}});
+}
+
+void Server::cmd_abort(const std::string& id) {
+  loop_.abort();
+  {
+    std::unique_lock lock(state_mutex_);
+    idle_cv_.wait(lock, [this] { return !busy_.load(std::memory_order_relaxed); });
+  }
+  respond(id, "abort", Json(nullptr));
+}
+
+void Server::cmd_clear_queue(const std::string& id) {
+  agent::QueuedMessages queued = loop_.clear_queue();
+  Json steering = Json::array();
+  for (auto& text : queued.steering) {
+    steering.push_back(std::move(text));
+  }
+  Json follow_up = Json::array();
+  for (auto& text : queued.follow_up) {
+    follow_up.push_back(std::move(text));
+  }
+  respond(id, "clear_queue",
+          Json{{"steering", std::move(steering)}, {"followUp", std::move(follow_up)}});
+}
+
+Json Server::model_object() const {
+  return Json{{"id", meta_.model},
+              {"name", meta_.model},
+              {"api", meta_.api},
+              {"provider", meta_.provider},
+              {"baseUrl", meta_.base_url},
+              {"reasoning", true},
+              {"input", Json::array({"text"})}};
+}
+
+void Server::cmd_get_state(const std::string& id) {
+  Json data = Json::object();
+  data["model"] = model_object();
+  data["thinkingLevel"] = meta_.thinking_level;
+  data["isStreaming"] = busy_.load(std::memory_order_relaxed);
+  data["sessionFile"] = meta_.session_file;
+  data["sessionId"] = meta_.session_id;
+  data["cwd"] = meta_.cwd;
+  data["messageCount"] = session_.message_count();
+  data["pendingMessageCount"] = loop_.queued_count();
+  respond(id, "get_state", std::move(data));
+}
+
+void Server::cmd_get_messages(const std::string& id) {
+  Json messages = Json::array();
+  for (const auto& message : session_.message_snapshot()) {
+    messages.push_back(message);
+  }
+  respond(id, "get_messages", Json{{"messages", std::move(messages)}});
+}
+
+void Server::cmd_get_last_assistant_text(const std::string& id) {
+  const auto messages = session_.message_snapshot();
+  for (auto it = messages.rbegin(); it != messages.rend(); ++it) {
+    if (role_of(*it) != "assistant") {
+      continue;
+    }
+    const std::string text = text_of(*it);
+    if (!text.empty()) {
+      respond(id, "get_last_assistant_text", Json{{"text", text}});
+      return;
+    }
+  }
+  respond(id, "get_last_assistant_text", Json{{"text", nullptr}});
+}
+
+void Server::cmd_get_session_stats(const std::string& id) {
+  const auto messages = session_.message_snapshot();
+
+  std::size_t user_messages = 0;
+  std::size_t assistant_messages = 0;
+  std::size_t tool_calls = 0;
+  std::size_t tool_results = 0;
+  std::int64_t input = 0;
+  std::int64_t output = 0;
+  std::int64_t cache_read = 0;
+  std::int64_t cache_write = 0;
+  double cost = 0.0;
+
+  for (const auto& message : messages) {
+    const auto role = role_of(message);
+    if (role == "user") {
+      ++user_messages;
+    } else if (role == "assistant") {
+      ++assistant_messages;
+      input += usage_of(message, "input");
+      output += usage_of(message, "output");
+      cache_read += usage_of(message, "cacheRead");
+      cache_write += usage_of(message, "cacheWrite");
+      cost += cost_of(message);
+      if (message_has_block(message, "toolCall")) {
+        const auto content = message.find("content");
+        tool_calls += static_cast<std::size_t>(
+            std::count_if(content->begin(), content->end(), [](const Json& block) {
+              return block.is_object() && block.value("type", "") == "toolCall";
+            }));
+      }
+    } else if (role == "toolResult") {
+      ++tool_results;
+    }
+  }
+
+  Json tokens = Json{{"input", input},
+                     {"output", output},
+                     {"cacheRead", cache_read},
+                     {"cacheWrite", cache_write},
+                     {"total", input + output + cache_read + cache_write}};
+
+  respond(id, "get_session_stats",
+          Json{{"sessionFile", meta_.session_file},
+               {"sessionId", meta_.session_id},
+               {"userMessages", user_messages},
+               {"assistantMessages", assistant_messages},
+               {"toolCalls", tool_calls},
+               {"toolResults", tool_results},
+               {"totalMessages", messages.size()},
+               {"tokens", std::move(tokens)},
+               {"cost", cost}});
+}
+
+void Server::start_worker(std::string message) {
+  worker_ = std::thread(
+      [this, message = std::move(message)]() mutable { run_worker(std::move(message)); });
+}
+
+void Server::run_worker(std::string message) {
+  const auto result = loop_.run(std::move(message), [this](const agent::AgentEvent& event) {
+    write(agent::agent_event_to_json(event));
+  });
+
+  // 被中止时未消费的排队消息放回队列，下一轮继续（与 pi 的 abort 语义一致）。
+  for (auto& text : result.pending_steering) {
+    loop_.steer(std::move(text));
+  }
+  for (auto& text : result.pending_follow_up) {
+    loop_.follow_up(std::move(text));
+  }
+
+  Json settled = Json::object();
+  settled["type"] = "agent_settled";
+  settled["aborted"] = result.aborted;
+  if (!result.error.empty()) {
+    settled["error"] = result.error;
+  }
+  write(std::move(settled));
+
+  {
+    std::lock_guard lock(state_mutex_);
+    busy_.store(false, std::memory_order_relaxed);
+  }
+  idle_cv_.notify_all();
+}
+
+} // namespace pi::rpc

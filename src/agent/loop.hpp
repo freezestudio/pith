@@ -76,6 +76,11 @@ struct RunResult {
   std::vector<std::string> pending_follow_up;
 };
 
+struct QueuedMessages {
+  std::vector<std::string> steering;
+  std::vector<std::string> follow_up;
+};
+
 class AgentLoop {
 public:
   AgentLoop(provider::Provider& provider, session::Session& session, ToolRegistry& tools,
@@ -96,6 +101,10 @@ public:
   void abort();
   // abort 后再次运行前调用。
   void clear_abort();
+
+  // 清空排队消息并返回（RPC clear_queue）。
+  [[nodiscard]] QueuedMessages clear_queue();
+  [[nodiscard]] std::size_t queued_count() const;
 
   [[nodiscard]] const AgentOptions& options() const noexcept { return options_; }
   [[nodiscard]] AgentOptions& options() noexcept { return options_; }

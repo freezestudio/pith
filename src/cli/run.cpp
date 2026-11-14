@@ -1,10 +1,12 @@
 #include "cli/run.hpp"
 
+#include "agent/event_json.hpp"
 #include "agent/loop.hpp"
 #include "cli/paths.hpp"
+#include "cli/runtime.hpp"
 #include "provider/provider.hpp"
+#include "rpc/run.hpp"
 #include "session/store.hpp"
-#include "tool/builtin.hpp"
 
 #include <csignal>
 #include <cstdio>
@@ -37,69 +39,6 @@ std::string read_stdin() {
   return out;
 }
 
-pi::agent::Json event_to_json(const pi::agent::AgentEvent& event) {
-  using Kind = pi::agent::AgentEvent::Kind;
-  pi::agent::Json out = pi::agent::Json::object();
-
-  switch (event.kind) {
-  case Kind::AgentStart:
-    out["type"] = "agent_start";
-    break;
-  case Kind::TurnStart:
-    out["type"] = "turn_start";
-    out["turn"] = event.turn;
-    break;
-  case Kind::MessageStart:
-    out["type"] = "message_start";
-    out["message"] = event.message;
-    break;
-  case Kind::MessageDelta: {
-    out["type"] = "message_update";
-    pi::agent::Json delta = pi::agent::Json::object();
-    if (event.channel == "text") {
-      delta["type"] = "text_delta";
-      delta["text"] = event.text;
-    } else if (event.channel == "thinking") {
-      delta["type"] = "thinking_delta";
-      delta["text"] = event.text;
-    } else {
-      delta["type"] = "tool_call_delta";
-      delta["id"] = event.tool_call_id;
-      delta["name"] = event.tool_name;
-      delta["argumentsDelta"] = event.text;
-    }
-    out["delta"] = std::move(delta);
-    break;
-  }
-  case Kind::MessageEnd:
-    out["type"] = "message_end";
-    out["message"] = event.message;
-    break;
-  case Kind::ToolStart:
-    out["type"] = "tool_execution_start";
-    out["toolCallId"] = event.tool_call_id;
-    out["toolName"] = event.tool_name;
-    out["args"] = event.tool_arguments;
-    break;
-  case Kind::ToolEnd:
-    out["type"] = "tool_execution_end";
-    out["toolCallId"] = event.tool_call_id;
-    out["toolName"] = event.tool_name;
-    out["result"] = event.tool_message;
-    out["isError"] = event.tool_message.value("isError", false);
-    break;
-  case Kind::AgentEnd:
-    out["type"] = "agent_end";
-    out["reason"] = event.reason;
-    if (!event.error.empty()) {
-      out["error"] = event.error;
-    }
-    break;
-  }
-
-  return out;
-}
-
 std::string assistant_text_of(const pi::agent::Json& message) {
   std::string text;
   const auto it = message.find("content");
@@ -128,6 +67,9 @@ int run_cli(const Options& options) {
   if (options.selftest) {
     return run_selftest();
   }
+  if (options.mode == "rpc") {
+    return rpc::run(options);
+  }
 
   const std::filesystem::path cwd = options.cwd.empty() ? std::filesystem::current_path()
                                                         : std::filesystem::absolute(options.cwd);
@@ -151,64 +93,14 @@ int run_cli(const Options& options) {
     return 2;
   }
 
-  std::filesystem::path session_path;
-  if (!options.session_path.empty()) {
-    session_path =
-        options.session_path.is_absolute() ? options.session_path : cwd / options.session_path;
-  } else if (options.continue_latest) {
-    const auto latest = latest_session(session_dir, cwd);
-    if (!latest) {
-      std::cerr << "pi: 当前目录没有可继续的会话\n";
-      return 1;
-    }
-    session_path = *latest;
-  } else {
-    session_path = new_session_path(session_dir, cwd);
+  int exit_code = 0;
+  auto runtime = build_runtime(options, exit_code);
+  if (!runtime) {
+    return exit_code;
   }
 
-  std::unique_ptr<pi::session::Session> session;
-  try {
-    if (std::filesystem::exists(session_path)) {
-      session = std::make_unique<pi::session::Session>(pi::session::Session::load(session_path));
-    } else {
-      session = std::make_unique<pi::session::Session>(
-          pi::session::Session::create(session_path, cwd.native()));
-    }
-  } catch (const std::exception& e) {
-    std::cerr << "pi: 打开会话失败: " << e.what() << '\n';
-    return 1;
-  }
-
-  std::string api_key = options.api_key;
-  if (api_key.empty()) {
-    if (const char* env = std::getenv("DEEPSEEK_API_KEY"); env != nullptr && *env != '\0') {
-      api_key = env;
-    }
-  }
-  if (api_key.empty()) {
-    std::cerr << "pi: 缺少 API key（--api-key 或 DEEPSEEK_API_KEY）\n";
-    return 2;
-  }
-
-  pi::provider::Config config;
-  config.base_url = options.base_url;
-  config.api_key = std::move(api_key);
-  config.model = options.model;
-
-  auto provider = options.api == "anthropic" ? pi::provider::make_anthropic_provider(config)
-                                             : pi::provider::make_openai_provider(config);
-
-  pi::agent::ToolRegistry tools;
-  pi::tool::register_builtin_tools(tools);
-
-  pi::agent::AgentOptions agent_options;
-  agent_options.system = options.system;
-  agent_options.thinking = options.thinking;
-  agent_options.effort = options.effort;
-  agent_options.max_turns = options.max_turns;
-  agent_options.cwd = cwd;
-
-  pi::agent::AgentLoop loop(*provider, *session, tools, agent_options);
+  pi::agent::AgentLoop loop(*runtime->provider, *runtime->session, *runtime->tools,
+                            runtime->agent_options);
 
   g_active_loop.store(&loop, std::memory_order_relaxed);
   std::signal(SIGINT, on_sigint);
@@ -218,7 +110,7 @@ int run_cli(const Options& options) {
 
   const auto on_event = [&](const pi::agent::AgentEvent& event) {
     if (json_mode) {
-      std::cout << event_to_json(event).dump() << '\n';
+      std::cout << agent_event_to_json(event).dump() << '\n';
       std::cout.flush();
     }
     if (event.kind == pi::agent::AgentEvent::Kind::MessageEnd &&
@@ -234,7 +126,8 @@ int run_cli(const Options& options) {
 
   if (!json_mode) {
     if (final_text.empty()) {
-      for (auto it = session->entries().rbegin(); it != session->entries().rend(); ++it) {
+      for (auto it = runtime->session->entries().rbegin(); it != runtime->session->entries().rend();
+           ++it) {
         if (it->is_message() && it->message().role() == "assistant") {
           final_text = it->message().text();
           break;

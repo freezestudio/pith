@@ -1,0 +1,85 @@
+#pragma once
+
+// RPC 模式：JSONL 双向控制（stdin 命令 / stdout 响应与事件）。
+//
+// 与 pi 的 RPC 协议对齐的子集：
+//   prompt / steer / follow_up / abort / clear_queue /
+//   get_state / get_messages / get_last_assistant_text / get_session_stats
+// 未实现的命令返回 success=false（error: Unsupported command），而不是静默忽略。
+//
+// stdout 只写协议记录；诊断信息走 stderr。
+
+#include "agent/loop.hpp"
+#include "session/store.hpp"
+
+#include <atomic>
+#include <condition_variable>
+#include <iosfwd>
+#include <mutex>
+#include <string>
+#include <thread>
+
+namespace pi::rpc {
+
+struct Meta {
+  std::string cwd;
+  std::string session_file;
+  std::string session_id;
+  std::string provider;
+  std::string model;
+  std::string base_url;
+  // openai-completions / anthropic-messages
+  std::string api;
+  // off / low / high / max
+  std::string thinking_level;
+};
+
+class Server {
+public:
+  Server(agent::AgentLoop& loop, session::Session& session, Meta meta, std::istream& input,
+         std::ostream& output);
+  ~Server();
+
+  Server(const Server&) = delete;
+  Server& operator=(const Server&) = delete;
+
+  // 读到 stdin EOF 后中止在跑的任务并等待收尾。
+  int serve();
+
+private:
+  void handle_line(const std::string& line);
+  void handle_command(const agent::Json& command, const std::string& id, const std::string& type);
+
+  void cmd_prompt(const agent::Json& command, const std::string& id);
+  void cmd_steer(const agent::Json& command, const std::string& id, bool follow_up);
+  void cmd_abort(const std::string& id);
+  void cmd_clear_queue(const std::string& id);
+  void cmd_get_state(const std::string& id);
+  void cmd_get_messages(const std::string& id);
+  void cmd_get_last_assistant_text(const std::string& id);
+  void cmd_get_session_stats(const std::string& id);
+
+  void start_worker(std::string message);
+  void run_worker(std::string message);
+  void shutdown();
+
+  [[nodiscard]] agent::Json model_object() const;
+
+  void write(agent::Json record);
+  void respond(const std::string& id, const std::string& command, agent::Json data);
+  void respond_error(const std::string& id, const std::string& command, const std::string& error);
+
+  agent::AgentLoop& loop_;
+  session::Session& session_;
+  Meta meta_;
+  std::istream& input_;
+  std::ostream& output_;
+
+  std::mutex write_mutex_;
+  std::mutex state_mutex_;
+  std::condition_variable idle_cv_;
+  std::atomic_bool busy_{false};
+  std::thread worker_;
+};
+
+} // namespace pi::rpc

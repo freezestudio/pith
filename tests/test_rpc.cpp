@@ -1,0 +1,235 @@
+#include "agent/loop.hpp"
+#include "agent/tool.hpp"
+#include "rpc/server.hpp"
+#include "session/store.hpp"
+
+#include <chrono>
+#include <cstdio>
+#include <filesystem>
+#include <sstream>
+#include <string>
+#include <thread>
+#include <vector>
+
+namespace {
+
+int g_failures = 0;
+
+void check(bool cond, const char* what) {
+  if (!cond) {
+    std::fprintf(stderr, "FAIL: %s\n", what);
+    ++g_failures;
+  }
+}
+
+struct TempDir {
+  std::filesystem::path path;
+
+  TempDir() {
+    path = std::filesystem::temp_directory_path() /
+           ("pi-rpc-test-" + pi::session::generate_entry_id());
+    std::filesystem::create_directories(path);
+  }
+  ~TempDir() {
+    std::error_code ec;
+    std::filesystem::remove_all(path, ec);
+  }
+};
+
+using pi::agent::Json;
+
+// 永远等待取消：让测试可以确定性地走 abort → agent_settled 路径。
+class BlockingProvider final : public pi::provider::Provider {
+public:
+  [[nodiscard]] pi::provider::Api api() const noexcept override {
+    return pi::provider::Api::OpenAiCompletions;
+  }
+
+  pi::provider::ChatResult chat(const pi::provider::ChatRequest&,
+                                const pi::provider::EventCallback& on_event,
+                                const std::atomic_bool* cancel) override {
+    if (on_event) {
+      pi::provider::StreamEvent event;
+      event.kind = pi::provider::StreamEvent::Kind::TextDelta;
+      event.text = "thinking...";
+      on_event(event);
+    }
+    while (cancel != nullptr && !cancel->load()) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+
+    pi::provider::ChatResult result;
+    result.text = "partial";
+    result.stop_reason = "aborted";
+    return result;
+  }
+};
+
+std::vector<Json> parse_records(const std::string& text) {
+  std::vector<Json> records;
+  std::istringstream in(text);
+  std::string line;
+  while (std::getline(in, line)) {
+    if (line.empty()) {
+      continue;
+    }
+    try {
+      records.push_back(Json::parse(line));
+    } catch (const std::exception&) {
+      check(false, "rpc: 输出必须是合法 JSONL");
+    }
+  }
+  return records;
+}
+
+const Json* find_response(const std::vector<Json>& records, const std::string& id) {
+  for (const auto& record : records) {
+    if (record.value("type", "") == "response" && record.value("id", "") == id) {
+      return &record;
+    }
+  }
+  return nullptr;
+}
+
+const Json* find_event(const std::vector<Json>& records, const std::string& type) {
+  for (const auto& record : records) {
+    if (record.value("type", "") == type) {
+      return &record;
+    }
+  }
+  return nullptr;
+}
+
+void test_rpc_protocol() {
+  TempDir dir;
+  auto session = pi::session::Session::create(dir.path / "rpc.jsonl", dir.path.native());
+
+  BlockingProvider provider;
+  pi::agent::ToolRegistry tools;
+  pi::agent::AgentOptions options;
+  options.cwd = dir.path;
+  options.thinking = false;
+  pi::agent::AgentLoop loop(provider, session, tools, options);
+
+  pi::rpc::Meta meta;
+  meta.cwd = dir.path.native();
+  meta.session_file = (dir.path / "rpc.jsonl").native();
+  meta.session_id = session.header().id;
+  meta.provider = "fake";
+  meta.model = "fake-model";
+  meta.base_url = "http://127.0.0.1";
+  meta.api = "openai-completions";
+  meta.thinking_level = "off";
+
+  std::istringstream input(
+      R"({"id":"s1","type":"get_state"})"
+      "\n"
+      R"({"id":"m1","type":"get_messages"})"
+      "\n"
+      R"({"id":"l1","type":"get_last_assistant_text"})"
+      "\n"
+      R"({"id":"q1","type":"steer","message":"change direction"})"
+      "\n"
+      R"({"id":"c1","type":"clear_queue"})"
+      "\n"
+      R"({"id":"p1","type":"prompt","message":"hello"})"
+      "\n"
+      R"({"id":"p2","type":"prompt","message":"queued steer","streamingBehavior":"steer"})"
+      "\n"
+      R"({"id":"a1","type":"abort"})"
+      "\n"
+      R"({"id":"s2","type":"get_state"})"
+      "\n"
+      R"({"id":"x1","type":"set_model","model":"m"})"
+      "\n"
+      "not json\n");
+  std::ostringstream output;
+
+  pi::rpc::Server server(loop, session, std::move(meta), input, output);
+  const int code = server.serve();
+  check(code == 0, "rpc: serve 正常退出");
+
+  const auto records = parse_records(output.str());
+
+  const Json* state = find_response(records, "s1");
+  check(state != nullptr, "rpc: get_state 有响应");
+  if (state != nullptr) {
+    check((*state).value("success", false), "rpc: get_state 成功");
+    const auto& data = (*state)["data"];
+    check(data.value("sessionId", "") == session.header().id, "rpc: sessionId");
+    check(!data.value("isStreaming", true), "rpc: 初始未运行");
+    check(data.value("messageCount", -1) == 0, "rpc: 初始消息数为 0");
+    check(data["model"].value("id", "") == "fake-model", "rpc: model 对象");
+  }
+
+  const Json* messages = find_response(records, "m1");
+  check(messages != nullptr && (*messages)["data"]["messages"].empty(), "rpc: 初始消息为空");
+
+  const Json* last = find_response(records, "l1");
+  check(last != nullptr && (*last)["data"]["text"].is_null(), "rpc: 无助手文本返回 null");
+
+  const Json* steer = find_response(records, "q1");
+  check(steer != nullptr && (*steer)["data"].value("disposition", "") == "queued",
+        "rpc: steer 入队");
+
+  const Json* cleared = find_response(records, "c1");
+  check(cleared != nullptr, "rpc: clear_queue 有响应");
+  if (cleared != nullptr) {
+    const auto& data = (*cleared)["data"];
+    check(data["steering"].size() == 1 && data["steering"][0] == "change direction",
+          "rpc: clear_queue 返回 steering");
+    check(data["followUp"].empty(), "rpc: clear_queue 返回 followUp");
+  }
+
+  const Json* prompt = find_response(records, "p1");
+  check(prompt != nullptr && (*prompt)["data"].value("disposition", "") == "started",
+        "rpc: prompt 启动");
+
+  const Json* queued = find_response(records, "p2");
+  check(queued != nullptr && (*queued)["data"].value("disposition", "") == "queued",
+        "rpc: 运行中 prompt 可 steer 入队");
+
+  const Json* abort = find_response(records, "a1");
+  check(abort != nullptr && (*abort).value("success", false), "rpc: abort 成功");
+
+  const Json* after = find_response(records, "s2");
+  check(after != nullptr && !(*after)["data"].value("isStreaming", true), "rpc: abort 后空闲");
+  check(after != nullptr && (*after)["data"].value("messageCount", 0) >= 1,
+        "rpc: abort 后消息已落盘");
+  check(after != nullptr && (*after)["data"].value("pendingMessageCount", 0) == 1,
+        "rpc: abort 保留未消费的 steering");
+
+  check(find_event(records, "agent_start") != nullptr, "rpc: 事件 agent_start");
+  const Json* settled = find_event(records, "agent_settled");
+  check(settled != nullptr && settled->value("aborted", false), "rpc: agent_settled aborted");
+
+  const Json* unsupported = find_response(records, "x1");
+  check(unsupported != nullptr && !(*unsupported).value("success", true),
+        "rpc: 未实现命令返回失败");
+  if (unsupported != nullptr) {
+    check(unsupported->value("error", "").find("Unsupported command") != std::string::npos,
+          "rpc: 未实现命令文案");
+  }
+
+  bool parse_error = false;
+  for (const auto& record : records) {
+    if (record.value("type", "") == "response" && record.value("command", "") == "parse" &&
+        !record.value("success", true)) {
+      parse_error = true;
+    }
+  }
+  check(parse_error, "rpc: 非法 JSON 返回 parse 错误");
+}
+
+} // namespace
+
+int main() {
+  test_rpc_protocol();
+
+  if (g_failures != 0) {
+    std::fprintf(stderr, "%d 项失败\n", g_failures);
+    return 1;
+  }
+  std::puts("rpc: all checks passed");
+  return 0;
+}

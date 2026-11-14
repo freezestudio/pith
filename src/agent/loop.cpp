@@ -76,6 +76,19 @@ void AgentLoop::clear_abort() {
   abort_.store(false, std::memory_order_relaxed);
 }
 
+QueuedMessages AgentLoop::clear_queue() {
+  std::lock_guard lock(mutex_);
+  QueuedMessages out;
+  out.steering.swap(steering_);
+  out.follow_up.swap(follow_up_);
+  return out;
+}
+
+std::size_t AgentLoop::queued_count() const {
+  std::lock_guard lock(mutex_);
+  return steering_.size() + follow_up_.size();
+}
+
 std::vector<std::string> AgentLoop::take_steering() {
   std::lock_guard lock(mutex_);
   std::vector<std::string> out;

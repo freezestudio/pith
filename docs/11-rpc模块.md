@@ -1,0 +1,145 @@
+# rpc：JSONL stdio 双向协议
+
+> 长驻进程模式：stdin 收命令，stdout 发响应与事件。协议对齐 pi 的 RPC 子集，
+> 供编辑器、IDE、脚本等非 Node 宿主控制 agent。
+
+## 一、启动
+
+```bash
+pi --mode rpc --no-thinking
+pi --mode rpc --session /tmp/demo.jsonl --cwd ./repo
+```
+
+- 其余选项（`--api`、`--model`、`--base-url`、`--api-key`、`--session`、`-c`、
+  `--session-dir`、`--max-turns` 等）与 print 模式相同。
+- 不需要位置参数 prompt；prompt 通过命令发送。
+- stdout 只写协议记录，诊断信息走 stderr。
+
+## 二、帧格式
+
+每行一个完整 JSON 对象，以 LF 结束（读取时接受 CRLF）。规则：
+
+- 空行忽略。
+- 非法 JSON 返回 `command: "parse"` 的失败响应，不中断进程。
+- 命令可带字符串 `id`，响应原样回传；命令异步执行，客户端按 `id` 关联。
+
+响应：
+
+```json
+{"id":"req-1","type":"response","command":"get_state","success":true,"data":{}}
+{"id":"req-2","type":"response","command":"set_model","success":false,"error":"Unsupported command: set_model"}
+```
+
+## 三、支持的命令
+
+| 命令 | 说明 |
+|---|---|
+| `prompt` | `message` 必填；空闲时启动一轮，运行中需带 `streamingBehavior` |
+| `steer` | `message` 必填，加入 steering 队列 |
+| `follow_up` | `message` 必填，加入 follow-up 队列 |
+| `abort` | 中止当前任务，等待空闲后返回 |
+| `clear_queue` | 清空两个队列并返回文本 |
+| `get_state` | 模型、thinking、isStreaming、会话路径/ID、消息数、待处理数 |
+| `get_messages` | 当前会话全部 message |
+| `get_last_assistant_text` | 最后一条有文本的 assistant 消息，无则 `null` |
+| `get_session_stats` | 消息计数、tool 调用数、token 与 cost 汇总 |
+
+`prompt` 的响应：
+
+```json
+{"id":"req-1","type":"response","command":"prompt","success":true,"data":{"disposition":"started"}}
+```
+
+- `started`：已启动一轮。
+- `queued`：agent 正在运行时按 `streamingBehavior: "steer" | "followUp"` 入队。
+- 运行中未指定 `streamingBehavior`：返回 `success:false`。
+
+`abort` 会阻塞到当前 agent 完全停下（含工具执行与收尾），因此响应到达即表示已空闲。
+
+## 四、事件流
+
+运行期间按行输出与 `--mode json` 相同的事件，另加 `agent_settled`：
+
+```json
+{"type":"agent_start"}
+{"type":"message_end","message":{"role":"user",...}}
+{"type":"turn_start","turn":0}
+{"type":"message_start","message":{"role":"assistant","content":[]}}
+{"type":"message_update","delta":{"type":"text_delta","text":"OK"}}
+{"type":"message_end","message":{"role":"assistant",...}}
+{"type":"tool_execution_start","toolCallId":"...","toolName":"bash","args":{...}}
+{"type":"tool_execution_end","toolCallId":"...","toolName":"bash","result":{...},"isError":false}
+{"type":"agent_end","reason":"completed"}
+{"type":"agent_settled","aborted":false}
+```
+
+- `agent_end.reason`：`completed` / `aborted` / `error`。
+- `agent_settled` 在 agent 不再自动继续（重试/compaction/队列均为空）后发出；
+  `aborted=true` 表示本轮被中止。
+- 会话中断/恢复以 JSONL 为准，`get_messages` 可随时拉取已落盘消息。
+
+## 五、并发与生命周期
+
+- 主线程读 stdin；agent 在独立工作线程运行，事件与响应通过同一把写锁按行输出。
+- `abort()` / `steer()` / `follow_up()` 线程安全。
+- 会话追加与 `get_messages` 读取通过 `Session` 的内部锁串行化。
+- stdin EOF：中止在跑任务、join 工作线程后退出；SIGINT 同样触发中止。
+- `abort` 后被中止轮次未消费的 steering / follow-up 会放回队列，下一轮开头注入
+  （`get_state.pendingMessageCount` 可见）；需要丢弃时先发 `clear_queue`。
+- 新一轮开始前自动清除 abort 标志。
+- 单进程同一时刻最多一轮 agent；新一轮必须在 `agent_settled` 之后发送。
+
+## 六、客户端示例
+
+```bash
+printf '%s\n' '{"id":"1","type":"prompt","message":"只回复：OK"}' \
+  | pi --mode rpc --no-thinking
+```
+
+Python（按行读取，避免把 U+2028 当分隔符）：
+
+```python
+import json, subprocess
+
+p = subprocess.Popen(["pi", "--mode", "rpc"], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+p.stdin.write(json.dumps({"id": "1", "type": "prompt", "message": "Hello"}).encode() + b"\n")
+p.stdin.flush()
+for line in p.stdout:
+    event = json.loads(line)
+    if event.get("type") == "agent_settled":
+        break
+p.stdin.close()
+```
+
+## 七、测试
+
+```bash
+ctest --test-dir build --output-on-failure
+./build/tests/test_rpc
+```
+
+离线用例使用阻塞式假 provider，覆盖：状态查询、消息快照、最后助手文本、steer 入队、
+`clear_queue`、prompt 启动、运行中 steer、abort 等待空闲、事件序列、未实现命令与
+非法 JSON。真实 DeepSeek 冒烟：
+
+```bash
+(prompt 命令; sleep 18) | ./build/pi --mode rpc --session /tmp/rpc.jsonl
+```
+
+2026-11-14 实测：
+
+```
+RESP prompt True {'disposition': 'started'}
+EVENT agent_start
+DELTA text_delta OK
+EVENT agent_end completed
+EVENT agent_settled aborted=False
+```
+
+## 八、限制
+
+- 仅实现上表命令；`set_model`、`new_session`、`fork`、`bash`、扩展 UI 等返回
+  `Unsupported command`。
+- 事件字段是本实现的稳定子集，尚未与 pi 的 RPC 事件逐字段对拍。
+- 不支持图片输入、会话切换与按 `since` 增量拉取 entries。
+- `thinkingLevel` 只反映启动参数（`--no-thinking` → `off`），不支持运行时切换。
