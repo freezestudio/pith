@@ -460,13 +460,13 @@ ParseResult parse_args(int argc, char** argv) {
 }
 
 std::string help_text() {
-  return R"(pi_cpp —— pi 的 C++ 移植
+  return R"(pith —— pi 的 C++ 移植
 
 用法：
-  pi [选项] "prompt"
-  pi [选项] @prompt.md "prompt"
-  echo "prompt" | pi
-  pi --mode tui            # 交互界面（TTY 默认；-p 强制一次性）
+  pith [选项] "prompt"
+  pith [选项] @prompt.md "prompt"
+  echo "prompt" | pith
+  pith --mode tui          # 交互界面（TTY 默认；-p 强制一次性）
 
 选项：
   -p, --print             一次性执行并输出最终回答（默认）

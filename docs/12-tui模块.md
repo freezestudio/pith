@@ -7,16 +7,16 @@
 
 ```bash
 # 显式进入
-pi --mode tui
-pi --mode tui --session <已有会话路径或 ID> --cwd ./repo
+pith --mode tui
+pith --mode tui --session <已有会话路径或 ID> --cwd ./repo
 
 # stdin/stdout 都是 TTY 时默认进入；带 prompt 作为初始消息
 pi
-pi -c
-pi "总结这个项目的结构"
+pith -c
+pith "总结这个项目的结构"
 
 # 带初始文件/消息进入（同原生 pi）
-pi @README.md "总结这个项目"
+pith @README.md "总结这个项目"
 ```
 
 - 复用 print/json/rpc 的装配：provider、工具、会话、系统提示完全一致。
@@ -25,7 +25,7 @@ pi @README.md "总结这个项目"
 ## 二、界面
 
 ```text
- pi_cpp 0.1.0  ·  deepseek/deepseek-flash  ·  /path/to/repo
+ pith 0.1.0  ·  deepseek/deepseek-flash  ·  /path/to/repo
  Ctrl-C 中止  ·  Ctrl-D 退出  ·  / 命令  ·  @ 文件  ·  ! bash
 
 [Context]
@@ -162,7 +162,7 @@ UTF-8 分片、bracketed paste、`set_text`、`/`/`@` 补全检测与过滤、�
 真实终端冒烟（`tmux` / `script` 分配 pty）：
 
 ```bash
-tmux new -d -s pi 'pi --mode tui --no-mcp'
+tmux new -d -s pith 'pith --mode tui --no-mcp'
 tmux send-keys -t pi '用 bash 执行 pwd，只回复 OK' Enter
 tmux capture-pane -p -t pi
 ```

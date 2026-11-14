@@ -41,7 +41,7 @@ struct TempDir {
 
   TempDir() {
     path = std::filesystem::temp_directory_path() /
-           ("pi-session-test-" + pi::session::generate_entry_id());
+           ("pith-session-test-" + pi::session::generate_entry_id());
     std::filesystem::create_directories(path);
   }
   ~TempDir() {
@@ -268,9 +268,9 @@ void test_errors(const std::filesystem::path& dir) {
 
 // 用本机真实 pi 会话做兼容性回归；未设置环境变量时跳过。
 void test_real_pi_sessions() {
-  const char* env = std::getenv("PI_CPP_PI_SESSION_DIR");
+  const char* env = std::getenv("PITH_PI_SESSION_DIR");
   if (env == nullptr || *env == '\0') {
-    std::printf("SKIP: 未设置 PI_CPP_PI_SESSION_DIR，跳过真实会话回归\n");
+    std::printf("SKIP: 未设置 PITH_PI_SESSION_DIR，跳过真实会话回归\n");
     return;
   }
 

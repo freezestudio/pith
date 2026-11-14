@@ -323,7 +323,7 @@ void App::print_resources() {
 }
 
 void App::print_startup() {
-  emit_line(paint("pi_cpp", kCyan) + paint(" 0.1.0  \u00b7  ", kDim) +
+  emit_line(paint("pith", kCyan) + paint(" 0.1.0  \u00b7  ", kDim) +
             paint(runtime_.model.provider + "/" + model_, kDim) + paint("  \u00b7  ", kDim) +
             cwd_.native());
   emit_line(paint(
@@ -1270,13 +1270,13 @@ void App::render_event(const agent::AgentEvent& event) {
 int App::run() {
   std::string error;
   if (!terminal_.enable(error)) {
-    std::fprintf(stderr, "pi: %s\n", error.c_str());
+    std::fprintf(stderr, "pith: %s\n", error.c_str());
     return 1;
   }
 
   int pipe_fds[2] = {-1, -1};
   if (::pipe(pipe_fds) != 0) {
-    std::fprintf(stderr, "pi: 创建唤醒管道失败: %s\n", std::strerror(errno));
+    std::fprintf(stderr, "pith: 创建唤醒管道失败: %s\n", std::strerror(errno));
     return 1;
   }
   wake_read_ = pipe_fds[0];

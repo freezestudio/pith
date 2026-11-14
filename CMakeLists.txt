@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.28)
 
-project(pi_cpp
+project(pith
   VERSION 0.1.0
   DESCRIPTION "C++ port of the pi agent harness"
   LANGUAGES CXX)
@@ -107,8 +107,8 @@ target_precompile_headers(pi_core PRIVATE
   <thread>
   <cstdint>)
 
-add_executable(pi src/main.cpp)
-target_link_libraries(pi PRIVATE pi_core)
+add_executable(pith src/main.cpp)
+target_link_libraries(pith PRIVATE pi_core)
 
 if(PICPP_BUILD_TESTS)
   enable_testing()

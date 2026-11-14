@@ -196,8 +196,8 @@ std::vector<CompletionItem> builtin_commands() {
       {"/fork", "/fork", "Fork the current session", false},
       {"/tools", "/tools", "List enabled tools", false},
       {"/hotkeys", "/hotkeys", "Show keyboard shortcuts", false},
-      {"/quit", "/quit", "Quit pi_cpp", false},
-      {"/exit", "/exit", "Quit pi_cpp", false},
+      {"/quit", "/quit", "Quit pith", false},
+      {"/exit", "/exit", "Quit pith", false},
   };
 }
 

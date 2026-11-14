@@ -260,7 +260,7 @@ Prompt build_prompt(const PromptOptions& options) {
   std::string preamble = options.custom_prompt;
   if (preamble.empty()) {
     preamble =
-        "You are an expert coding assistant operating inside pi_cpp, a coding agent harness. "
+        "You are an expert coding assistant operating inside pith, a coding agent harness. "
         "Help users by reading files, executing commands, editing code, and writing new files.";
   }
   prompt.sections.emplace_back("preamble", std::move(preamble));

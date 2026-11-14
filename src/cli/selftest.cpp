@@ -14,7 +14,7 @@ namespace ex = stdexec;
 namespace pi::cli {
 
 int run_selftest() {
-  std::puts("pi_cpp skeleton");
+  std::puts("pith skeleton");
   std::printf("C++ standard: %ld\n", __cplusplus);
 
   // 1) 显示宽度（TUI 地基）

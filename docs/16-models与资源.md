@@ -63,10 +63,10 @@
 ### CLI
 
 ```bash
-pi --list-models
-pi --list-models=sonnet
-pi --provider anthropic --model claude-sonnet-4-5
-pi --model deepseek/deepseek-flash:high
+pith --list-models
+pith --list-models=sonnet
+pith --provider anthropic --model claude-sonnet-4-5
+pith --model deepseek/deepseek-flash:high
 ```
 
 - `--model` 支持精确 ID、`provider/id`、id/name 子串与 `:thinking` 后缀。

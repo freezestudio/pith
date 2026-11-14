@@ -489,9 +489,9 @@ void test_truncate() {
 
 void test_live_agent() {
   const char* key = std::getenv("DEEPSEEK_API_KEY");
-  const char* enabled = std::getenv("PI_CPP_LIVE_TESTS");
+  const char* enabled = std::getenv("PITH_LIVE_TESTS");
   if (key == nullptr || *key == '\0' || enabled == nullptr || std::string_view{enabled} != "1") {
-    std::printf("SKIP: 未设置 DEEPSEEK_API_KEY 或 PI_CPP_LIVE_TESTS=1，跳过真实工具测试\n");
+    std::printf("SKIP: 未设置 DEEPSEEK_API_KEY 或 PITH_LIVE_TESTS=1，跳过真实工具测试\n");
     return;
   }
 

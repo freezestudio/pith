@@ -6,8 +6,8 @@
 ## 一、启动
 
 ```bash
-pi --mode rpc --no-thinking
-pi --mode rpc --session /tmp/demo.jsonl --cwd ./repo
+pith --mode rpc --no-thinking
+pith --mode rpc --session /tmp/demo.jsonl --cwd ./repo
 ```
 
 - 其余选项（`--api`、`--model`、`--base-url`、`--api-key`、`--session`、`-c`、
@@ -102,7 +102,7 @@ pi --mode rpc --session /tmp/demo.jsonl --cwd ./repo
 
 ```bash
 printf '%s\n' '{"id":"1","type":"prompt","message":"只回复：OK"}' \
-  | pi --mode rpc --no-thinking
+  | pith --mode rpc --no-thinking
 ```
 
 Python（按行读取，避免把 U+2028 当分隔符）：
@@ -132,7 +132,7 @@ ctest --test-dir build --output-on-failure
 非法 JSON。真实 DeepSeek 冒烟：
 
 ```bash
-(prompt 命令; sleep 18) | ./build/pi --mode rpc --session /tmp/rpc.jsonl
+(prompt 命令; sleep 18) | ./build/pith --mode rpc --session /tmp/rpc.jsonl
 ```
 
 2026-11-14 实测：

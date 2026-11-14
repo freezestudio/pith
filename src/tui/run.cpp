@@ -14,7 +14,7 @@ namespace pi::tui {
 
 int run(const cli::Options& options) {
   if (!stdin_is_tty() || !stdout_is_tty()) {
-    std::fprintf(stderr, "pi: TUI 需要交互式终端（stdin/stdout 都是 TTY）\n");
+    std::fprintf(stderr, "pith: TUI 需要交互式终端（stdin/stdout 都是 TTY）\n");
     return 2;
   }
 
@@ -41,7 +41,7 @@ int run(const cli::Options& options) {
         std::string file_error;
         auto expanded = cli::expand_file_args(current.file_args, runtime->cwd, file_error);
         if (!expanded) {
-          std::fprintf(stderr, "pi: %s\n", file_error.c_str());
+          std::fprintf(stderr, "pith: %s\n", file_error.c_str());
           return 2;
         }
         initial_prompt = std::move(*expanded);
@@ -108,7 +108,7 @@ int run(const cli::Options& options) {
       try {
         cli::fork_session(runtime->session_path, destination, runtime->cwd);
       } catch (const std::exception& e) {
-        std::fprintf(stderr, "pi: fork 失败: %s\n", e.what());
+        std::fprintf(stderr, "pith: fork 失败: %s\n", e.what());
         return 1;
       }
       current.session_path = destination;

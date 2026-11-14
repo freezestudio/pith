@@ -8,37 +8,37 @@
 ```bash
 # 交互模式（TTY 默认；prompt 作为初始消息发送）
 pi
-pi "解释一下 src/agent/loop.cpp"
+pith "解释一下 src/agent/loop.cpp"
 
 # 一次性问答
-pi -p "解释一下 src/agent/loop.cpp"
+pith -p "解释一下 src/agent/loop.cpp"
 
 # 附带文件内容（@file 由 shell 作为独立参数传入）
-pi @README.md "总结这个项目"
+pith @README.md "总结这个项目"
 
 # 管道输入
-git diff | pi "总结这个改动"
+git diff | pith "总结这个改动"
 
 # 只读审查：只允许 read/grep/find/ls
-pi --tools read,grep,find,ls -p "审查 src/ 的代码"
+pith --tools read,grep,find,ls -p "审查 src/ 的代码"
 
 # 禁用危险命令
-pi --exclude-tools bash,write,edit -p "分析这个仓库"
+pith --exclude-tools bash,write,edit -p "分析这个仓库"
 
 # 事件流（给脚本/上层 UI）
-pi --mode json "用 bash 执行 pwd"
+pith --mode json "用 bash 执行 pwd"
 
 # 继续当前目录最近的会话
-pi -c "继续刚才的任务"
+pith -c "继续刚才的任务"
 
 # 交互式选择会话
-pi -r
+pith -r
 
 # 指定已有的会话文件（路径必须存在；新建会话用默认路径或 --session-dir）
-pi --session /tmp/existing.jsonl "继续刚才的任务"
+pith --session /tmp/existing.jsonl "继续刚才的任务"
 
 # 列出当前目录的会话
-pi --list-sessions
+pith --list-sessions
 ```
 
 ## 二、选项
@@ -97,7 +97,7 @@ pi --list-sessions
 ### `@file` 参数
 
 - 位置参数中以 `@` 开头且长度大于 1 的项按文件处理，例如
-  `pi @README.md @src/main.cpp "总结"`。
+  `pith @README.md @src/main.cpp "总结"`。
 - 文件内容以 `<file name="绝对路径">\n内容\n</file>` 注入到首个用户消息前；
   空文件跳过，二进制/图片暂不支持。
 - print / json / tui 支持；RPC 模式直接报错（与原生 pi 一致）。
@@ -112,7 +112,7 @@ pi --list-sessions
 - 文件名 = UTC 时间戳（`:` 和 `.` 换成 `-`）+ `_` + UUID + `.jsonl`。
 - `-c` 取该目录下文件名最大的会话（时间戳前缀可排序）。
 
-因此 pi_cpp 与 pi 可以互相接手同一份会话文件；`session` 模块保证读写逐字节兼容。
+因此 pith 与 pi 可以互相接手同一份会话文件；`session` 模块保证读写逐字节兼容。
 
 ## 四、json 模式事件
 
@@ -151,26 +151,26 @@ SIGINT 通过 `AgentLoop::abort()` 取消当前请求或工具，已产生的消
 ctest --test-dir build --output-on-failure   # 含 cli 参数与路径单测
 
 # 真实运行
-DEEPSEEK_API_KEY=... ./build/pi --session-dir /tmp/pi-sessions -p "只回复：你好"
+DEEPSEEK_API_KEY=... ./build/pith --session-dir /tmp/pi-sessions -p "只回复：你好"
 ```
 
 2026-11-13 实测：
 
 ```
-$ ./build/pi --session-dir /tmp/opencode/pi-sessions -p "只回复两个字：你好"
+$ ./build/pith --session-dir /tmp/opencode/pi-sessions -p "只回复两个字：你好"
 你好
 
-$ ./build/pi --mode json --no-thinking -p "只回复：OK"
+$ ./build/pith --mode json --no-thinking -p "只回复：OK"
 {"type":"agent_start"}
 {"type":"message_end","message":{"role":"user",...}}
 {"type":"turn_start","turn":0}
 ...
 {"type":"agent_end","reason":"completed"}
 
-$ ./build/pi --cwd /tmp/opencode/cli-work -p "用 bash 执行 pwd..."
+$ ./build/pith --cwd /tmp/opencode/cli-work -p "用 bash 执行 pwd..."
 /tmp/opencode/cli-work
 
-$ ./build/pi --continue -p "上一轮我让你执行了什么命令？"
+$ ./build/pith --continue -p "上一轮我让你执行了什么命令？"
 pwd
 ```
 

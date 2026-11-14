@@ -41,7 +41,7 @@
 
 启动后执行：
 
-1. `initialize`（protocolVersion `2024-11-05`、clientInfo `pi_cpp/0.1.0`）
+1. `initialize`（protocolVersion `2024-11-05`、clientInfo `pith/0.1.0`）
 2. `notifications/initialized`
 3. `tools/list`（支持 `nextCursor` 分页）
 4. 每个工具注册为 `mcp__<server>__<tool>`
@@ -96,8 +96,8 @@ server 在 initialize 中声明 `resources` capability 时，自动注册三个�
 ## 五、CLI / 接口
 
 ```bash
-pi --no-mcp
-pi -p "用 mcp__filesystem__read_file 读取 README.md"
+pith --no-mcp
+pith -p "用 mcp__filesystem__read_file 读取 README.md"
 ```
 
 - print / json / rpc / tui 共用同一套 MCP 工具。
@@ -124,7 +124,7 @@ ctest --test-dir build --output-on-failure
 真实冒烟：
 
 ```
-$ pi -p "请调用 mcp__fake__echo ..."
+$ pith -p "请调用 mcp__fake__echo ..."
 echo: HELLO
 ```
 

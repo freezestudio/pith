@@ -65,7 +65,7 @@ void print_models(const std::filesystem::path& agent_dir, const std::filesystem:
   const pi::provider::ModelRegistry registry =
       pi::provider::ModelRegistry::load(agent_dir, cwd, warnings);
   for (const auto& warning : warnings) {
-    std::cerr << "pi: " << warning << '\n';
+    std::cerr << "pith: " << warning << '\n';
   }
 
   std::cout << std::left << std::setw(12) << "provider" << std::setw(30) << "model" << std::right
@@ -89,7 +89,7 @@ int run_cli(const Options& options) {
     return 0;
   }
   if (options.version) {
-    std::cout << "pi_cpp 0.1.0\n";
+    std::cout << "pith 0.1.0\n";
     return 0;
   }
   if (options.selftest) {
@@ -97,12 +97,12 @@ int run_cli(const Options& options) {
   }
   if (options.resume && (options.mode != "print" || options.print_forced ||
                          ::isatty(STDIN_FILENO) != 1 || ::isatty(STDOUT_FILENO) != 1)) {
-    std::fprintf(stderr, "pi: --resume 需要交互式终端，且不能与 -p/--mode 同用\n");
+    std::fprintf(stderr, "pith: --resume 需要交互式终端，且不能与 -p/--mode 同用\n");
     return 2;
   }
   if (options.mode == "rpc") {
     if (!options.file_args.empty()) {
-      std::fprintf(stderr, "pi: RPC 模式不支持 @file 参数\n");
+      std::fprintf(stderr, "pith: RPC 模式不支持 @file 参数\n");
       return 2;
     }
     return rpc::run(options);
@@ -139,7 +139,7 @@ int run_cli(const Options& options) {
     std::string file_error;
     auto expanded = expand_file_args(options.file_args, cwd, file_error);
     if (!expanded) {
-      std::cerr << "pi: " << file_error << '\n';
+      std::cerr << "pith: " << file_error << '\n';
       return 2;
     }
     file_text = std::move(*expanded);
@@ -151,7 +151,7 @@ int run_cli(const Options& options) {
   }
   std::string prompt = stdin_text + file_text + options.prompt;
   if (prompt.empty()) {
-    std::cerr << "pi: 缺少 prompt\n\n" << help_text();
+    std::cerr << "pith: 缺少 prompt\n\n" << help_text();
     return 2;
   }
 
@@ -207,7 +207,7 @@ int run_cli(const Options& options) {
   }
 
   if (!result.error.empty()) {
-    std::cerr << "pi: " << result.error << '\n';
+    std::cerr << "pith: " << result.error << '\n';
   }
   if (result.aborted) {
     return 130;

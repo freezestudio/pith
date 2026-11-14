@@ -61,7 +61,7 @@ std::filesystem::path make_log_path() {
   static thread_local std::mt19937_64 rng{std::random_device{}()};
   static thread_local std::uniform_int_distribution<std::uint32_t> dist{0, 0xFFFFFFFFu};
   char name[40];
-  std::snprintf(name, sizeof(name), "pi-bash-%08x.log", dist(rng));
+  std::snprintf(name, sizeof(name), "pith-bash-%08x.log", dist(rng));
   return std::filesystem::temp_directory_path() / name;
 }
 

@@ -164,14 +164,14 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
 
   if (options.no_session || options.resume) {
     runtime.session_path = std::filesystem::temp_directory_path() /
-                           ("pi-session-" + session::generate_session_id() + ".jsonl");
+                           ("pith-session-" + session::generate_session_id() + ".jsonl");
     runtime.cleanup_session = true;
   } else if (!options.fork_ref.empty()) {
     std::string error;
     const auto source =
         resolve_session_reference(session_dir, runtime.cwd, options.fork_ref, error);
     if (!source) {
-      std::fprintf(stderr, "pi: %s\n", error.c_str());
+      std::fprintf(stderr, "pith: %s\n", error.c_str());
       exit_code = 1;
       return std::nullopt;
     }
@@ -179,7 +179,7 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
     try {
       fork_session(*source, runtime.session_path, runtime.cwd);
     } catch (const std::exception& e) {
-      std::fprintf(stderr, "pi: fork 失败: %s\n", e.what());
+      std::fprintf(stderr, "pith: fork 失败: %s\n", e.what());
       exit_code = 1;
       return std::nullopt;
     }
@@ -193,7 +193,7 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
       const auto resolved =
           resolve_session_reference(session_dir, runtime.cwd, options.session_path.native(), error);
       if (!resolved) {
-        std::fprintf(stderr, "pi: %s\n", error.c_str());
+        std::fprintf(stderr, "pith: %s\n", error.c_str());
         exit_code = 1;
         return std::nullopt;
       }
@@ -202,7 +202,7 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
   } else if (options.continue_latest) {
     const auto latest = latest_session(session_dir, runtime.cwd);
     if (!latest) {
-      std::fprintf(stderr, "pi: 当前目录没有可继续的会话\n");
+      std::fprintf(stderr, "pith: 当前目录没有可继续的会话\n");
       exit_code = 1;
       return std::nullopt;
     }
@@ -220,7 +220,7 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
           session::Session::create(runtime.session_path, runtime.cwd.native()));
     }
   } catch (const std::exception& e) {
-    std::fprintf(stderr, "pi: 打开会话失败: %s\n", e.what());
+    std::fprintf(stderr, "pith: 打开会话失败: %s\n", e.what());
     exit_code = 1;
     return std::nullopt;
   }
@@ -231,13 +231,13 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
   std::vector<std::string> warnings;
   runtime.registry = provider::ModelRegistry::load(runtime.agent_dir, runtime.cwd, warnings);
   for (const auto& warning : warnings) {
-    std::fprintf(stderr, "pi: %s\n", warning.c_str());
+    std::fprintf(stderr, "pith: %s\n", warning.c_str());
   }
   warnings.clear();
 
   runtime.model_cycle = runtime.registry.match_patterns(options.models);
   if (!options.models.empty() && runtime.model_cycle.empty()) {
-    std::fprintf(stderr, "pi: 警告: --models 没有匹配到任何模型，Ctrl+P 将使用全部模型\n");
+    std::fprintf(stderr, "pith: 警告: --models 没有匹配到任何模型，Ctrl+P 将使用全部模型\n");
     runtime.model_cycle = runtime.registry.match_patterns({});
   }
 
@@ -265,14 +265,14 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
   }
 
   if (resolved.model == nullptr && restored_model) {
-    std::fprintf(stderr, "pi: 警告: 会话模型 %s 不可用，使用默认模型\n", model_pattern.c_str());
+    std::fprintf(stderr, "pith: 警告: 会话模型 %s 不可用，使用默认模型\n", model_pattern.c_str());
     model_pattern = options.model;
     provider_filter = options.provider;
     resolved = runtime.registry.resolve(model_pattern, provider_filter);
   }
 
   if (resolved.model == nullptr) {
-    std::fprintf(stderr, "pi: 未知模型: %s\n",
+    std::fprintf(stderr, "pith: 未知模型: %s\n",
                  provider_filter.empty() ? model_pattern.c_str()
                                          : (provider_filter + "/" + model_pattern).c_str());
     exit_code = 2;
@@ -283,7 +283,7 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
   ProviderBuild build;
   std::string provider_error;
   if (!prepare_provider(options, runtime.model, build, provider_error)) {
-    std::fprintf(stderr, "pi: %s\n", provider_error.c_str());
+    std::fprintf(stderr, "pith: %s\n", provider_error.c_str());
     exit_code = 2;
     return std::nullopt;
   }
@@ -295,7 +295,7 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
                                               options.prompt_template_paths, options.load_skills,
                                               options.load_prompt_templates);
   for (const auto& warning : runtime.resources.warnings) {
-    std::fprintf(stderr, "pi: %s\n", warning.c_str());
+    std::fprintf(stderr, "pith: %s\n", warning.c_str());
   }
 
   runtime.tools = std::make_unique<agent::ToolRegistry>();
@@ -306,7 +306,7 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
     runtime.tools->add(tool);
   }
   for (const auto& warning : warnings) {
-    std::fprintf(stderr, "pi: %s\n", warning.c_str());
+    std::fprintf(stderr, "pith: %s\n", warning.c_str());
   }
 
   const ToolFilter tool_filter{options.no_tools, options.no_builtin_tools, options.tool_allow,
@@ -314,7 +314,7 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
   runtime.tools->retain([&](const agent::Tool& tool) { return tool_filter.allowed(tool.name()); });
   if (runtime.tools->size() == 0 &&
       (!options.tool_allow.empty() || options.no_tools || options.no_builtin_tools)) {
-    std::fprintf(stderr, "pi: 警告: 当前没有可用工具\n");
+    std::fprintf(stderr, "pith: 警告: 当前没有可用工具\n");
   }
 
   const std::vector<provider::ToolSpec> tool_specs = runtime.tools->specs();

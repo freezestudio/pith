@@ -171,7 +171,7 @@ auto result = provider->chat(request, [](const StreamEvent& event) {
 ctest --test-dir build --output-on-failure
 
 # 真实 API（消耗额度，约 2-5 秒）
-PI_CPP_LIVE_TESTS=1 DEEPSEEK_API_KEY=... ./build/tests/test_provider
+PITH_LIVE_TESTS=1 DEEPSEEK_API_KEY=... ./build/tests/test_provider
 ```
 
 2026-11-13 实测结果：

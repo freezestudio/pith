@@ -492,7 +492,7 @@ std::shared_ptr<Client> Client::start(const ServerConfig& config,
       Json params = Json::object();
       params["protocolVersion"] = "2024-11-05";
       params["capabilities"] = Json::object();
-      params["clientInfo"] = Json{{"name", "pi_cpp"}, {"version", "0.1.0"}};
+      params["clientInfo"] = Json{{"name", "pith"}, {"version", "0.1.0"}};
       const Json init =
           client->http_request("initialize", std::move(params), kHandshakeTimeoutMs, nullptr);
       if (const auto capabilities = init.find("capabilities");
@@ -563,7 +563,7 @@ std::shared_ptr<Client> Client::start(const ServerConfig& config,
     Json params = Json::object();
     params["protocolVersion"] = "2024-11-05";
     params["capabilities"] = Json::object();
-    params["clientInfo"] = Json{{"name", "pi_cpp"}, {"version", "0.1.0"}};
+    params["clientInfo"] = Json{{"name", "pith"}, {"version", "0.1.0"}};
     const Json init =
         client->request("initialize", std::move(params), kHandshakeTimeoutMs, nullptr);
     if (const auto capabilities = init.find("capabilities");

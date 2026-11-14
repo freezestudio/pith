@@ -97,7 +97,7 @@ s.append(draft);
 ctest --test-dir build --output-on-failure
 
 # 可选：用本机真实 pi 会话做兼容回归
-PI_CPP_PI_SESSION_DIR=~/.pi/agent/sessions ./build/tests/test_session
+PITH_PI_SESSION_DIR=~/.pi/agent/sessions ./build/tests/test_session
 ```
 
 覆盖：

@@ -89,7 +89,7 @@ public:
 ctest --test-dir build --output-on-failure
 
 # 真实端到端（两个端点各跑一轮工具闭环）
-PI_CPP_LIVE_TESTS=1 DEEPSEEK_API_KEY=... ./build/tests/test_agent
+PITH_LIVE_TESTS=1 DEEPSEEK_API_KEY=... ./build/tests/test_agent
 ```
 
 离线用例覆盖：单轮、工具闭环、未知工具、坏参数、steering 中断、follow-up、abort（请求中/工具中）、max_turns、持久化重载。

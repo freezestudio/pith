@@ -1,6 +1,7 @@
-# pi_cpp
+# pith
 
-pi（https://pi.dev）核心功能的 C++ 移植版。保留上游 MIT 声明，见 `NOTICE`。
+pi（https://pi.dev）核心功能的 C++ 移植版。可执行文件名为 `pith`，避免与原生
+`pi` 命令冲突；会话格式仍与 pi 兼容。保留上游 MIT 声明，见 `NOTICE`。
 
 ## 状态
 
@@ -45,16 +46,16 @@ cmake -S . -B build \
 
 cmake --build build -j
 ctest --test-dir build --output-on-failure
-./build/pi --selftest        # 骨架冒烟
-./build/pi -p "你好"          # 需要 DEEPSEEK_API_KEY
+./build/pith --selftest       # 骨架冒烟
+./build/pith -p "你好"         # 需要 DEEPSEEK_API_KEY
 
 # 可选：用本机真实 pi 会话做兼容性回归
-PI_CPP_PI_SESSION_DIR=~/.pi/agent/sessions ./build/tests/test_session
+PITH_PI_SESSION_DIR=~/.pi/agent/sessions ./build/tests/test_session
 
 # 可选：真实 provider 回归（DeepSeek，消耗额度）
-PI_CPP_LIVE_TESTS=1 DEEPSEEK_API_KEY=... ./build/tests/test_provider
-PI_CPP_LIVE_TESTS=1 DEEPSEEK_API_KEY=... ./build/tests/test_agent
-PI_CPP_LIVE_TESTS=1 DEEPSEEK_API_KEY=... ./build/tests/test_tool
+PITH_LIVE_TESTS=1 DEEPSEEK_API_KEY=... ./build/tests/test_provider
+PITH_LIVE_TESTS=1 DEEPSEEK_API_KEY=... ./build/tests/test_agent
+PITH_LIVE_TESTS=1 DEEPSEEK_API_KEY=... ./build/tests/test_tool
 ```
 
 CLI 用法详见 `docs/10-cli模块.md`：`-p`、`--mode json`、`-c`、`--session`。
