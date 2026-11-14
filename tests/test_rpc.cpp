@@ -136,6 +136,12 @@ void test_rpc_protocol() {
       "\n"
       R"({"id":"ac2","type":"set_auto_compaction","enabled":true})"
       "\n"
+      R"({"id":"sn","type":"set_session_name","name":"demo session"})"
+      "\n"
+      R"({"id":"sn2","type":"set_session_name","name":""})"
+      "\n"
+      R"({"id":"s4","type":"get_state"})"
+      "\n"
       R"({"id":"p1","type":"prompt","message":"hello"})"
       "\n"
       R"({"id":"p2","type":"prompt","message":"queued steer","streamingBehavior":"steer"})"
@@ -189,6 +195,7 @@ void test_rpc_protocol() {
     check((*state).value("success", false), "rpc: get_state 成功");
     const auto& data = (*state)["data"];
     check(data.value("sessionId", "") == session.header().id, "rpc: sessionId");
+    check(data.value("sessionName", "x").empty(), "rpc: 初始 sessionName 为空");
     check(!data.value("isStreaming", true), "rpc: 初始未运行");
     check(data.value("messageCount", -1) == 0, "rpc: 初始消息数为 0");
     check(data["model"].value("id", "") == "fake-model", "rpc: model 对象");
@@ -217,6 +224,16 @@ void test_rpc_protocol() {
   check(auto_off != nullptr && (*auto_off).value("success", false), "rpc: 关闭自动压缩");
   const Json* auto_on = find_response(records, "ac2");
   check(auto_on != nullptr && (*auto_on).value("success", false), "rpc: 开启自动压缩");
+
+  const Json* name_set = find_response(records, "sn");
+  check(name_set != nullptr && (*name_set).value("success", false), "rpc: set_session_name");
+  check(session.session_name() == "demo session", "rpc: session name 落盘");
+  const Json* name_empty = find_response(records, "sn2");
+  check(name_empty != nullptr && !(*name_empty).value("success", true),
+        "rpc: 空 session name 拒绝");
+  const Json* named_state = find_response(records, "s4");
+  check(named_state != nullptr && (*named_state)["data"].value("sessionName", "") == "demo session",
+        "rpc: get_state sessionName");
 
   const Json* prompt = find_response(records, "p1");
   check(prompt != nullptr && (*prompt)["data"].value("disposition", "") == "started",

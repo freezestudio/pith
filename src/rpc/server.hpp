@@ -77,6 +77,7 @@ private:
   void cmd_compact(const agent::Json& command, const std::string& id);
   void cmd_set_auto_compaction(const agent::Json& command, const std::string& id);
   void cmd_set_model(const agent::Json& command, const std::string& id);
+  void cmd_set_session_name(const agent::Json& command, const std::string& id);
   void cmd_get_available_models(const std::string& id);
 
   void start_worker(std::string message);

@@ -90,6 +90,36 @@ ParseResult parse_args(int argc, char** argv) {
       options.resume = true;
       continue;
     }
+    {
+      std::string text;
+      int matched_name = take_value("--name", text);
+      if (matched_name == 0) {
+        matched_name = take_value("-n", text);
+      }
+      if (matched_name != 0) {
+        if (matched_name < 0) {
+          return result;
+        }
+        options.session_name = text;
+        options.session_name_set = true;
+        continue;
+      }
+    }
+    {
+      std::string text;
+      int sid_match = take_value("--session-id", text);
+      if (sid_match != 0) {
+        if (sid_match < 0) {
+          return result;
+        }
+        options.session_id = text;
+        if (text.empty()) {
+          result.error = "--session-id 不能为空";
+          return result;
+        }
+        continue;
+      }
+    }
     if (arg == "--list-sessions") {
       options.list_sessions = true;
       continue;
@@ -454,6 +484,15 @@ ParseResult parse_args(int argc, char** argv) {
   } else if (options.resume && (!options.session_path.empty() || options.continue_latest ||
                                 !options.fork_ref.empty() || options.no_session)) {
     result.error = "--resume 不能与 --session/--continue/--fork/--no-session 同时使用";
+  } else if (!options.session_id.empty() &&
+             (!options.session_path.empty() || options.continue_latest ||
+              !options.fork_ref.empty() || options.no_session || options.resume)) {
+    result.error = "--session-id 不能与 --session/--continue/--fork/--resume/--no-session 同时使用";
+  } else if (!options.session_id.empty() &&
+             options.session_id.find_first_not_of(
+                 "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.") !=
+                 std::string::npos) {
+    result.error = "--session-id 只允许字母、数字、- _ .";
   }
 
   return result;
@@ -509,6 +548,8 @@ std::string help_text() {
   --max-retries <n>       provider 重试次数，默认 3
   --cwd <dir>             工具与相对路径的基准目录
   --session <path|id>     指定会话（路径或文件名/ID 子串）
+  --session-id <id>       使用当前目录中指定 ID 的会话，不存在则创建
+  --name, -n <name>       设置会话显示名
   -c, --continue          继续当前目录最近的会话
   -r, --resume            交互式选择当前目录的会话
   --fork <path|id>        复制会话到当前目录并继续

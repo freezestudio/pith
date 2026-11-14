@@ -168,6 +168,25 @@ void test_append_and_reload(const std::filesystem::path& dir) {
   check(branch.size() == 3 && branch.back()->id() == asst_id, "重载后活跃分支");
 }
 
+void test_session_name(const std::filesystem::path& dir) {
+  const auto path = dir / "name.jsonl";
+  auto session = pi::session::Session::create(path, "/tmp/work");
+  check(session.session_name().empty(), "name: 默认空");
+  check(!pi::session::Session::read_session_name(path).has_value(), "name: 无 session_info");
+
+  session.append_session_info("  重构  认证模块 \n");
+  check(session.session_name() == "重构  认证模块", "name: 去空白/换行");
+  check(pi::session::Session::read_session_name(path).value_or("") == "重构  认证模块",
+        "name: 静态读取");
+
+  auto reloaded = pi::session::Session::load(path);
+  check(reloaded.session_name() == "重构  认证模块", "name: 重载保留");
+
+  reloaded.append_session_info("");
+  check(reloaded.session_name().empty(), "name: 空字符串清除");
+  check(pi::session::Session::read_session_name(path).value_or("x").empty(), "name: 静态读取清除");
+}
+
 void test_branch(const std::filesystem::path& dir) {
   const auto path = dir / "branch.jsonl";
   auto session = pi::session::Session::create(path, "/tmp/work");
@@ -350,6 +369,7 @@ int main() {
   test_load_and_tree(dir.path);
   test_round_trip(dir.path);
   test_append_and_reload(dir.path);
+  test_session_name(dir.path);
   test_branch(dir.path);
   test_compaction(dir.path);
   test_errors(dir.path);

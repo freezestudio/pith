@@ -108,6 +108,14 @@ public:
   std::string append_custom(std::string custom_type, Json data,
                             std::optional<std::string> parent_id = std::nullopt);
 
+  // 会话显示名（最新 session_info；空字符串表示显式清除）。
+  std::string append_session_info(std::string name,
+                                  std::optional<std::string> parent_id = std::nullopt);
+  [[nodiscard]] std::string session_name() const;
+  // 不打开追加句柄，读取 JSONL 中最新 session_info 的名称。
+  [[nodiscard]] static std::optional<std::string>
+  read_session_name(const std::filesystem::path& path);
+
   // compaction 只记录摘要与保留边界，原始 entry 永久保留。
   std::string append_compaction(std::string summary, std::string first_kept_entry_id,
                                 std::int64_t tokens_before, Json usage = Json::object(),

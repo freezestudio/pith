@@ -31,6 +31,23 @@ std::string require_string(const Json& obj, const char* key, const std::filesyst
   return it->get<std::string>();
 }
 
+std::string sanitize_name(std::string name) {
+  for (char& c : name) {
+    if (c == '\r' || c == '\n') {
+      c = ' ';
+    }
+  }
+  std::size_t begin = 0;
+  std::size_t end = name.size();
+  while (begin < end && (name[begin] == ' ' || name[begin] == '\t')) {
+    ++begin;
+  }
+  while (end > begin && (name[end - 1] == ' ' || name[end - 1] == '\t')) {
+    --end;
+  }
+  return name.substr(begin, end - begin);
+}
+
 } // namespace
 
 // pi 的 session id 是 UUID 形态（v7），这里生成 v4 即可，仅要求唯一。
@@ -476,6 +493,54 @@ std::string Session::append_custom(std::string custom_type, Json data,
   draft["customType"] = std::move(custom_type);
   draft["data"] = std::move(data);
   return append(std::move(draft));
+}
+
+std::string Session::append_session_info(std::string name, std::optional<std::string> parent_id) {
+  Json draft = Json::object();
+  if (parent_id) {
+    draft["parentId"] = std::move(*parent_id);
+  }
+  draft["type"] = "session_info";
+  draft["name"] = sanitize_name(std::move(name));
+  return append(std::move(draft));
+}
+
+std::string Session::session_name() const {
+  for (auto it = entries_.rbegin(); it != entries_.rend(); ++it) {
+    if (!it->is("session_info")) {
+      continue;
+    }
+    return sanitize_name(it->raw().value("name", ""));
+  }
+  return {};
+}
+
+std::optional<std::string> Session::read_session_name(const std::filesystem::path& path) {
+  std::ifstream in(path, std::ios::binary);
+  if (!in) {
+    return std::nullopt;
+  }
+  std::string latest;
+  bool found = false;
+  std::string line;
+  while (std::getline(in, line)) {
+    if (line.empty()) {
+      continue;
+    }
+    try {
+      const Json entry = Json::parse(line);
+      if (entry.value("type", "") == "session_info") {
+        latest = sanitize_name(entry.value("name", ""));
+        found = true;
+      }
+    } catch (const std::exception&) {
+      continue;
+    }
+  }
+  if (!found) {
+    return std::nullopt;
+  }
+  return latest;
 }
 
 std::string Session::append_compaction(std::string summary, std::string first_kept_entry_id,

@@ -16,6 +16,9 @@ pith -p "解释一下 src/agent/loop.cpp"
 # 附带文件内容（@file 由 shell 作为独立参数传入）
 pith @README.md "总结这个项目"
 
+# 指定/创建会话并命名
+pith --session-id demo-001 --name "Refactor auth" "继续这个任务"
+
 # 管道输入
 git diff | pith "总结这个改动"
 
@@ -77,7 +80,9 @@ pith --list-sessions
 | `--no-auto-compact` | 关闭自动压缩 |
 | `--max-retries <n>` | provider 重试次数，默认 3 |
 | `--cwd <dir>` | 工具与相对路径基准目录 |
-| `--session <path\|id>` | 指定已有会话文件或文件名/ID 子串；不存在会报错。新建会话用默认路径、`-c` 或 `--fork` |
+| `--session <path\|id>` | 指定已有会话文件或文件名/ID 子串；不存在会报错 |
+| `--session-id <id>` | 使用当前目录中指定 ID 的会话，不存在则创建（只允许字母/数字/`-_.`） |
+| `--name`, `-n <name>` | 设置会话显示名；空字符串清除 |
 | `-c, --continue` | 继续当前目录最近的会话 |
 | `-r, --resume` | 交互式选择当前目录的会话（TUI，↑/↓ + Enter） |
 | `--fork <path\|id>` | 复制会话到当前目录并继续（新 id/cwd） |
@@ -91,6 +96,9 @@ pith --list-sessions
 
 - `--session`、`-c`、`-r`、TUI `/resume` 会从会话中恢复最后一次
   `model_change` 与 `thinking_level_change`。
+- `--name` / TUI `/name` / RPC `set_session_name` 写入 `session_info` entry；
+  最新一条生效，空名称表示清除。
+- `--session-id` 优先复用当前目录中同 ID 会话，否则创建新会话。
 - CLI 显式 `--model/--provider/--thinking/--effort/--no-thinking` 优先于会话记录。
 - `/new` 与 `/fork` 保留当前 TUI 的模型与 thinking。
 

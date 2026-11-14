@@ -218,6 +218,8 @@ void Server::handle_command(const Json& command, const std::string& id, const st
     cmd_set_model(command, id);
   } else if (type == "get_available_models") {
     cmd_get_available_models(id);
+  } else if (type == "set_session_name") {
+    cmd_set_session_name(command, id);
   } else {
     respond_error(id, type, "Unsupported command: " + type);
   }
@@ -323,6 +325,7 @@ void Server::cmd_get_state(const std::string& id) {
   data["isStreaming"] = busy_.load(std::memory_order_relaxed);
   data["sessionFile"] = meta_.session_file;
   data["sessionId"] = meta_.session_id;
+  data["sessionName"] = session_.session_name();
   data["cwd"] = meta_.cwd;
   data["messageCount"] = session_.message_count();
   data["pendingMessageCount"] = loop_.queued_count();
@@ -562,6 +565,24 @@ void Server::cmd_set_model(const Json& command, const std::string& id) {
   meta_.image_input = selected.image_input;
   meta_.thinking_level = loop_.options().thinking ? loop_.options().thinking_level : "off";
   respond(id, "set_model", model_object());
+}
+
+void Server::cmd_set_session_name(const Json& command, const std::string& id) {
+  const auto it = command.find("name");
+  if (it == command.end() || !it->is_string() || it->get<std::string>().empty()) {
+    respond_error(id, "set_session_name", "Session name cannot be empty");
+    return;
+  }
+  const std::string name = it->get<std::string>();
+  if (session_.session_name() != name) {
+    try {
+      session_.append_session_info(name);
+    } catch (const std::exception& e) {
+      respond_error(id, "set_session_name", e.what());
+      return;
+    }
+  }
+  respond(id, "set_session_name", Json(nullptr));
 }
 
 void Server::cmd_get_available_models(const std::string& id) {

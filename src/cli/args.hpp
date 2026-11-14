@@ -19,6 +19,9 @@ struct Options {
   std::string provider;
 
   std::filesystem::path session_path;
+  std::string session_id;
+  std::string session_name;
+  bool session_name_set = false;
   std::string fork_ref;
   bool continue_latest = false;
   bool resume = false;

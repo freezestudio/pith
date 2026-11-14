@@ -53,6 +53,18 @@ std::filesystem::path new_session_path(const std::filesystem::path& session_dir,
          (stamp + "_" + session::generate_session_id() + ".jsonl");
 }
 
+std::filesystem::path new_session_path_for_id(const std::filesystem::path& session_dir,
+                                              const std::filesystem::path& cwd,
+                                              std::string_view id) {
+  std::string stamp = session::utc_timestamp_now();
+  for (char& ch : stamp) {
+    if (ch == ':' || ch == '.') {
+      ch = '-';
+    }
+  }
+  return cwd_session_dir(session_dir, cwd) / (stamp + "_" + std::string{id} + ".jsonl");
+}
+
 std::vector<std::filesystem::path> list_sessions(const std::filesystem::path& session_dir,
                                                  const std::filesystem::path& cwd) {
   std::vector<std::filesystem::path> out;

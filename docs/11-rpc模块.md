@@ -39,7 +39,7 @@ pith --mode rpc --session /tmp/demo.jsonl --cwd ./repo
 | `follow_up` | `message` 必填，加入 follow-up 队列 |
 | `abort` | 中止当前任务，等待空闲后返回 |
 | `clear_queue` | 清空两个队列并返回文本 |
-| `get_state` | 模型元数据（来自 models.json）、thinking、isStreaming、会话路径/ID、消息数、待处理数、contextTokens/contextWindow、自动压缩开关 |
+| `get_state` | 模型元数据（来自 models.json）、thinking、isStreaming、会话路径/ID/名称、消息数、待处理数、contextTokens/contextWindow、自动压缩开关 |
 | `get_messages` | 当前会话全部 message |
 | `get_entries` | 按 append 顺序返回 entry；支持 `since` 游标与 `leafId` |
 | `get_tree` | entry 树（entry/children）与 leafId |
@@ -48,6 +48,7 @@ pith --mode rpc --session /tmp/demo.jsonl --cwd ./repo
 | `compact` | `customInstructions` 可选，同步压缩上下文 |
 | `set_auto_compaction` | `{"enabled": true\|false}` 开关自动压缩 |
 | `set_model` | `provider` + `modelId`，热切换模型并返回模型对象 |
+| `set_session_name` | `name` 必填，写入 `session_info`；空名称拒绝 |
 | `get_available_models` | 返回注册表中的全部模型 |
 
 `prompt` 的响应：

@@ -162,10 +162,25 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
   const std::filesystem::path session_dir =
       options.session_dir.empty() ? default_session_dir() : options.session_dir;
 
+  std::string create_session_id;
   if (options.no_session || options.resume) {
     runtime.session_path = std::filesystem::temp_directory_path() /
                            ("pith-session-" + session::generate_session_id() + ".jsonl");
     runtime.cleanup_session = true;
+  } else if (!options.session_id.empty()) {
+    std::string error;
+    const auto resolved =
+        resolve_session_reference(session_dir, runtime.cwd, options.session_id, error);
+    if (resolved) {
+      runtime.session_path = *resolved;
+    } else if (error.find("不唯一") != std::string::npos) {
+      std::fprintf(stderr, "pith: %s\n", error.c_str());
+      exit_code = 1;
+      return std::nullopt;
+    } else {
+      runtime.session_path = new_session_path_for_id(session_dir, runtime.cwd, options.session_id);
+      create_session_id = options.session_id;
+    }
   } else if (!options.fork_ref.empty()) {
     std::string error;
     const auto source =
@@ -217,12 +232,22 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
           std::make_unique<session::Session>(session::Session::load(runtime.session_path));
     } else {
       runtime.session = std::make_unique<session::Session>(
-          session::Session::create(runtime.session_path, runtime.cwd.native()));
+          session::Session::create(runtime.session_path, runtime.cwd.native(), create_session_id));
     }
   } catch (const std::exception& e) {
     std::fprintf(stderr, "pith: 打开会话失败: %s\n", e.what());
     exit_code = 1;
     return std::nullopt;
+  }
+
+  if (options.session_name_set && runtime.session->session_name() != options.session_name) {
+    try {
+      runtime.session->append_session_info(options.session_name);
+    } catch (const std::exception& e) {
+      std::fprintf(stderr, "pith: 设置会话名失败: %s\n", e.what());
+      exit_code = 1;
+      return std::nullopt;
+    }
   }
 
   runtime.agent_dir = context::default_agent_dir();

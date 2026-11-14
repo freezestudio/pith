@@ -194,6 +194,7 @@ std::vector<CompletionItem> builtin_commands() {
       {"/resume", "/resume", "Resume another session (picker)", false},
       {"/new", "/new", "Start a new session", false},
       {"/fork", "/fork", "Fork the current session", false},
+      {"/name", "/name", "[name] — Show or set the session name", false},
       {"/tools", "/tools", "List enabled tools", false},
       {"/hotkeys", "/hotkeys", "Show keyboard shortcuts", false},
       {"/quit", "/quit", "Quit pith", false},

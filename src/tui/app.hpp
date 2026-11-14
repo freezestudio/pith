@@ -100,9 +100,13 @@ private:
     std::vector<const provider::ModelInfo*> items;
     std::size_t selected = 0;
   } model_picker_;
+  struct SessionPickerItem {
+    std::filesystem::path path;
+    std::string name;
+  };
   struct SessionPicker {
     bool active = false;
-    std::vector<std::filesystem::path> items;
+    std::vector<SessionPickerItem> items;
     std::size_t selected = 0;
   } session_picker_;
   std::filesystem::path resume_path_;

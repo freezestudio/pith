@@ -18,6 +18,11 @@ namespace pi::cli {
 [[nodiscard]] std::filesystem::path new_session_path(const std::filesystem::path& session_dir,
                                                      const std::filesystem::path& cwd);
 
+// 指定会话 ID 的新路径（timestamp_<id>.jsonl）。
+[[nodiscard]] std::filesystem::path
+new_session_path_for_id(const std::filesystem::path& session_dir, const std::filesystem::path& cwd,
+                        std::string_view id);
+
 // 按文件名（时间戳前缀）升序。
 [[nodiscard]] std::vector<std::filesystem::path>
 list_sessions(const std::filesystem::path& session_dir, const std::filesystem::path& cwd);

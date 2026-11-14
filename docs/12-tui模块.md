@@ -117,6 +117,7 @@ pith @README.md "总结这个项目"
 | `/resume` | 打开会话选择器（↑/↓ 选择，Enter 切换；恢复该会话的模型与 thinking） |
 | `/new` | 新建会话（保留当前模型与 thinking） |
 | `/fork` / `/clone` | 复制当前会话并切换（保留模型与 thinking） |
+| `/name [name]` | 查看或设置会话名；`/name ` 清空 |
 | `/sessions` | 列出当前目录最近会话（只读） |
 
 输入框按显示宽度水平滚动，CJK/emoji 不会被截断或错位。
@@ -179,6 +180,6 @@ tmux capture-pane -p -t pi
 - 不支持多行编辑；粘贴内容折叠为单行。
 - 不做 markdown 渲染与语法高亮。
 - 斜杠命令：`/exit`、`/model`（选择器）、`/thinking`、`/compact`、`/session`、
-  `/tools`、`/resume`、`/new`、`/fork`、`/hotkeys`，以及 skills 与 prompt templates。
+  `/tools`、`/resume`、`/new`、`/fork`、`/name`、`/hotkeys`，以及 skills 与 prompt templates。
 - 会话可通过 `/resume`、`/new`、`/fork`/`/clone`（或启动时 `-r`）切换；`/tree` 仍为只读。
 - 暂不支持 Windows ConPTY；目标平台为 Linux/macOS 终端与 tmux。

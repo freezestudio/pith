@@ -185,6 +185,17 @@ void test_thinking_and_files() {
   check(result.error.empty() && result.options.resume, "args: --resume");
   result = parse({"--resume", "--session", "x"});
   check(!result.error.empty(), "args: --resume 与 --session 冲突");
+
+  result = parse({"--session-id", "abc-123"});
+  check(result.error.empty() && result.options.session_id == "abc-123", "args: --session-id");
+  result = parse({"--name", "demo session"});
+  check(result.error.empty() && result.options.session_name == "demo session" &&
+            result.options.session_name_set,
+        "args: --name");
+  result = parse({"-n", "short"});
+  check(result.options.session_name == "short", "args: -n");
+  result = parse({"--session-id", "x", "--session", "y"});
+  check(!result.error.empty(), "args: --session-id 与 --session 冲突");
 }
 
 void test_file_args_expand() {

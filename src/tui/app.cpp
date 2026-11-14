@@ -323,9 +323,14 @@ void App::print_resources() {
 }
 
 void App::print_startup() {
-  emit_line(paint("pith", kCyan) + paint(" 0.1.0  \u00b7  ", kDim) +
-            paint(runtime_.model.provider + "/" + model_, kDim) + paint("  \u00b7  ", kDim) +
-            cwd_.native());
+  std::string header = paint("pith", kCyan) + paint(" 0.1.0  \u00b7  ", kDim) +
+                       paint(runtime_.model.provider + "/" + model_, kDim) +
+                       paint("  \u00b7  ", kDim) + cwd_.native();
+  const std::string name = session_.session_name();
+  if (!name.empty()) {
+    header += paint("  \u00b7  ", kDim) + name;
+  }
+  emit_line(header);
   emit_line(paint(
       "Ctrl-C 中止  \u00b7  Ctrl-D 退出  \u00b7  / 命令  \u00b7  @ 文件  \u00b7  ! bash", kDim));
   print_resources();
@@ -444,11 +449,12 @@ void App::draw_footer() {
         session_picker_.selected >= visible ? session_picker_.selected - visible + 1 : 0;
     const std::size_t last = std::min(session_picker_.items.size(), first + visible);
     for (std::size_t i = first; i < last; ++i) {
-      const auto& path = session_picker_.items[i];
+      const auto& item = session_picker_.items[i];
       const bool selected = i == session_picker_.selected;
-      const bool current = path == runtime_.session_path;
-      std::string line = std::string{" "} + (selected ? "\u2192 " : "  ") +
-                         (current ? "* " : "  ") + path.filename().native();
+      const bool current = item.path == runtime_.session_path;
+      const std::string label = item.name.empty() ? item.path.filename().native() : item.name;
+      std::string line =
+          std::string{" "} + (selected ? "\u2192 " : "  ") + (current ? "* " : "  ") + label;
       std::cout << "\r\x1b[2K"
                 << paint(clip_display(line, width), selected ? kCyan : (current ? kGreen : kDim))
                 << '\n';
@@ -460,7 +466,12 @@ void App::draw_footer() {
     ++extra_lines;
   }
 
-  std::cout << "\r\x1b[2K" << paint(clip_display(cwd_.native(), width), kDim) << '\n';
+  std::string cwd_line = cwd_.native();
+  const std::string session_name = session_.session_name();
+  if (!session_name.empty()) {
+    cwd_line += "  \u00b7  " + session_name;
+  }
+  std::cout << "\r\x1b[2K" << paint(clip_display(cwd_line, width), kDim) << '\n';
   std::cout << "\r\x1b[2K" << status_line();
 
   const std::size_t up = 3 + extra_lines;
@@ -610,10 +621,15 @@ void App::open_session_picker() {
                                                                 : runtime_.options.session_dir;
   auto sessions = cli::list_sessions(session_dir, runtime_.cwd);
   std::reverse(sessions.begin(), sessions.end());
-  session_picker_.items = std::move(sessions);
+  session_picker_.items.clear();
+  session_picker_.items.reserve(sessions.size());
+  for (const auto& path : sessions) {
+    session_picker_.items.push_back(
+        SessionPickerItem{path, session::Session::read_session_name(path).value_or("")});
+  }
   session_picker_.selected = 0;
   for (std::size_t i = 0; i < session_picker_.items.size(); ++i) {
-    if (session_picker_.items[i] == runtime_.session_path) {
+    if (session_picker_.items[i].path == runtime_.session_path) {
       session_picker_.selected = i;
       break;
     }
@@ -642,7 +658,7 @@ void App::apply_session_picker() {
   if (!session_picker_.active || session_picker_.items.empty()) {
     return;
   }
-  resume_path_ = session_picker_.items[session_picker_.selected];
+  resume_path_ = session_picker_.items[session_picker_.selected].path;
   session_action_ = SessionAction::Resume;
   session_picker_.active = false;
   quit_ = true;
@@ -980,6 +996,22 @@ void App::submit() {
       for (const auto& spec : runtime_.tools->specs()) {
         emit_line(paint("  " + spec.name, kDim));
       }
+    }
+    command_handled = true;
+    return;
+  }
+
+  if (text == "/name" || text.rfind("/name ", 0) == 0) {
+    if (text == "/name") {
+      const std::string current = session_.session_name();
+      emit_line(
+          paint("session name: " + (current.empty() ? std::string{"(unnamed)"} : current), kDim));
+    } else {
+      const std::string name = trim_copy(text.substr(6));
+      session_.append_session_info(name);
+      emit_line(
+          paint(name.empty() ? "\u2713 session name cleared" : "\u2713 session name \u2192 " + name,
+                kGreen));
     }
     command_handled = true;
     return;
