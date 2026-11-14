@@ -25,7 +25,8 @@ pi（https://pi.dev）核心功能的 C++ 移植版。可执行文件名为 `pit
 - [x] settings / project trust（settings.json 默认模型/thinking、trust.json、`--approve`、`/trust`）
 - [x] JSON 扩展（自定义工具、斜杠命令、before/after tool hooks、trust 门控）
 - [x] 图片输入（CLI `@image`、TUI `/image`、read 图片、vision provider image block，含单测与真实编码验证）
-- [x] TUI 主题（built-in dark/light、JSON 主题、`--theme/--use-theme`、settings/trust）
+- [x] TUI 主题（内置 dark/light、JSON 主题、`--theme/--use-theme`、settings/trust）
+- [x] auth.json 与 `pith auth list/check/login/logout`（OAuth refresh 未实现）
 - [x] CLI（print / json、`@file`、会话续写、`-r` 会话选择器、SIGINT 中止）
 - [x] CLI / RPC 导出（`--export`、RPC `export_html`，自包含 HTML）
 - [x] RPC 模式（JSONL stdio，prompt/steer/abort/会话切换/fork/clone/bash/export，含单测与真实冒烟）

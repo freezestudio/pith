@@ -58,7 +58,7 @@ pith --list-sessions
 | `--list-models[=search]` | 列出可用模型 |
 | `--export`, `--export-html <session>` | 导出会话为 HTML；位置参数可指定输出路径 |
 | `--base-url <url>` | 默认 `https://api.deepseek.com` |
-| `--api-key <key>` | 默认读环境变量 `DEEPSEEK_API_KEY` |
+| `--api-key <key>` | 覆盖 models.json / auth.json / 环境变量 |
 | `--system-prompt <text>` | 替换默认 system preamble |
 | `--append-system-prompt <text>` | 追加系统提示，可重复 |
 | `--system <text>` | `--append-system-prompt` 的旧别名 |
@@ -119,6 +119,12 @@ pith --list-sessions
 - 项目存在 `.pi` 配置或 AGENTS/CLAUDE 时，默认不加载；使用 `--approve` 或 TUI
   `/trust` 保存信任后重启。
 - `--no-approve` 强制忽略项目资源。
+
+### auth 凭据
+
+- 优先级：`--api-key` > models.json `apiKey` > `~/.pi/agent/auth.json` > 环境变量。
+- `pith auth list` / `check` / `login <provider>` / `logout <provider>`。
+- auth.json 支持 `api_key` 与未过期的 `oauth` access token；OAuth refresh 未实现。
 
 ### `@file` 参数
 

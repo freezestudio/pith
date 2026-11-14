@@ -27,6 +27,7 @@ add_library(pi_core STATIC
   src/agent/tool.cpp
   src/async/runtime.cpp
   src/cli/args.cpp
+  src/cli/auth.cpp
   src/cli/file_args.cpp
   src/cli/paths.cpp
   src/cli/run.cpp

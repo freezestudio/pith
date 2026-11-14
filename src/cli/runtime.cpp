@@ -1,5 +1,6 @@
 #include "cli/runtime.hpp"
 
+#include "cli/auth.hpp"
 #include "cli/paths.hpp"
 #include "cli/tool_filter.hpp"
 #include "context/prompt.hpp"
@@ -84,7 +85,8 @@ struct ProviderBuild {
   std::string api_name = "openai-completions";
 };
 
-bool prepare_provider(const Options& options, const provider::ModelInfo& model, ProviderBuild& out,
+bool prepare_provider(const Options& options, const provider::ModelInfo& model,
+                      const std::filesystem::path& agent_dir, ProviderBuild& out,
                       std::string& error) {
   const std::string api = canonical_api(options.api_set ? options.api : model.api);
   out.api_name = api;
@@ -109,6 +111,11 @@ bool prepare_provider(const Options& options, const provider::ModelInfo& model, 
   std::string api_key;
   if (!uses_aws) {
     api_key = options.api_key_set ? options.api_key : model.api_key;
+  }
+  if (!uses_aws && api_key.empty()) {
+    if (const auto stored = resolve_auth_key(agent_dir, model.provider)) {
+      api_key = *stored;
+    }
   }
   if (!uses_aws && api_key.empty()) {
     const char* env_name = api == "anthropic-messages"     ? "ANTHROPIC_API_KEY"
@@ -335,7 +342,7 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
 
   ProviderBuild build;
   std::string provider_error;
-  if (!prepare_provider(options, runtime.model, build, provider_error)) {
+  if (!prepare_provider(options, runtime.model, runtime.agent_dir, build, provider_error)) {
     std::fprintf(stderr, "pith: %s\n", provider_error.c_str());
     exit_code = 2;
     return std::nullopt;
@@ -481,7 +488,7 @@ bool Runtime::switch_model(const std::string& pattern, const std::string& provid
   }
 
   ProviderBuild build;
-  if (!prepare_provider(options, *resolved.model, build, error)) {
+  if (!prepare_provider(options, *resolved.model, agent_dir, build, error)) {
     return false;
   }
 

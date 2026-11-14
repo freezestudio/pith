@@ -1,9 +1,14 @@
 #include "cli/args.hpp"
+#include "cli/auth.hpp"
 #include "cli/run.hpp"
 
 #include <cstdio>
+#include <string_view>
 
 int main(int argc, char** argv) {
+  if (argc > 1 && std::string_view{argv[1]} == "auth") {
+    return pi::cli::run_auth_command(argc - 1, argv + 1);
+  }
   const auto parsed = pi::cli::parse_args(argc, argv);
   if (!parsed.error.empty()) {
     std::fprintf(stderr, "pith: %s\n", parsed.error.c_str());

@@ -66,3 +66,7 @@ add_test(NAME mcp COMMAND test_mcp)
 add_executable(test_extension test_extension.cpp)
 target_link_libraries(test_extension PRIVATE pi_core)
 add_test(NAME extension COMMAND test_extension)
+
+add_executable(test_auth test_auth.cpp)
+target_link_libraries(test_auth PRIVATE pi_core)
+add_test(NAME auth COMMAND test_auth)
