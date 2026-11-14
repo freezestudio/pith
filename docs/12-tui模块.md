@@ -108,6 +108,7 @@ pi @README.md "总结这个项目"
 | `/compact [instructions]` | 手动压缩上下文 |
 | `/session` | 查看消息数、上下文占用与自动压缩状态 |
 | `/thinking <level>` | 切换 off/minimal/low/medium/high/xhigh/max |
+| `/tools` | 列出当前启用的工具 |
 | `/hotkeys` | 显示快捷键 |
 | `/model` | 打开模型选择器（↑/↓ 选择，Enter 切换，Esc 取消） |
 | `/model <pattern>` | 直接热切换模型（provider/id 或模糊匹配） |
@@ -174,7 +175,7 @@ tmux capture-pane -p -t pi
 - 不支持多行编辑；粘贴内容折叠为单行。
 - 不做 markdown 渲染与语法高亮。
 - 斜杠命令：`/exit`、`/model`（选择器）、`/thinking`、`/compact`、`/session`、
-  `/hotkeys`，以及 skills（`/skill:name`）与 prompt templates。
+  `/tools`、`/hotkeys`，以及 skills（`/skill:name`）与 prompt templates。
 - 会话热切换未实现；`/tree`、`/sessions` 为只读。可用 `--session <id>` / `--fork <id>`
   重新进入。
 - 暂不支持 Windows ConPTY；目标平台为 Linux/macOS 终端与 tmux。

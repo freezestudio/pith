@@ -843,6 +843,19 @@ void App::submit() {
     return;
   }
 
+  if (command == "/tools") {
+    emit_line(paint("Enabled tools:", kCyan));
+    if (runtime_.tools == nullptr || runtime_.tools->size() == 0) {
+      emit_line(paint("  (none)", kDim));
+    } else {
+      for (const auto& spec : runtime_.tools->specs()) {
+        emit_line(paint("  " + spec.name, kDim));
+      }
+    }
+    command_handled = true;
+    return;
+  }
+
   if (command == "/thinking" || command.rfind("/thinking ", 0) == 0) {
     std::string level = trim_copy(command.size() > 10 ? command.substr(10) : "");
     level = lower_copy(level);

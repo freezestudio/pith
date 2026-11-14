@@ -20,6 +20,21 @@ void ToolRegistry::add(std::shared_ptr<Tool> tool) {
   tools_.push_back(std::move(tool));
 }
 
+void ToolRegistry::retain(const std::function<bool(const Tool&)>& keep) {
+  std::vector<std::shared_ptr<Tool>> kept;
+  kept.reserve(tools_.size());
+  for (auto& tool : tools_) {
+    if (keep(*tool)) {
+      kept.push_back(std::move(tool));
+    }
+  }
+  tools_ = std::move(kept);
+  index_.clear();
+  for (std::size_t i = 0; i < tools_.size(); ++i) {
+    index_.emplace(std::string{tools_[i]->name()}, i);
+  }
+}
+
 Tool* ToolRegistry::find(std::string_view name) {
   const auto it = index_.find(std::string{name});
   if (it == index_.end()) {

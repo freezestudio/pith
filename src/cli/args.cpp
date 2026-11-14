@@ -1,5 +1,7 @@
 #include "cli/args.hpp"
 
+#include "cli/tool_filter.hpp"
+
 #include <charconv>
 #include <string>
 #include <string_view>
@@ -113,6 +115,14 @@ ParseResult parse_args(int argc, char** argv) {
       options.mcp_enabled = false;
       continue;
     }
+    if (arg == "--no-tools" || arg == "-nt") {
+      options.no_tools = true;
+      continue;
+    }
+    if (arg == "--no-builtin-tools" || arg == "-nbt") {
+      options.no_builtin_tools = true;
+      continue;
+    }
     if (arg == "--no-thinking") {
       options.thinking = false;
       options.thinking_level = "off";
@@ -169,6 +179,34 @@ ParseResult parse_args(int argc, char** argv) {
     }
 
     int matched = 0;
+    {
+      std::string text;
+      int tool_match = take_value("--tools", text);
+      if (tool_match == 0) {
+        tool_match = take_value("-t", text);
+      }
+      if (tool_match != 0) {
+        if (tool_match < 0) {
+          return result;
+        }
+        options.tool_allow = split_tool_list(text);
+        continue;
+      }
+    }
+    {
+      std::string text;
+      int tool_match = take_value("--exclude-tools", text);
+      if (tool_match == 0) {
+        tool_match = take_value("-xt", text);
+      }
+      if (tool_match != 0) {
+        if (tool_match < 0) {
+          return result;
+        }
+        options.tool_exclude = split_tool_list(text);
+        continue;
+      }
+    }
     if ((matched = take_value("--mode", options.mode)) != 0) {
       if (matched < 0) {
         return result;
@@ -431,6 +469,12 @@ std::string help_text() {
   --no-prompt-templates, -np
                           关闭模板发现
   --no-mcp                不启动 MCP servers
+  --no-tools, -nt         禁用所有工具
+  --no-builtin-tools, -nbt
+                          禁用内置工具，保留 MCP/自定义工具
+  --tools, -t <list>      工具白名单（逗号分隔，支持 * ? 与 +name/-name）
+  --exclude-tools, -xt <list>
+                          工具黑名单（逗号分隔，作用于全部工具）
   --no-thinking           关闭思考模式
   --thinking <level>      off/minimal/low/medium/high/xhigh/max
   --effort <level>        --thinking 的别名，默认 high

@@ -32,6 +32,7 @@ add_library(pi_core STATIC
   src/cli/run.cpp
   src/cli/runtime.cpp
   src/cli/selftest.cpp
+  src/cli/tool_filter.cpp
   src/context/compaction.cpp
   src/context/prompt.cpp
   src/context/resources.cpp

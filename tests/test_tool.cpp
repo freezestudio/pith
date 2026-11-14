@@ -81,6 +81,14 @@ void test_registry() {
   check(registry.find("ls") != nullptr, "registry: ls");
   check(registry.find("nope") == nullptr, "registry: 未知工具返回空");
   check(registry.specs().size() == 7, "registry: specs 数量");
+
+  registry.retain(
+      [](const pi::agent::Tool& tool) { return tool.name() == "read" || tool.name() == "bash"; });
+  check(registry.size() == 2, "registry: retain 后数量");
+  check(registry.find("read") != nullptr && registry.find("bash") != nullptr,
+        "registry: retain 保留指定工具");
+  check(registry.find("edit") == nullptr, "registry: retain 移除其余工具");
+  check(registry.specs().size() == 2, "registry: retain 后 specs");
 }
 
 void test_read() {

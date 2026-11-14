@@ -9,6 +9,7 @@
 
 #include <atomic>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -45,6 +46,9 @@ public:
 class ToolRegistry {
 public:
   void add(std::shared_ptr<Tool> tool);
+
+  // 按谓词保留工具；重建名称索引。
+  void retain(const std::function<bool(const Tool&)>& keep);
 
   [[nodiscard]] Tool* find(std::string_view name);
   [[nodiscard]] std::vector<provider::ToolSpec> specs() const;

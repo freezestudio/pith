@@ -1,6 +1,7 @@
 #include "cli/runtime.hpp"
 
 #include "cli/paths.hpp"
+#include "cli/tool_filter.hpp"
 #include "context/prompt.hpp"
 #include "context/transcript.hpp"
 
@@ -247,6 +248,14 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
   }
   for (const auto& warning : warnings) {
     std::fprintf(stderr, "pi: %s\n", warning.c_str());
+  }
+
+  const ToolFilter tool_filter{options.no_tools, options.no_builtin_tools, options.tool_allow,
+                               options.tool_exclude};
+  runtime.tools->retain([&](const agent::Tool& tool) { return tool_filter.allowed(tool.name()); });
+  if (runtime.tools->size() == 0 &&
+      (!options.tool_allow.empty() || options.no_tools || options.no_builtin_tools)) {
+    std::fprintf(stderr, "pi: 警告: 当前没有可用工具\n");
   }
 
   const std::vector<provider::ToolSpec> tool_specs = runtime.tools->specs();

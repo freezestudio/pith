@@ -48,6 +48,11 @@ struct Options {
   bool load_skills = true;
   bool load_prompt_templates = true;
   bool mcp_enabled = true;
+  // 工具白/黑名单（名称支持 * ? 通配，+/- 前缀表示增删）。
+  bool no_tools = false;
+  bool no_builtin_tools = false;
+  std::vector<std::string> tool_allow;
+  std::vector<std::string> tool_exclude;
   std::vector<std::string> skill_paths;
   std::vector<std::string> prompt_template_paths;
   bool thinking = true;

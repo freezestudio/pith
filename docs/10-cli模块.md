@@ -19,6 +19,12 @@ pi @README.md "总结这个项目"
 # 管道输入
 git diff | pi "总结这个改动"
 
+# 只读审查：只允许 read/grep/find/ls
+pi --tools read,grep,find,ls -p "审查 src/ 的代码"
+
+# 禁用危险命令
+pi --exclude-tools bash,write,edit -p "分析这个仓库"
+
 # 事件流（给脚本/上层 UI）
 pi --mode json "用 bash 执行 pwd"
 
@@ -53,6 +59,10 @@ pi --list-sessions
 | `--prompt-template <path>` | 加载模板（可重复） |
 | `--no-prompt-templates`, `-np` | 关闭模板发现 |
 | `--no-mcp` | 不启动 MCP servers |
+| `--no-tools`, `-nt` | 禁用所有工具 |
+| `--no-builtin-tools`, `-nbt` | 禁用内置工具，保留 MCP/自定义工具 |
+| `--tools`, `-t <list>` | 工具白名单，逗号分隔；支持 `*`/`?` 与 `+name`/`-name` |
+| `--exclude-tools`, `-xt <list>` | 工具黑名单，作用于全部工具 |
 | `--no-thinking` | 关闭思考模式 |
 | `--thinking <level>` | `off/minimal/low/medium/high/xhigh/max`；`minimal/low` 映射 low，`xhigh/max` 映射 max |
 | `--effort <level>` | `--thinking` 的别名，默认 `high` |

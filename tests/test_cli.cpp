@@ -1,6 +1,7 @@
 #include "cli/args.hpp"
 #include "cli/file_args.hpp"
 #include "cli/paths.hpp"
+#include "cli/tool_filter.hpp"
 #include "session/store.hpp"
 
 #include <cstdio>
@@ -152,6 +153,21 @@ void test_thinking_and_files() {
   result = parse({"--", "@b.txt", "hi"});
   check(result.options.file_args.size() == 1 && result.options.file_args[0] == "b.txt",
         "args: -- 后的 @file");
+
+  result = parse({"--no-tools", "hi"});
+  check(result.options.no_tools, "args: --no-tools");
+  result = parse({"-nt", "hi"});
+  check(result.options.no_tools, "args: -nt");
+  result = parse({"--no-builtin-tools", "hi"});
+  check(result.options.no_builtin_tools, "args: --no-builtin-tools");
+  result = parse({"-nbt", "hi"});
+  check(result.options.no_builtin_tools, "args: -nbt");
+  result = parse({"--tools", "read,grep", "hi"});
+  check(result.options.tool_allow.size() == 2 && result.options.tool_allow[1] == "grep",
+        "args: --tools");
+  result = parse({"-t", "read", "-xt", "bash", "hi"});
+  check(result.options.tool_allow.size() == 1 && result.options.tool_exclude.size() == 1,
+        "args: -t/-xt");
 }
 
 void test_file_args_expand() {
@@ -185,6 +201,53 @@ void test_file_args_expand() {
   error.clear();
   expanded = pi::cli::expand_file_args({"binary.bin"}, dir.path, error);
   check(!expanded.has_value() && error.find("二进制") != std::string::npos, "file: 拒绝二进制");
+}
+
+void test_tool_filter() {
+  using pi::cli::glob_match;
+  using pi::cli::split_tool_list;
+  using pi::cli::ToolFilter;
+
+  check(glob_match("read", "read"), "filter: 精确匹配");
+  check(!glob_match("read", "write"), "filter: 不匹配");
+  check(glob_match("*", "bash"), "filter: *");
+  check(glob_match("mcp__*", "mcp__fake__echo"), "filter: 前缀通配");
+  check(glob_match("?ash", "bash"), "filter: ?");
+  const auto list = split_tool_list(" read, grep , , find ");
+  check(list.size() == 3 && list[0] == "read" && list[2] == "find", "filter: 拆分列表");
+
+  ToolFilter filter;
+  check(filter.allowed("read") && filter.allowed("mcp__x__y"), "filter: 默认全开");
+
+  filter.no_tools = true;
+  check(!filter.allowed("read") && !filter.allowed("mcp__x__y"), "filter: no-tools");
+
+  filter = ToolFilter{};
+  filter.no_builtin_tools = true;
+  check(!filter.allowed("read") && filter.allowed("mcp__x__y"), "filter: no-builtin-tools");
+
+  filter = ToolFilter{};
+  filter.allow = {"read", "grep"};
+  check(filter.allowed("read") && filter.allowed("grep"), "filter: 白名单内");
+  check(!filter.allowed("bash"), "filter: 白名单外");
+  check(filter.allowed("mcp__x__y"), "filter: 白名单默认保留 MCP");
+
+  filter.allow = {"mcp__fake__*"};
+  check(!filter.allowed("read") && filter.allowed("mcp__fake__echo"), "filter: 显式 MCP 白名单");
+
+  filter = ToolFilter{};
+  filter.allow = {"+read", "-bash"};
+  check(filter.allowed("read") && !filter.allowed("bash") && filter.allowed("edit"),
+        "filter: +/- 增删");
+
+  filter.no_tools = true;
+  filter.allow = {"+read"};
+  check(filter.allowed("read") && !filter.allowed("edit"), "filter: no-tools + +read");
+
+  filter = ToolFilter{};
+  filter.exclude = {"bash", "mcp__*"};
+  check(!filter.allowed("bash") && !filter.allowed("mcp__x__y") && filter.allowed("read"),
+        "filter: 黑名单");
 }
 
 void test_arg_errors() {
@@ -288,6 +351,7 @@ int main() {
   test_session_refs();
   test_thinking_and_files();
   test_file_args_expand();
+  test_tool_filter();
   test_help();
 
   if (g_failures != 0) {
