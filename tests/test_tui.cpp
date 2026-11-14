@@ -2,6 +2,7 @@
 #include "tui/format.hpp"
 #include "tui/key_parser.hpp"
 #include "tui/line_editor.hpp"
+#include "tui/markdown.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -164,6 +165,27 @@ void test_key_parser() {
         "keys: bracketed paste 折叠换行");
 }
 
+void test_markdown() {
+  pi::tui::MarkdownRenderer markdown(false);
+  check(markdown.feed("# Title\n") == " Title\n", "markdown: 标题");
+  check(markdown.feed("**bold** and `code`\n") == " bold and code\n", "markdown: 行内样式");
+  check(markdown.feed("[x](https://e.com)\n") == " x (https://e.com)\n", "markdown: 链接");
+  check(markdown.feed("```cpp\nint x = 1;\n```\n") == " ```cpp\n  int x = 1;\n ```\n",
+        "markdown: 代码围栏");
+  check(markdown.feed("partial") == "", "markdown: 未完成行缓冲");
+  check(markdown.flush() == " partial\n", "markdown: flush");
+  check(markdown.flush().empty(), "markdown: flush 后清空");
+
+  pi::tui::MarkdownRenderer colored(true);
+  const std::string styled = colored.feed("# Title\n");
+  check(styled.find("\x1b[") != std::string::npos, "markdown: 颜色");
+  colored.reset();
+  const std::string code = colored.feed("```cpp\nint x = 42; // note\n```\n");
+  check(code.find("\x1b[36m") != std::string::npos, "markdown: 关键字着色");
+  check(code.find("\x1b[33m") != std::string::npos, "markdown: 数字着色");
+  check(code.find("\x1b[2m") != std::string::npos, "markdown: 注释着色");
+}
+
 void test_completion() {
   pi::context::Resources resources;
   resources.templates.push_back(
@@ -312,6 +334,7 @@ int main() {
   test_editor_words();
   test_editor_history();
   test_key_parser();
+  test_markdown();
   test_completion();
   test_file_index();
   test_format();

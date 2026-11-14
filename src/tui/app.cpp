@@ -190,6 +190,7 @@ App::App(agent::AgentLoop& loop, session::Session& session, cli::Runtime& runtim
       open_resume_picker_(open_resume_picker), show_startup_(show_startup),
       session_note_(std::move(session_note)) {
   color_ = std::getenv("NO_COLOR") == nullptr;
+  markdown_.set_color(color_);
 }
 
 App::~App() {
@@ -1399,13 +1400,14 @@ void App::render_event(const agent::AgentEvent& event) {
   switch (event.kind) {
   case Kind::MessageStart:
     last_delta_channel_.clear();
+    markdown_.reset();
     break;
   case Kind::MessageDelta:
     if (event.channel == "text") {
       if (last_delta_channel_ == "thinking") {
         ensure_newline();
       }
-      emit_indented(event.text, nullptr);
+      emit_text(markdown_.feed(event.text));
       last_delta_channel_ = "text";
     } else if (event.channel == "thinking") {
       if (last_delta_channel_ == "text") {
@@ -1418,11 +1420,16 @@ void App::render_event(const agent::AgentEvent& event) {
   case Kind::MessageEnd:
     last_delta_channel_.clear();
     if (event.message.value("role", "") == "assistant") {
+      ensure_newline();
+      emit_text(markdown_.flush());
+      markdown_.reset();
       ensure_blank_line();
     }
     break;
   case Kind::ToolStart: {
     last_delta_channel_.clear();
+    emit_text(markdown_.flush());
+    markdown_.reset();
     ensure_newline();
     const std::string header = format_tool_header(event.tool_name, event.tool_arguments);
     emit_line(" " + clip(one_line(header), usable_width() > 2 ? usable_width() - 2 : 40));
@@ -1466,6 +1473,8 @@ void App::render_event(const agent::AgentEvent& event) {
     break;
   }
   case Kind::AgentEnd: {
+    emit_text(markdown_.flush());
+    markdown_.reset();
     ensure_newline();
     if (event.reason == "aborted") {
       emit_line(paint("\u25a0 Interrupted", kYellow));

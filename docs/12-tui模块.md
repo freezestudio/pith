@@ -144,7 +144,11 @@ src/tui/
 
 ## 六、渲染策略
 
-- 流式文本原样追加，不解释 markdown（代码块、表格暂按纯文本显示）。
+- 流式文本按行做轻量 Markdown 渲染：标题、列表、引用、围栏代码、粗体、行内代码、
+  删除线、链接。
+- 围栏代码按语言做基础语法着色（C/C++/Rust/Go/JS/TS/Python/Shell 等关键字、
+  数字、字符串、注释）。
+- 不完整行在消息结束/工具调用前 flush，避免丢字。
 - thinking 增量以暗色输出；thinking → text 切换时自动换行。
 - 状态栏指标在空闲时按会话累计 usage 与当前上下文估算实时更新；运行中不重绘。
 - `NO_COLOR` 环境变量可关闭 ANSI 颜色。
@@ -178,7 +182,7 @@ tmux capture-pane -p -t pi
 - 没有 alt-screen/fullscreen、鼠标、搜索、主题、图片、LaTeX。
 - 运行中除 Ctrl-C 外不接收输入（暂不支持边跑边 steer；该能力在 RPC 模式可用）。
 - 不支持多行编辑；粘贴内容折叠为单行。
-- 不做 markdown 渲染与语法高亮。
+- 不做完整 Markdown（表格、嵌套列表、脚注、LaTeX 等仍按纯文本/简化处理）。
 - 斜杠命令：`/exit`、`/model`（选择器）、`/thinking`、`/compact`、`/session`、
   `/tools`、`/resume`、`/new`、`/fork`、`/name`、`/tree`、`/hotkeys`，以及 skills 与
   prompt templates。

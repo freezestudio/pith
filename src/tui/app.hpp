@@ -11,6 +11,7 @@
 #include "tui/format.hpp"
 #include "tui/key_parser.hpp"
 #include "tui/line_editor.hpp"
+#include "tui/markdown.hpp"
 #include "tui/terminal.hpp"
 
 #include <atomic>
@@ -98,6 +99,7 @@ private:
   RawTerminal terminal_;
   LineEditor editor_;
   KeyParser parser_;
+  MarkdownRenderer markdown_;
   CompletionState completion_;
   struct ModelPicker {
     bool active = false;

@@ -1,0 +1,37 @@
+#pragma once
+
+// 轻量 Markdown 渲染：标题、列表、引用、围栏代码、粗体、行内代码、链接、删除线。
+// 逐行缓冲；不完整行在 flush() 时输出。纯逻辑，便于单测。
+
+#include <string>
+#include <string_view>
+
+namespace pi::tui {
+
+class MarkdownRenderer {
+public:
+  explicit MarkdownRenderer(bool color = true) : color_(color) {}
+
+  void set_color(bool color) noexcept { color_ = color; }
+
+  // 追加文本，返回已经完成的渲染行（含换行）。
+  [[nodiscard]] std::string feed(std::string_view text);
+
+  // 输出当前未完成行（含换行）并清空。
+  [[nodiscard]] std::string flush();
+
+  void reset();
+
+private:
+  [[nodiscard]] std::string render_line(std::string_view line) const;
+  [[nodiscard]] std::string render_inline(std::string_view text) const;
+  [[nodiscard]] std::string highlight_code(std::string_view line) const;
+  [[nodiscard]] std::string paint(std::string_view text, std::string_view code) const;
+
+  bool color_ = true;
+  bool in_code_ = false;
+  std::string code_language_;
+  std::string pending_;
+};
+
+} // namespace pi::tui

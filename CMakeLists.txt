@@ -71,6 +71,7 @@ add_library(pi_core STATIC
   src/tui/format.cpp
   src/tui/key_parser.cpp
   src/tui/line_editor.cpp
+  src/tui/markdown.cpp
   src/tui/run.cpp
   src/tui/terminal.cpp
   src/util/aws_sign.cpp
