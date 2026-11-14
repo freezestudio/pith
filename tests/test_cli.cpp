@@ -173,6 +173,13 @@ void test_thinking_and_files() {
   result = parse({"--models", "deepseek/*,*sonnet*", "hi"});
   check(result.options.models.size() == 2 && result.options.models[0] == "deepseek/*",
         "args: --models");
+
+  result = parse({"-r"});
+  check(result.error.empty() && result.options.resume, "args: -r");
+  result = parse({"--resume"});
+  check(result.error.empty() && result.options.resume, "args: --resume");
+  result = parse({"--resume", "--session", "x"});
+  check(!result.error.empty(), "args: --resume 与 --session 冲突");
 }
 
 void test_file_args_expand() {

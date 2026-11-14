@@ -21,6 +21,7 @@ struct Options {
   std::filesystem::path session_path;
   std::string fork_ref;
   bool continue_latest = false;
+  bool resume = false;
   bool no_session = false;
   bool list_sessions = false;
   bool list_models = false;

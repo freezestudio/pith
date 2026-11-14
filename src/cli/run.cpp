@@ -95,6 +95,11 @@ int run_cli(const Options& options) {
   if (options.selftest) {
     return run_selftest();
   }
+  if (options.resume && (options.mode != "print" || options.print_forced ||
+                         ::isatty(STDIN_FILENO) != 1 || ::isatty(STDOUT_FILENO) != 1)) {
+    std::fprintf(stderr, "pi: --resume 需要交互式终端，且不能与 -p/--mode 同用\n");
+    return 2;
+  }
   if (options.mode == "rpc") {
     if (!options.file_args.empty()) {
       std::fprintf(stderr, "pi: RPC 模式不支持 @file 参数\n");

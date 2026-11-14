@@ -182,9 +182,10 @@ std::string provider_effort(std::string_view level) {
 
 App::App(agent::AgentLoop& loop, session::Session& session, cli::Runtime& runtime,
          context::Resources resources, std::string model, std::filesystem::path cwd,
-         std::string initial_prompt)
+         std::string initial_prompt, bool open_resume_picker, bool show_startup)
     : loop_(loop), session_(session), runtime_(runtime), resources_(std::move(resources)),
-      model_(std::move(model)), cwd_(std::move(cwd)), initial_prompt_(std::move(initial_prompt)) {
+      model_(std::move(model)), cwd_(std::move(cwd)), initial_prompt_(std::move(initial_prompt)),
+      open_resume_picker_(open_resume_picker), show_startup_(show_startup) {
   color_ = std::getenv("NO_COLOR") == nullptr;
 }
 
@@ -202,6 +203,10 @@ std::string App::paint(std::string_view text, const char* code) const {
     return std::string{text};
   }
   return std::string{code} + std::string{text} + kReset;
+}
+
+std::filesystem::path App::take_resume_path() {
+  return std::move(resume_path_);
 }
 
 void App::wake_main() const {
@@ -426,6 +431,29 @@ void App::draw_footer() {
     ++extra_lines;
   }
 
+  if (session_picker_.active && !session_picker_.items.empty()) {
+    const std::size_t visible = std::min<std::size_t>(session_picker_.items.size(), 8);
+    session_picker_.selected = std::min(session_picker_.selected, session_picker_.items.size() - 1);
+    const std::size_t first =
+        session_picker_.selected >= visible ? session_picker_.selected - visible + 1 : 0;
+    const std::size_t last = std::min(session_picker_.items.size(), first + visible);
+    for (std::size_t i = first; i < last; ++i) {
+      const auto& path = session_picker_.items[i];
+      const bool selected = i == session_picker_.selected;
+      const bool current = path == runtime_.session_path;
+      std::string line = std::string{" "} + (selected ? "\u2192 " : "  ") +
+                         (current ? "* " : "  ") + path.filename().native();
+      std::cout << "\r\x1b[2K"
+                << paint(clip_display(line, width), selected ? kCyan : (current ? kGreen : kDim))
+                << '\n';
+      ++extra_lines;
+    }
+    const std::string counter = "  (" + std::to_string(session_picker_.selected + 1) + "/" +
+                                std::to_string(session_picker_.items.size()) + ")";
+    std::cout << "\r\x1b[2K" << paint(counter, kDim) << '\n';
+    ++extra_lines;
+  }
+
   std::cout << "\r\x1b[2K" << paint(clip_display(cwd_.native(), width), kDim) << '\n';
   std::cout << "\r\x1b[2K" << status_line();
 
@@ -569,8 +597,68 @@ void App::cycle_model(int delta) {
   }
 }
 
+void App::open_session_picker() {
+  completion_ = CompletionState{};
+  model_picker_.active = false;
+  const auto session_dir = runtime_.options.session_dir.empty() ? cli::default_session_dir()
+                                                                : runtime_.options.session_dir;
+  auto sessions = cli::list_sessions(session_dir, runtime_.cwd);
+  std::reverse(sessions.begin(), sessions.end());
+  session_picker_.items = std::move(sessions);
+  session_picker_.selected = 0;
+  for (std::size_t i = 0; i < session_picker_.items.size(); ++i) {
+    if (session_picker_.items[i] == runtime_.session_path) {
+      session_picker_.selected = i;
+      break;
+    }
+  }
+  session_picker_.active = !session_picker_.items.empty();
+  if (!session_picker_.active) {
+    emit_line(paint("当前目录没有可恢复的会话", kDim));
+  }
+}
+
+void App::move_session_picker(int delta) {
+  if (session_picker_.items.empty()) {
+    return;
+  }
+  const auto size = static_cast<long long>(session_picker_.items.size());
+  auto index = static_cast<long long>(session_picker_.selected) + delta;
+  if (index < 0) {
+    index = size - 1;
+  } else if (index >= size) {
+    index = 0;
+  }
+  session_picker_.selected = static_cast<std::size_t>(index);
+}
+
+void App::apply_session_picker() {
+  if (!session_picker_.active || session_picker_.items.empty()) {
+    return;
+  }
+  resume_path_ = session_picker_.items[session_picker_.selected];
+  session_picker_.active = false;
+  quit_ = true;
+}
+
 void App::handle_idle_key(const Key& key) {
   using Kind = Key::Kind;
+
+  if (session_picker_.active) {
+    if (key.kind == Kind::Up) {
+      move_session_picker(-1);
+      draw_footer();
+    } else if (key.kind == Kind::Down) {
+      move_session_picker(1);
+      draw_footer();
+    } else if (key.kind == Kind::Enter) {
+      apply_session_picker();
+    } else if (key.kind == Kind::Escape || key.kind == Kind::CtrlC) {
+      session_picker_.active = false;
+      draw_footer();
+    }
+    return;
+  }
 
   if (model_picker_.active) {
     if (key.kind == Kind::Up) {
@@ -966,8 +1054,13 @@ void App::submit() {
       emit_line(paint(std::string{current ? "* " : "  "} + it->filename().native(),
                       current ? kCyan : kDim));
     }
-    emit_line(paint("使用 --session <id> 或 --fork <id> 打开/复制会话", kDim));
+    emit_line(paint("使用 --session <id> 或 /resume 打开会话", kDim));
     command_handled = true;
+    return;
+  }
+
+  if (command == "/resume") {
+    open_session_picker();
     return;
   }
 
@@ -1180,9 +1273,16 @@ int App::run() {
   std::signal(SIGTERM, on_terminate);
   std::signal(SIGHUP, on_terminate);
 
-  print_startup();
+  if (show_startup_) {
+    print_startup();
+  } else {
+    emit_line(paint("Resumed  " + runtime_.session_path.filename().native(), kDim));
+  }
   draw_footer();
-  if (!initial_prompt_.empty()) {
+  if (open_resume_picker_) {
+    open_session_picker();
+    draw_footer();
+  } else if (!initial_prompt_.empty()) {
     editor_.set_text(initial_prompt_, initial_prompt_.size());
     submit();
   }

@@ -114,6 +114,7 @@ pi @README.md "总结这个项目"
 | `/model` | 打开模型选择器（↑/↓ 选择，Enter 切换，Esc 取消） |
 | `/model <pattern>` | 直接热切换模型（provider/id 或模糊匹配） |
 | `/tree` | 显示当前会话树（只读，* 为叶子） |
+| `/resume` | 打开会话选择器（↑/↓ 选择，Enter 切换） |
 | `/sessions` | 列出当前目录最近会话（只读） |
 
 输入框按显示宽度水平滚动，CJK/emoji 不会被截断或错位。
@@ -176,7 +177,6 @@ tmux capture-pane -p -t pi
 - 不支持多行编辑；粘贴内容折叠为单行。
 - 不做 markdown 渲染与语法高亮。
 - 斜杠命令：`/exit`、`/model`（选择器）、`/thinking`、`/compact`、`/session`、
-  `/tools`、`/hotkeys`，以及 skills（`/skill:name`）与 prompt templates。
-- 会话热切换未实现；`/tree`、`/sessions` 为只读。可用 `--session <id>` / `--fork <id>`
-  重新进入。
+  `/tools`、`/resume`、`/hotkeys`，以及 skills（`/skill:name`）与 prompt templates。
+- 会话可通过 `/resume`（或启动时 `-r`）切换；`/tree`、`/sessions` 仍为只读。
 - 暂不支持 Windows ConPTY；目标平台为 Linux/macOS 终端与 tmux。

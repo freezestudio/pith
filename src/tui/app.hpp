@@ -26,13 +26,15 @@ class App {
 public:
   App(agent::AgentLoop& loop, session::Session& session, cli::Runtime& runtime,
       context::Resources resources, std::string model, std::filesystem::path cwd,
-      std::string initial_prompt = {});
+      std::string initial_prompt = {}, bool open_resume_picker = false, bool show_startup = true);
   ~App();
 
   App(const App&) = delete;
   App& operator=(const App&) = delete;
 
   int run();
+  // /resume 选中后由 tui::run 重新装配 runtime。
+  [[nodiscard]] std::filesystem::path take_resume_path();
 
 private:
   void print_startup();
@@ -50,6 +52,9 @@ private:
   void move_model_picker(int delta);
   void apply_model_picker();
   void cycle_model(int delta);
+  void open_session_picker();
+  void move_session_picker(int delta);
+  void apply_session_picker();
 
   void render_event(const agent::AgentEvent& event);
   void run_agent(std::string text);
@@ -88,6 +93,14 @@ private:
     std::vector<const provider::ModelInfo*> items;
     std::size_t selected = 0;
   } model_picker_;
+  struct SessionPicker {
+    bool active = false;
+    std::vector<std::filesystem::path> items;
+    std::size_t selected = 0;
+  } session_picker_;
+  std::filesystem::path resume_path_;
+  bool open_resume_picker_ = false;
+  bool show_startup_ = true;
   std::vector<std::string> file_index_;
   bool file_index_ready_ = false;
 

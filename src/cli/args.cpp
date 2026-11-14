@@ -86,6 +86,10 @@ ParseResult parse_args(int argc, char** argv) {
       options.continue_latest = true;
       continue;
     }
+    if (arg == "-r" || arg == "--resume") {
+      options.resume = true;
+      continue;
+    }
     if (arg == "--list-sessions") {
       options.list_sessions = true;
       continue;
@@ -443,6 +447,9 @@ ParseResult parse_args(int argc, char** argv) {
     result.error = "--fork 不能与 --session/--continue/--no-session 同时使用";
   } else if (options.no_session && (!options.session_path.empty() || options.continue_latest)) {
     result.error = "--no-session 不能与 --session/--continue 同时使用";
+  } else if (options.resume && (!options.session_path.empty() || options.continue_latest ||
+                                !options.fork_ref.empty() || options.no_session)) {
+    result.error = "--resume 不能与 --session/--continue/--fork/--no-session 同时使用";
   }
 
   return result;
@@ -499,6 +506,7 @@ std::string help_text() {
   --cwd <dir>             工具与相对路径的基准目录
   --session <path|id>     指定会话（路径或文件名/ID 子串）
   -c, --continue          继续当前目录最近的会话
+  -r, --resume            交互式选择当前目录的会话
   --fork <path|id>        复制会话到当前目录并继续
   --no-session            不持久化会话（临时文件，退出删除）
   --list-sessions         列出当前目录的会话

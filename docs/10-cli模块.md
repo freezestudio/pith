@@ -31,6 +31,9 @@ pi --mode json "用 bash 执行 pwd"
 # 继续当前目录最近的会话
 pi -c "继续刚才的任务"
 
+# 交互式选择会话
+pi -r
+
 # 指定已有的会话文件（路径必须存在；新建会话用默认路径或 --session-dir）
 pi --session /tmp/existing.jsonl "继续刚才的任务"
 
@@ -76,6 +79,7 @@ pi --list-sessions
 | `--cwd <dir>` | 工具与相对路径基准目录 |
 | `--session <path\|id>` | 指定已有会话文件或文件名/ID 子串；不存在会报错。新建会话用默认路径、`-c` 或 `--fork` |
 | `-c, --continue` | 继续当前目录最近的会话 |
+| `-r, --resume` | 交互式选择当前目录的会话（TUI，↑/↓ + Enter） |
 | `--fork <path\|id>` | 复制会话到当前目录并继续（新 id/cwd） |
 | `--no-session` | 临时会话，退出时删除文件 |
 | `--session-dir <dir>` | 会话根目录，默认 `~/.pi/agent/sessions` |

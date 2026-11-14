@@ -127,7 +127,7 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
   const std::filesystem::path session_dir =
       options.session_dir.empty() ? default_session_dir() : options.session_dir;
 
-  if (options.no_session) {
+  if (options.no_session || options.resume) {
     runtime.session_path = std::filesystem::temp_directory_path() /
                            ("pi-session-" + session::generate_session_id() + ".jsonl");
     runtime.cleanup_session = true;
