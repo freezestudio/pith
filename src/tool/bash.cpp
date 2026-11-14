@@ -1,5 +1,7 @@
 #include "tool/bash.hpp"
 
+#include "tool/fs.hpp"
+
 #include <fcntl.h>
 #include <poll.h>
 #include <signal.h>
@@ -9,10 +11,13 @@
 #include <algorithm>
 #include <cerrno>
 #include <chrono>
+#include <cstdint>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <optional>
 #include <random>
+#include <stdexcept>
 #include <string>
 #include <system_error>
 
@@ -20,33 +25,36 @@ namespace pi::tool {
 
 namespace {
 
-constexpr std::size_t kHeadBytes = 32 * 1024;
-constexpr std::size_t kTailBytes = 32 * 1024;
-constexpr int kDefaultTimeoutSeconds = 120;
-constexpr int kMaxTimeoutSeconds = 3600;
+// 内存中保留的尾部；同时覆盖 2000 行与 50 KiB 两个上限。
+constexpr std::size_t kRollingBytes = 100 * 1024;
+constexpr int kMaxTimeoutSeconds = 2'147'483;
 
 struct Captured {
-  std::string head;
   std::string tail;
   std::size_t total = 0;
+  std::size_t newlines = 0;
+  char last = '\0';
 
   void append(const char* data, std::size_t size) {
     total += size;
-    if (head.size() < kHeadBytes) {
-      const std::size_t take = std::min(size, kHeadBytes - head.size());
-      head.append(data, take);
-      data += take;
-      size -= take;
-    }
-    if (size > 0) {
-      tail.append(data, size);
-      if (tail.size() > kTailBytes) {
-        tail.erase(0, tail.size() - kTailBytes);
+    for (std::size_t i = 0; i < size; ++i) {
+      if (data[i] == '\n') {
+        ++newlines;
       }
+    }
+    last = data[size - 1];
+    tail.append(data, size);
+    if (tail.size() > kRollingBytes) {
+      tail.erase(0, tail.size() - kRollingBytes);
     }
   }
 
-  [[nodiscard]] bool truncated() const { return total > kHeadBytes + kTailBytes; }
+  [[nodiscard]] std::size_t total_lines() const {
+    if (total == 0) {
+      return 0;
+    }
+    return newlines + (last == '\n' ? 0 : 1);
+  }
 };
 
 std::filesystem::path make_log_path() {
@@ -57,11 +65,19 @@ std::filesystem::path make_log_path() {
   return std::filesystem::temp_directory_path() / name;
 }
 
+std::string append_status(std::string text, const std::string& status) {
+  if (text.empty()) {
+    return status;
+  }
+  return text + "\n\n" + status;
+}
+
 } // namespace
 
 std::string_view BashTool::description() const noexcept {
-  return "Execute a shell command with /bin/bash -c in the working directory. "
-         "Returns combined stdout/stderr. Non-zero exit codes are reported.";
+  return "Execute a bash command in the current working directory. Returns stdout and stderr. "
+         "Output is truncated to last 2000 lines or 50KB (whichever is hit first). If truncated, "
+         "full output is saved to a temp file. Optionally provide a timeout in seconds.";
 }
 
 agent::Json BashTool::parameters() const {
@@ -69,7 +85,7 @@ agent::Json BashTool::parameters() const {
     "type": "object",
     "properties": {
       "command": {"type": "string", "description": "Shell command to execute"},
-      "timeout": {"type": "integer", "description": "Timeout in seconds (default 120)"}
+      "timeout": {"type": "integer", "description": "Timeout in seconds (optional, no default timeout)"}
     },
     "required": ["command"]
   })json");
@@ -82,11 +98,29 @@ agent::ToolResult BashTool::execute(const agent::Json& arguments,
     return agent::ToolResult{"缺少 command 参数", true, agent::Json::object()};
   }
 
-  int timeout_seconds = arguments.value("timeout", kDefaultTimeoutSeconds);
-  if (timeout_seconds <= 0) {
-    timeout_seconds = kDefaultTimeoutSeconds;
+  std::optional<int> timeout_seconds;
+  if (const auto it = arguments.find("timeout"); it != arguments.end()) {
+    std::int64_t requested = 0;
+    try {
+      if (!it->is_number_integer()) {
+        throw std::runtime_error("not integer");
+      }
+      requested = it->get<std::int64_t>();
+    } catch (const std::exception&) {
+      return agent::ToolResult{"Invalid timeout: must be a positive number of seconds", true,
+                               agent::Json::object()};
+    }
+    if (requested <= 0) {
+      return agent::ToolResult{"Invalid timeout: must be a positive number of seconds", true,
+                               agent::Json::object()};
+    }
+    if (requested > kMaxTimeoutSeconds) {
+      return agent::ToolResult{"Invalid timeout: maximum is " + std::to_string(kMaxTimeoutSeconds) +
+                                   " seconds",
+                               true, agent::Json::object()};
+    }
+    timeout_seconds = static_cast<int>(requested);
   }
-  timeout_seconds = std::min(timeout_seconds, kMaxTimeoutSeconds);
 
   int pipe_fds[2];
   if (::pipe(pipe_fds) != 0) {
@@ -121,16 +155,29 @@ agent::ToolResult BashTool::execute(const agent::Json& arguments,
 
   const auto log_path = make_log_path();
   std::ofstream log(log_path, std::ios::binary | std::ios::trunc);
+  const bool log_ok = static_cast<bool>(log);
+
+  const auto started_at = std::chrono::steady_clock::now();
+  std::optional<std::chrono::steady_clock::time_point> deadline;
+  if (timeout_seconds) {
+    deadline = started_at + std::chrono::seconds(*timeout_seconds);
+  }
 
   Captured captured;
   bool timed_out = false;
+  bool aborted = false;
   bool child_exited = false;
   int status = 0;
-  const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(timeout_seconds);
-  auto last_data = std::chrono::steady_clock::now();
+  auto last_data = started_at;
 
   char buffer[8192];
   while (true) {
+    if (context.abort != nullptr && context.abort->load() && !aborted) {
+      aborted = true;
+      ::kill(-pid, SIGKILL);
+      ::kill(pid, SIGKILL);
+    }
+
     if (!child_exited) {
       const pid_t waited = ::waitpid(pid, &status, WNOHANG);
       if (waited == pid) {
@@ -145,7 +192,7 @@ agent::ToolResult BashTool::execute(const agent::Json& arguments,
       const ssize_t n = ::read(pipe_fds[0], buffer, sizeof(buffer));
       if (n > 0) {
         captured.append(buffer, static_cast<std::size_t>(n));
-        if (log) {
+        if (log_ok) {
           log.write(buffer, n);
         }
         last_data = std::chrono::steady_clock::now();
@@ -164,7 +211,7 @@ agent::ToolResult BashTool::execute(const agent::Json& arguments,
     }
 
     const auto now = std::chrono::steady_clock::now();
-    if (!timed_out && now >= deadline) {
+    if (deadline && !timed_out && now >= *deadline) {
       timed_out = true;
       ::kill(-pid, SIGKILL);
       ::kill(pid, SIGKILL);
@@ -173,7 +220,7 @@ agent::ToolResult BashTool::execute(const agent::Json& arguments,
     if (child_exited && now - last_data > std::chrono::milliseconds(200)) {
       break;
     }
-    if (timed_out && now >= deadline + std::chrono::seconds(2)) {
+    if (deadline && timed_out && now >= *deadline + std::chrono::seconds(2)) {
       break;
     }
   }
@@ -183,43 +230,100 @@ agent::ToolResult BashTool::execute(const agent::Json& arguments,
     ::waitpid(pid, &status, 0);
   }
 
-  if (log) {
+  if (log_ok) {
     log.flush();
     log.close();
   }
 
+  int exit_code = -1;
+  bool has_exit_code = false;
+  if (WIFEXITED(status)) {
+    exit_code = WEXITSTATUS(status);
+    has_exit_code = true;
+  }
+
+  const auto finished_at = std::chrono::steady_clock::now();
+  const double wall_seconds =
+      std::chrono::duration_cast<std::chrono::milliseconds>(finished_at - started_at).count() /
+      1000.0;
+
+  const TruncatedHead truncation = truncate_tail(captured.tail);
+  const bool truncated = captured.total > kRollingBytes || truncation.truncated;
+
   std::string output;
-  if (captured.truncated()) {
-    output = captured.head;
-    output += "\n[... 输出已截断，共 " + std::to_string(captured.total) +
-              " 字节；完整输出: " + log_path.native() + " ...]\n";
-    output += captured.tail;
+  if (truncated) {
+    output = truncation.content;
+    if (log_ok) {
+      const std::size_t total_lines = captured.total_lines();
+      const std::size_t output_lines = truncation.output_lines;
+      const std::size_t start_line =
+          total_lines >= output_lines ? total_lines - output_lines + 1 : 1;
+      const std::size_t end_line = total_lines;
+      if (truncation.last_line_partial) {
+        const std::size_t newline = captured.tail.rfind('\n');
+        const std::size_t last_line_bytes = newline == std::string::npos
+                                                ? captured.tail.size()
+                                                : captured.tail.size() - newline - 1;
+        output += "\n\n[Showing last " + format_size(truncation.output_bytes) + " of line " +
+                  std::to_string(end_line) + " (line is " + format_size(last_line_bytes) +
+                  "). Full output: " + log_path.native() + "]";
+      } else {
+        output += "\n\n[Showing lines " + std::to_string(start_line) + "-" +
+                  std::to_string(end_line) + " of " + std::to_string(total_lines);
+        if (truncation.truncated_by == "bytes") {
+          output += " (" + format_size(kToolOutputMaxBytes) + " limit)";
+        }
+        output += ". Full output: " + log_path.native() + "]";
+      }
+    }
   } else {
-    output = captured.head + captured.tail;
-    std::error_code ec;
-    std::filesystem::remove(log_path, ec);
+    output = captured.tail;
+    if (log_ok) {
+      std::error_code ec;
+      std::filesystem::remove(log_path, ec);
+    }
+  }
+
+  bool is_error = false;
+  if (aborted) {
+    output = append_status(std::move(output), "Command aborted");
+    is_error = true;
+  } else if (timed_out) {
+    output = append_status(std::move(output), "Command timed out after " +
+                                                  std::to_string(*timeout_seconds) + " seconds");
+    is_error = true;
+  } else if (has_exit_code && exit_code != 0) {
+    output =
+        append_status(std::move(output), "Command exited with code " + std::to_string(exit_code));
+    is_error = true;
+  } else if (WIFSIGNALED(status)) {
+    output = append_status(std::move(output),
+                           "Command terminated by signal " + std::to_string(WTERMSIG(status)));
+    is_error = true;
   }
 
   if (output.empty()) {
     output = "(no output)";
   }
 
-  bool is_error = false;
-  if (timed_out) {
-    output += "\n\nCommand timed out after " + std::to_string(timeout_seconds) + " seconds";
-    is_error = true;
-  } else if (WIFEXITED(status)) {
-    const int code = WEXITSTATUS(status);
-    if (code != 0) {
-      output += "\n\nCommand exited with code " + std::to_string(code);
-      is_error = true;
+  agent::Json details = agent::Json::object();
+  details["exitCode"] = has_exit_code ? agent::Json(exit_code) : agent::Json(nullptr);
+  details["wallTimeSeconds"] = wall_seconds;
+  if (truncated) {
+    agent::Json summary = agent::Json::object();
+    summary["truncated"] = true;
+    summary["truncatedBy"] = truncation.truncated_by;
+    summary["totalLines"] = captured.total_lines();
+    summary["totalBytes"] = captured.total;
+    summary["outputLines"] = truncation.output_lines;
+    summary["outputBytes"] = truncation.output_bytes;
+    details["truncation"] = std::move(summary);
+    if (log_ok) {
+      details["fullOutputPath"] = log_path.native();
     }
-  } else if (WIFSIGNALED(status)) {
-    output += "\n\nCommand terminated by signal " + std::to_string(WTERMSIG(status));
-    is_error = true;
   }
 
-  return agent::ToolResult{std::move(output), is_error, agent::Json::object()};
+  return agent::ToolResult{std::move(output), is_error, std::move(details)};
 }
 
 } // namespace pi::tool

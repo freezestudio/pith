@@ -7,6 +7,8 @@
 #include <iterator>
 #include <string>
 #include <system_error>
+#include <utility>
+#include <vector>
 
 namespace pi::tool {
 
@@ -73,23 +75,141 @@ std::string read_text_file(const std::filesystem::path& path, std::string& error
   return data;
 }
 
-TruncatedHead truncate_head(std::string_view text, std::size_t max_bytes) {
+namespace {
+
+std::vector<std::string_view> split_lines_for_counting(std::string_view text) {
+  std::vector<std::string_view> lines;
+  if (text.empty()) {
+    return lines;
+  }
+  std::size_t start = 0;
+  while (start <= text.size()) {
+    const std::size_t end = text.find('\n', start);
+    if (end == std::string_view::npos) {
+      lines.push_back(text.substr(start));
+      break;
+    }
+    lines.push_back(text.substr(start, end - start));
+    start = end + 1;
+    if (start == text.size()) {
+      break;
+    }
+  }
+  return lines;
+}
+
+std::string join_lines(const std::vector<std::string_view>& lines, std::size_t start,
+                       std::size_t count) {
+  std::string out;
+  for (std::size_t i = start; i < start + count && i < lines.size(); ++i) {
+    if (i != start) {
+      out.push_back('\n');
+    }
+    out.append(lines[i]);
+  }
+  return out;
+}
+
+} // namespace
+
+TruncatedHead truncate_head(std::string_view text, std::size_t max_lines, std::size_t max_bytes) {
+  const std::vector<std::string_view> lines = split_lines_for_counting(text);
   TruncatedHead result;
+  result.total_lines = lines.size();
   result.total_bytes = text.size();
-  if (text.size() <= max_bytes) {
+
+  if (lines.size() <= max_lines && text.size() <= max_bytes) {
     result.content = std::string{text};
+    result.output_lines = lines.size();
+    result.output_bytes = text.size();
     return result;
   }
 
   result.truncated = true;
-  std::size_t cut = max_bytes;
-  const std::size_t newline = text.rfind('\n', cut);
-  cut = newline == std::string_view::npos ? 0 : newline;
-  result.content = std::string{text.substr(0, cut)};
-  // 去掉裁剪点前多余的换行，保持与"整行"一致。
-  while (!result.content.empty() && result.content.back() == '\n') {
-    result.content.pop_back();
+
+  if (!lines.empty() && lines.front().size() > max_bytes) {
+    result.truncated_by = "bytes";
+    result.first_line_exceeds_limit = true;
+    return result;
   }
+
+  std::size_t output_bytes = 0;
+  std::size_t output_lines = 0;
+  result.truncated_by = "lines";
+  for (std::size_t i = 0; i < lines.size() && i < max_lines; ++i) {
+    const std::size_t line_bytes = lines[i].size() + (i > 0 ? 1 : 0);
+    if (output_bytes + line_bytes > max_bytes) {
+      result.truncated_by = "bytes";
+      break;
+    }
+    output_bytes += line_bytes;
+    ++output_lines;
+  }
+  if (output_lines >= max_lines && output_bytes <= max_bytes) {
+    result.truncated_by = "lines";
+  }
+
+  result.content = join_lines(lines, 0, output_lines);
+  result.output_lines = output_lines;
+  result.output_bytes = output_bytes;
+  return result;
+}
+
+TruncatedHead truncate_tail(std::string_view text, std::size_t max_lines, std::size_t max_bytes) {
+  const std::vector<std::string_view> lines = split_lines_for_counting(text);
+  TruncatedHead result;
+  result.total_lines = lines.size();
+  result.total_bytes = text.size();
+
+  if (lines.size() <= max_lines && text.size() <= max_bytes) {
+    result.content = std::string{text};
+    result.output_lines = lines.size();
+    result.output_bytes = text.size();
+    return result;
+  }
+
+  result.truncated = true;
+  result.truncated_by = "lines";
+
+  std::vector<std::string_view> taken;
+  std::size_t output_bytes = 0;
+  std::string partial;
+  for (std::size_t i = lines.size(); i > 0 && taken.size() < max_lines; --i) {
+    const std::string_view line = lines[i - 1];
+    const std::size_t line_bytes = line.size() + (taken.empty() ? 0 : 1);
+    if (output_bytes + line_bytes > max_bytes) {
+      result.truncated_by = "bytes";
+      if (taken.empty()) {
+        // 单行即超过字节上限：保留该行尾部，并避免切断 UTF-8。
+        std::size_t start = line.size() > max_bytes ? line.size() - max_bytes : 0;
+        while (start < line.size() && (static_cast<unsigned char>(line[start]) & 0xC0) == 0x80) {
+          ++start;
+        }
+        partial = std::string{line.substr(start)};
+        output_bytes = partial.size();
+        result.last_line_partial = true;
+      }
+      break;
+    }
+    output_bytes += line_bytes;
+    taken.push_back(line);
+  }
+
+  if (!partial.empty()) {
+    result.content = std::move(partial);
+    result.output_lines = 1;
+  } else {
+    std::string content;
+    for (auto it = taken.rbegin(); it != taken.rend(); ++it) {
+      if (!content.empty()) {
+        content.push_back('\n');
+      }
+      content.append(*it);
+    }
+    result.content = std::move(content);
+    result.output_lines = taken.size();
+  }
+  result.output_bytes = output_bytes;
   return result;
 }
 

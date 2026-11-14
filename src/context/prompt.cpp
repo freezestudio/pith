@@ -215,7 +215,8 @@ std::vector<ToolInfo> tool_infos(const std::vector<provider::ToolSpec>& tools) {
       info.guidelines.push_back(
           "Use edit for targeted changes. Batch changes to one file in a single call.");
       info.guidelines.push_back(
-          "Keep edits[].oldText as small as possible while still being unique in the file.");
+          "Keep edits[].oldText exact, unique and non-overlapping against the original file; "
+          "merge nearby changes instead of padding with large unchanged regions.");
     } else if (tool.name == "bash") {
       info.snippet = "Execute bash commands";
       info.guidelines.push_back(

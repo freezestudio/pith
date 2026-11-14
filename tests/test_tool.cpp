@@ -6,6 +6,7 @@
 #include "tool/builtin.hpp"
 #include "tool/edit.hpp"
 #include "tool/find.hpp"
+#include "tool/fs.hpp"
 #include "tool/glob.hpp"
 #include "tool/grep.hpp"
 #include "tool/ls.hpp"
@@ -90,7 +91,7 @@ void test_read() {
 
   auto result = read.execute(Json::parse(R"({"path":"a.txt"})"), ctx);
   check(!result.is_error, "read: 成功");
-  check(result.text == "line1\nline2\nline3\nline4\n", "read: 全文");
+  check(result.text == "line1\nline2\nline3\nline4", "read: 全文");
 
   result = read.execute(Json::parse(R"({"path":"a.txt","offset":2,"limit":2})"), ctx);
   check(result.text == "line2\nline3\n\n[1 more lines in file. Use offset=4 to continue.]",
@@ -165,7 +166,7 @@ void test_edit() {
   result = edit.execute(
       Json::parse(R"({"path":"dup.txt","edits":[{"oldText":"dup","newText":"x"}]})"), ctx);
   check(result.is_error, "edit: 多处匹配报错");
-  check(result.text.find("multiple occurrences") != std::string::npos, "edit: 多处文案");
+  check(result.text.find("occurrences of the text") != std::string::npos, "edit: 多处文案");
 
   result =
       edit.execute(Json::parse(R"({"path":"c.txt","edits":[{"oldText":"","newText":"x"}]})"), ctx);
@@ -187,6 +188,7 @@ void test_bash() {
   check(result.is_error, "bash: 非零退出标记错误");
   check(result.text.find("err") != std::string::npos, "bash: stderr 合并");
   check(result.text.find("Command exited with code 3") != std::string::npos, "bash: 退出码文案");
+  check(result.details.value("exitCode", -1) == 3, "bash: 结构化退出码");
 
   result = bash.execute(Json::parse(R"({"command":"true"})"), ctx);
   check(!result.is_error && result.text == "(no output)", "bash: 空输出");
@@ -210,9 +212,16 @@ void test_bash() {
 
   result = bash.execute(Json::parse(R"({"command":"yes x | head -c 100000"})"), ctx);
   check(!result.is_error, "bash: 大输出成功");
-  check(result.text.find("输出已截断") != std::string::npos, "bash: 大输出截断");
+  check(result.text.find("Full output:") != std::string::npos, "bash: 大输出截断");
   check(result.text.size() < 100000, "bash: 截断后体积受限");
   check(!result.text.empty(), "bash: 大输出非空");
+  check(result.details.contains("fullOutputPath"), "bash: 完整输出路径");
+  check(result.details["truncation"].value("truncated", false), "bash: 截断 details");
+
+  result = bash.execute(Json::parse(R"({"command":"seq 1 3000"})"), ctx);
+  check(!result.is_error, "bash: 多行成功");
+  check(result.text.starts_with("1001\n"), "bash: 保留尾部 2000 行");
+  check(result.text.find("of 3000") != std::string::npos, "bash: 行数提示");
 }
 
 void test_glob() {
@@ -371,6 +380,105 @@ void test_grep() {
         "grep: 长行提示");
 }
 
+void test_edit_semantics() {
+  TempDir dir;
+  pi::tool::EditTool edit;
+  const auto ctx = context_for(dir.path);
+
+  // 两块 oldText 都针对原始文件匹配：第二块不应看到第一块的结果。
+  write_file(dir.path / "orig.txt", "one two three\n");
+  auto result = edit.execute(Json::parse(R"({"path":"orig.txt","edits":[
+      {"oldText":"one","newText":"two"},
+      {"oldText":"two","newText":"TWO"}]})"),
+                             ctx);
+  check(!result.is_error, "edit: 多块对原始文件匹配");
+  check(read_file(dir.path / "orig.txt") == "two TWO three\n", "edit: 原始匹配结果");
+
+  write_file(dir.path / "overlap.txt", "abcdef\n");
+  result = edit.execute(Json::parse(R"({"path":"overlap.txt","edits":[
+      {"oldText":"abcd","newText":"x"},
+      {"oldText":"cdef","newText":"y"}]})"),
+                        ctx);
+  check(result.is_error && result.text.find("overlap") != std::string::npos, "edit: 重叠区间报错");
+
+  write_file(dir.path / "crlf.txt", "a\r\nb\r\n");
+  result = edit.execute(
+      Json::parse(R"({"path":"crlf.txt","edits":[{"oldText":"a\nb","newText":"x\ny"}]})"), ctx);
+  check(!result.is_error, "edit: CRLF 文件成功");
+  check(read_file(dir.path / "crlf.txt") == "x\r\ny\r\n", "edit: 保留 CRLF");
+
+  write_file(dir.path / "bom.txt", "\xEF\xBB\xBFhello\n");
+  result = edit.execute(
+      Json::parse(R"({"path":"bom.txt","edits":[{"oldText":"hello","newText":"world"}]})"), ctx);
+  check(!result.is_error, "edit: BOM 文件成功");
+  check(read_file(dir.path / "bom.txt") == "\xEF\xBB\xBFworld\n", "edit: 保留 BOM");
+
+  write_file(dir.path / "same.txt", "abc\n");
+  result = edit.execute(
+      Json::parse(R"({"path":"same.txt","edits":[{"oldText":"abc","newText":"abc"}]})"), ctx);
+  check(result.is_error && result.text.find("No changes made") != std::string::npos,
+        "edit: 无变化报错");
+}
+
+void test_read_limits() {
+  TempDir dir;
+  pi::tool::ReadTool read;
+  const auto ctx = context_for(dir.path);
+
+  write_file(dir.path / "long_line.txt", std::string(60000, 'a') + "\n");
+  auto result = read.execute(Json::parse(R"({"path":"long_line.txt"})"), ctx);
+  check(!result.is_error, "read: 超长单行不报错");
+  check(result.text.find("exceeds 50.0KB limit") != std::string::npos, "read: 超长单行提示");
+  check(result.text.find("Use bash: sed -n") != std::string::npos, "read: 超长单行 bash 兜底");
+
+  std::string many;
+  for (int i = 0; i < 3000; ++i) {
+    many += "x\n";
+  }
+  write_file(dir.path / "many.txt", many);
+  result = read.execute(Json::parse(R"({"path":"many.txt"})"), ctx);
+  check(!result.is_error, "read: 多行成功");
+  check(result.text.find("[Showing lines 1-2000 of 3000. Use offset=2001 to continue.]") !=
+            std::string::npos,
+        "read: 2000 行截断");
+
+  std::string wide;
+  for (int i = 0; i < 1000; ++i) {
+    wide += std::string(99, 'y') + "\n";
+  }
+  write_file(dir.path / "wide.txt", wide);
+  result = read.execute(Json::parse(R"({"path":"wide.txt"})"), ctx);
+  check(!result.is_error, "read: 宽文件成功");
+  check(result.text.find("(50.0KB limit)") != std::string::npos, "read: 字节上限提示");
+
+  result = read.execute(Json::parse(R"({"path":"many.txt","offset":9999})"), ctx);
+  check(result.is_error && result.text.find("beyond end of file") != std::string::npos,
+        "read: offset 越界文案");
+}
+
+void test_truncate() {
+  using pi::tool::truncate_head;
+  using pi::tool::truncate_tail;
+
+  auto head = truncate_head("a\nb\nc", 2, 100);
+  check(head.truncated && head.content == "a\nb" && head.truncated_by == "lines",
+        "truncate: 头部行数");
+  check(head.total_lines == 3 && head.output_lines == 2, "truncate: 行数统计");
+
+  auto tail = truncate_tail("a\nb\nc", 2, 100);
+  check(tail.truncated && tail.content == "b\nc", "truncate: 尾部行数");
+
+  head = truncate_head("12345\n67890", 10, 7);
+  check(head.truncated && head.truncated_by == "bytes" && head.content == "12345",
+        "truncate: 字节上限");
+
+  head = truncate_head(std::string(20, 'x'), 10, 5);
+  check(head.first_line_exceeds_limit && head.content.empty(), "truncate: 首行超限");
+
+  tail = truncate_tail(std::string(20, 'x'), 10, 5);
+  check(tail.last_line_partial && tail.content == "xxxxx", "truncate: 单行尾部");
+}
+
 void test_live_agent() {
   const char* key = std::getenv("DEEPSEEK_API_KEY");
   const char* enabled = std::getenv("PI_CPP_LIVE_TESTS");
@@ -415,6 +523,9 @@ int main() {
   test_read();
   test_write();
   test_edit();
+  test_edit_semantics();
+  test_read_limits();
+  test_truncate();
   test_bash();
   test_glob();
   test_find();

@@ -16,17 +16,31 @@ namespace pi::tool {
 // 读取整个文件；失败时返回空串并填充 error。
 [[nodiscard]] std::string read_text_file(const std::filesystem::path& path, std::string& error);
 
-// 工具输出共用的字节上限（与 pi 一致）。
+// 工具输出共用的上限（与 pi 一致）。
+inline constexpr std::size_t kToolMaxLines = 2000;
 inline constexpr std::size_t kToolOutputMaxBytes = 50 * 1024;
 
 struct TruncatedHead {
   std::string content;
   bool truncated = false;
+  // "lines" 或 "bytes"。
+  std::string truncated_by;
+  std::size_t total_lines = 0;
   std::size_t total_bytes = 0;
+  std::size_t output_lines = 0;
+  std::size_t output_bytes = 0;
+  bool first_line_exceeds_limit = false;
+  bool last_line_partial = false;
 };
 
-// 保留前 max_bytes 字节，按整行裁剪；首行即超限时返回空串。
+// 保留前 max_lines 行 / max_bytes 字节（先到者生效），按整行裁剪。
 [[nodiscard]] TruncatedHead truncate_head(std::string_view text,
+                                          std::size_t max_lines = kToolMaxLines,
+                                          std::size_t max_bytes = kToolOutputMaxBytes);
+
+// 保留尾部 max_lines 行 / max_bytes 字节；单行超限时保留该行尾部。
+[[nodiscard]] TruncatedHead truncate_tail(std::string_view text,
+                                          std::size_t max_lines = kToolMaxLines,
                                           std::size_t max_bytes = kToolOutputMaxBytes);
 
 // 与 pi 一致的尺寸文案（50.0KB / 1.2MB）。

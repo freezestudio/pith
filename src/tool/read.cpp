@@ -4,21 +4,17 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <string>
 #include <utility>
 #include <vector>
 
 namespace pi::tool {
 
-namespace {
-
-constexpr int kDefaultLimit = 2000;
-
-} // namespace
-
 std::string_view ReadTool::description() const noexcept {
-  return "Read a text file. Returns raw content without line numbers. "
-         "Use offset/limit (1-based line numbers) for large files.";
+  return "Read the contents of a file. Output is truncated to 2000 lines or 50KB "
+         "(whichever is hit first). Use offset/limit for large files. When you need "
+         "the full file, continue with offset until complete.";
 }
 
 agent::Json ReadTool::parameters() const {
@@ -27,7 +23,7 @@ agent::Json ReadTool::parameters() const {
     "properties": {
       "path": {"type": "string", "description": "File path (absolute, ~/..., or relative to cwd)"},
       "offset": {"type": "integer", "description": "1-based first line to read (default 1)"},
-      "limit": {"type": "integer", "description": "Maximum number of lines to read (default 2000)"}
+      "limit": {"type": "integer", "description": "Maximum number of lines to read"}
     },
     "required": ["path"]
   })json");
@@ -65,12 +61,15 @@ agent::ToolResult ReadTool::execute(const agent::Json& arguments,
   }
 
   int offset = arguments.value("offset", 1);
-  int limit = arguments.value("limit", kDefaultLimit);
   if (offset < 1) {
     offset = 1;
   }
-  if (limit <= 0) {
-    limit = kDefaultLimit;
+
+  bool has_limit = false;
+  std::int64_t limit = 0;
+  if (const auto it = arguments.find("limit"); it != arguments.end() && it->is_number_integer()) {
+    has_limit = true;
+    limit = std::max<std::int64_t>(0, it->get<std::int64_t>());
   }
 
   const std::size_t total = lines.size();
@@ -78,21 +77,46 @@ agent::ToolResult ReadTool::execute(const agent::Json& arguments,
     return agent::ToolResult{"", false, agent::Json::object()};
   }
   if (static_cast<std::size_t>(offset) > total) {
-    return agent::ToolResult{"offset 超出文件行数（共 " + std::to_string(total) + " 行）", true,
-                             agent::Json::object()};
+    return agent::ToolResult{"Offset " + std::to_string(offset) + " is beyond end of file (" +
+                                 std::to_string(total) + " lines total)",
+                             true, agent::Json::object()};
   }
 
   const std::size_t begin = static_cast<std::size_t>(offset) - 1;
-  const std::size_t end = std::min(total, begin + static_cast<std::size_t>(limit));
+  const std::size_t end =
+      has_limit ? std::min(total, begin + static_cast<std::size_t>(limit)) : total;
 
-  std::string out;
+  std::string selected;
   for (std::size_t i = begin; i < end; ++i) {
-    out.append(data, lines[i].first, lines[i].second);
-    out.push_back('\n');
+    if (i != begin) {
+      selected.push_back('\n');
+    }
+    selected.append(data, lines[i].first, lines[i].second);
   }
-  if (end < total) {
-    out += "\n[" + std::to_string(total - end) +
+
+  const TruncatedHead truncation = truncate_head(selected);
+  std::string out;
+  if (truncation.first_line_exceeds_limit) {
+    out = "[Line " + std::to_string(offset) + " is " + format_size(lines[begin].second) +
+          ", exceeds " + format_size(kToolOutputMaxBytes) + " limit. Use bash: sed -n '" +
+          std::to_string(offset) + "p' " + raw_path + " | head -c " +
+          std::to_string(kToolOutputMaxBytes) + "]";
+  } else if (truncation.truncated) {
+    out = truncation.content;
+    const std::size_t end_display = begin + truncation.output_lines;
+    const std::size_t next_offset = end_display + 1;
+    out += "\n\n[Showing lines " + std::to_string(offset) + "-" + std::to_string(end_display) +
+           " of " + std::to_string(total);
+    if (truncation.truncated_by == "bytes") {
+      out += " (" + format_size(kToolOutputMaxBytes) + " limit)";
+    }
+    out += ". Use offset=" + std::to_string(next_offset) + " to continue.]";
+  } else if (has_limit && end < total) {
+    out = truncation.content;
+    out += "\n\n[" + std::to_string(total - end) +
            " more lines in file. Use offset=" + std::to_string(end + 1) + " to continue.]";
+  } else {
+    out = truncation.content;
   }
 
   return agent::ToolResult{std::move(out), false, agent::Json::object()};
