@@ -109,6 +109,7 @@ Ctrl-D 正常退出。
 - 运行中除 Ctrl-C 外不接收输入（暂不支持边跑边 steer；该能力在 RPC 模式可用）。
 - 不支持多行编辑；粘贴内容折叠为单行。
 - 不做 markdown 渲染与语法高亮。
-- 斜杠命令只实现 `/exit`、`/compact`、`/session`；会话切换、`/model` 等尚未实现。
+- 斜杠命令：`/exit`、`/compact`、`/session`，以及 skills（`/skill:name`）与 prompt templates（`/review`）。
+- 会话切换、`/model` 等尚未实现。
 - 历史输出无法在 resize 后重排（main-screen 的固有取舍）。
 - 暂不支持 Windows ConPTY；目标平台为 Linux/macOS 终端与 tmux。

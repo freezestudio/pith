@@ -1,0 +1,139 @@
+#include "provider/models.hpp"
+
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <vector>
+
+namespace {
+
+int g_failures = 0;
+
+void check(bool cond, const char* what) {
+  if (!cond) {
+    std::fprintf(stderr, "FAIL: %s\n", what);
+    ++g_failures;
+  }
+}
+
+struct TempDir {
+  std::filesystem::path path;
+
+  TempDir() {
+    path =
+        std::filesystem::temp_directory_path() / ("pi-models-test-" + std::to_string(std::rand()));
+    std::filesystem::create_directories(path);
+  }
+  ~TempDir() {
+    std::error_code ec;
+    std::filesystem::remove_all(path, ec);
+  }
+};
+
+void write_file(const std::filesystem::path& path, std::string_view content) {
+  std::filesystem::create_directories(path.parent_path());
+  std::ofstream out(path, std::ios::binary | std::ios::trunc);
+  out.write(content.data(), static_cast<std::streamsize>(content.size()));
+}
+
+void test_models() {
+  TempDir dir;
+  const auto agent = dir.path / "agent";
+  write_file(agent / "models.json", R"json({
+    "providers": {
+      "ollama": {
+        "baseUrl": "http://localhost:11434/v1",
+        "api": "openai-completions",
+        "apiKey": "ollama",
+        "models": [
+          {
+            "id": "qwen2.5-coder:7b",
+            "name": "Qwen Coder",
+            "contextWindow": 32768,
+            "maxTokens": 4096,
+            "reasoning": true,
+            "input": ["text", "image"],
+            "cost": {"input": 1.5, "output": 2.5, "cacheRead": 0.1, "cacheWrite": 0.2}
+          }
+        ]
+      },
+      "deepseek": {
+        "baseUrl": "https://proxy.example.com",
+        "apiKey": "$PI_TEST_MODEL_KEY"
+      }
+    }
+  })json");
+
+  setenv("PI_TEST_MODEL_KEY", "secret-key", 1);
+  std::vector<std::string> warnings;
+  const auto registry = pi::provider::ModelRegistry::load(agent, dir.path, warnings);
+  check(warnings.empty(), "models: 无警告");
+
+  const auto ollama = registry.resolve("ollama/qwen2.5-coder:7b", "");
+  check(ollama.model != nullptr, "models: 解析 provider/id");
+  if (ollama.model != nullptr) {
+    check(ollama.model->provider == "ollama", "models: provider");
+    check(ollama.model->context_window == 32768, "models: contextWindow");
+    check(ollama.model->max_tokens == 4096, "models: maxTokens");
+    check(ollama.model->reasoning, "models: reasoning");
+    check(ollama.model->image_input, "models: image input");
+    check(ollama.model->cost_input == 1.5, "models: cost");
+    check(ollama.thinking_level.empty(), "models: 非 thinking 后缀");
+  }
+
+  const auto deepseek = registry.resolve("deepseek-flash", "");
+  check(deepseek.model != nullptr, "models: 内置默认模型");
+  if (deepseek.model != nullptr) {
+    check(deepseek.model->base_url == "https://proxy.example.com", "models: provider baseUrl 覆盖");
+    check(deepseek.model->api_key == "secret-key", "models: $ENV apiKey");
+  }
+
+  const auto thinking = registry.resolve("deepseek-flash:high", "");
+  check(thinking.model != nullptr && thinking.thinking_level == "high", "models: thinking 后缀");
+
+  const auto fuzzy = registry.resolve("sonnet", "");
+  check(fuzzy.model != nullptr && fuzzy.model->provider == "anthropic", "models: 名称模糊匹配");
+
+  const auto search = registry.search("qwen");
+  check(search.size() == 1 && search[0]->id == "qwen2.5-coder:7b", "models: 搜索");
+
+  check(pi::provider::format_token_count(1'000'000) == "1M", "models: token 格式 M");
+  check(pi::provider::format_token_count(131'100) == "131.1K", "models: token 格式 K");
+
+  unsetenv("PI_TEST_MODEL_KEY");
+}
+
+void test_project_override() {
+  TempDir dir;
+  const auto agent = dir.path / "agent";
+  write_file(agent / "models.json", R"json({
+    "providers": {"custom": {"baseUrl": "http://a", "api": "openai-completions",
+      "models": [{"id": "m", "contextWindow": 1000}]}}
+  })json");
+  write_file(dir.path / ".pi" / "models.json", R"json({
+    "providers": {"custom": {"baseUrl": "http://b", "api": "openai-completions",
+      "models": [{"id": "m", "contextWindow": 2000}]}}
+  })json");
+
+  std::vector<std::string> warnings;
+  const auto registry = pi::provider::ModelRegistry::load(agent, dir.path, warnings);
+  const auto model = registry.resolve("custom/m", "");
+  check(model.model != nullptr && model.model->context_window == 2000, "models: 项目覆盖全局");
+  check(model.model != nullptr && model.model->base_url == "http://b", "models: 项目 baseUrl");
+}
+
+} // namespace
+
+int main() {
+  test_models();
+  test_project_override();
+
+  if (g_failures != 0) {
+    std::fprintf(stderr, "%d 项失败\n", g_failures);
+    return 1;
+  }
+  std::puts("models: all checks passed");
+  return 0;
+}

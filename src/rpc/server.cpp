@@ -71,6 +71,13 @@ double cost_of(const Json& message) {
   return total != cost->end() && total->is_number() ? total->get<double>() : 0.0;
 }
 
+std::string expand_message(std::string message, const context::Resources& resources) {
+  if (auto expanded = context::expand_input(message, resources)) {
+    return std::move(*expanded);
+  }
+  return message;
+}
+
 bool read_message(const Json& command, std::string& out, std::string& error) {
   const auto it = command.find("message");
   if (it == command.end() || !it->is_string()) {
@@ -83,9 +90,10 @@ bool read_message(const Json& command, std::string& out, std::string& error) {
 
 } // namespace
 
-Server::Server(agent::AgentLoop& loop, session::Session& session, Meta meta, std::istream& input,
-               std::ostream& output)
-    : loop_(loop), session_(session), meta_(std::move(meta)), input_(input), output_(output) {}
+Server::Server(agent::AgentLoop& loop, session::Session& session, context::Resources resources,
+               Meta meta, std::istream& input, std::ostream& output)
+    : loop_(loop), session_(session), resources_(std::move(resources)), meta_(std::move(meta)),
+      input_(input), output_(output) {}
 
 Server::~Server() {
   shutdown();
@@ -212,6 +220,8 @@ void Server::cmd_prompt(const Json& command, const std::string& id) {
     return;
   }
 
+  message = expand_message(std::move(message), resources_);
+
   std::string behavior;
   const auto behavior_it = command.find("streamingBehavior");
   if (behavior_it != command.end() && behavior_it->is_string()) {
@@ -250,6 +260,7 @@ void Server::cmd_steer(const Json& command, const std::string& id, bool follow_u
     return;
   }
 
+  message = expand_message(std::move(message), resources_);
   if (follow_up) {
     loop_.follow_up(std::move(message));
   } else {

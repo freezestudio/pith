@@ -30,14 +30,20 @@ pi --list-sessions
 |---|---|
 | `-p, --print` | print 模式（默认）；不会覆盖显式 `--mode json` |
 | `--mode <print\|json\|rpc\|tui>` | 输出模式；rpc 见 `docs/11-rpc模块.md`，tui 见 `docs/12-tui模块.md` |
-| `--api <openai\|anthropic>` | 协议，默认 `openai`（DeepSeek Chat Completions） |
-| `--model <id>` | 默认 `deepseek-flash` |
+| `--api <openai\|anthropic>` | 协议；默认由模型元数据决定 |
+| `--provider <name>` | provider 过滤 |
+| `--model <id\|provider/id>` | 模型，支持 `:thinking` 与模糊匹配 |
+| `--list-models[=search]` | 列出可用模型 |
 | `--base-url <url>` | 默认 `https://api.deepseek.com` |
 | `--api-key <key>` | 默认读环境变量 `DEEPSEEK_API_KEY` |
 | `--system-prompt <text>` | 替换默认 system preamble |
 | `--append-system-prompt <text>` | 追加系统提示，可重复 |
 | `--system <text>` | `--append-system-prompt` 的旧别名 |
 | `--no-context-files`, `-nc` | 不加载 AGENTS.md / CLAUDE.md |
+| `--skill <path>` | 加载 skill 文件/目录（可重复） |
+| `--no-skills`, `-ns` | 关闭 skills 发现 |
+| `--prompt-template <path>` | 加载模板（可重复） |
+| `--no-prompt-templates`, `-np` | 关闭模板发现 |
 | `--no-thinking` | 关闭思考模式 |
 | `--effort <low\|high\|max>` | 思考强度，默认 `high` |
 | `--max-turns <n>` | agent 最大轮数，默认 50 |

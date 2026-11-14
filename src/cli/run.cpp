@@ -4,6 +4,9 @@
 #include "agent/loop.hpp"
 #include "cli/paths.hpp"
 #include "cli/runtime.hpp"
+#include "context/prompt.hpp"
+#include "context/resources.hpp"
+#include "provider/models.hpp"
 #include "provider/provider.hpp"
 #include "rpc/run.hpp"
 #include "session/store.hpp"
@@ -13,6 +16,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <iomanip>
 #include <iostream>
 #include <memory>
 #include <string>
@@ -54,6 +58,28 @@ std::string assistant_text_of(const pi::agent::Json& message) {
   return text;
 }
 
+void print_models(const std::filesystem::path& agent_dir, const std::filesystem::path& cwd,
+                  const std::string& search) {
+  std::vector<std::string> warnings;
+  const pi::provider::ModelRegistry registry =
+      pi::provider::ModelRegistry::load(agent_dir, cwd, warnings);
+  for (const auto& warning : warnings) {
+    std::cerr << "pi: " << warning << '\n';
+  }
+
+  std::cout << std::left << std::setw(12) << "provider" << std::setw(30) << "model" << std::right
+            << std::setw(8) << "context" << std::setw(9) << "max-out" << std::left << "  "
+            << std::setw(9) << "thinking" << "images" << '\n';
+  for (const auto* model : registry.search(search)) {
+    std::cout << std::left << std::setw(12) << model->provider << std::setw(30) << model->id
+              << std::right << std::setw(8)
+              << pi::provider::format_token_count(model->context_window) << std::setw(9)
+              << pi::provider::format_token_count(model->max_tokens) << std::left << "  "
+              << std::setw(9) << (model->reasoning ? "yes" : "no")
+              << (model->image_input ? "yes" : "no") << '\n';
+  }
+}
+
 } // namespace
 
 int run_cli(const Options& options) {
@@ -76,7 +102,8 @@ int run_cli(const Options& options) {
   }
   // 无 prompt 且两端都是终端：默认进入交互界面（pi 的默认行为）。
   if (options.mode == "print" && !options.print_forced && options.prompt.empty() &&
-      !options.list_sessions && ::isatty(STDIN_FILENO) == 1 && ::isatty(STDOUT_FILENO) == 1) {
+      !options.list_sessions && !options.list_models && ::isatty(STDIN_FILENO) == 1 &&
+      ::isatty(STDOUT_FILENO) == 1) {
     return tui::run(options);
   }
 
@@ -85,6 +112,11 @@ int run_cli(const Options& options) {
 
   const std::filesystem::path session_dir =
       options.session_dir.empty() ? default_session_dir() : options.session_dir;
+
+  if (options.list_models) {
+    print_models(pi::context::default_agent_dir(), cwd, options.list_models_search);
+    return 0;
+  }
 
   if (options.list_sessions) {
     for (const auto& path : list_sessions(session_dir, cwd)) {
@@ -106,6 +138,10 @@ int run_cli(const Options& options) {
   auto runtime = build_runtime(options, exit_code);
   if (!runtime) {
     return exit_code;
+  }
+
+  if (auto expanded = pi::context::expand_input(prompt, runtime->resources)) {
+    prompt = std::move(*expanded);
   }
 
   pi::agent::AgentLoop loop(*runtime->provider, *runtime->session, *runtime->tools,

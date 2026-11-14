@@ -1,0 +1,164 @@
+# models / skills / prompt templates
+
+> M4 的前半部分：模型注册表、模型选择 CLI、skills 与 prompt templates。
+> provider 扩展（OpenAI Responses/Google）与 MCP 仍未实现。
+
+## 一、模型注册表
+
+### 来源与优先级
+
+1. 内置默认模型（deepseek-flash、deepseek-v4-pro、claude-sonnet-4-5）
+2. `~/.pi/agent/models.json`（或 `PI_CODING_AGENT_DIR`）
+3. `<cwd>/.pi/models.json`（同名 provider 覆盖前者）
+
+### 支持的 models.json 子集
+
+```json
+{
+  "providers": {
+    "ollama": {
+      "baseUrl": "http://localhost:11434/v1",
+      "api": "openai-completions",
+      "apiKey": "ollama",
+      "models": [
+        {
+          "id": "qwen2.5-coder:7b",
+          "name": "Qwen Coder",
+          "contextWindow": 32768,
+          "maxTokens": 4096,
+          "reasoning": true,
+          "input": ["text", "image"],
+          "cost": {"input": 1.5, "output": 2.5, "cacheRead": 0.1, "cacheWrite": 0.2}
+        }
+      ]
+    },
+    "deepseek": {
+      "baseUrl": "https://proxy.example.com",
+      "apiKey": "$DEEPSEEK_PROXY_KEY"
+    }
+  }
+}
+```
+
+- `api` 只支持 `openai-completions` 与 `anthropic-messages`；其他值会跳过并打印警告。
+- provider 无 `models` 时，只覆盖已知 provider 的 `baseUrl` / `apiKey`。
+- `apiKey` 支持字面量、`$ENV`、`${ENV}`；不支持 `!command`。
+- 模型字段：`id`、`name`、`api`、`baseUrl`、`reasoning`、`contextWindow`、`maxTokens`、
+  `input`（text/image）、`cost`。
+- 未知字段忽略；不支持的 api 模型不进入注册表。
+
+### 选择与优先级
+
+| 来源 | 优先级 |
+|---|---|
+| `--api-key` | 最高 |
+| models.json 的 `apiKey` | 次之 |
+| 环境变量（DEEPSEEK/ANTHROPIC/OPENAI） | 最后 |
+
+`--base-url`、`--api` 显式设置时覆盖模型元数据。上下文窗口默认取模型的
+`contextWindow`，可用 `--context-window` 覆盖。
+
+### CLI
+
+```bash
+pi --list-models
+pi --list-models=sonnet
+pi --provider anthropic --model claude-sonnet-4-5
+pi --model deepseek/deepseek-flash:high
+```
+
+- `--model` 支持精确 ID、`provider/id`、id/name 子串与 `:thinking` 后缀。
+- `--provider` 只过滤 provider；未给 `--model` 时选该 provider 的第一个模型。
+- `--list-models` 输出 provider / model / context / max-out / thinking / images。
+
+## 二、Skills
+
+### 发现位置
+
+- `~/.pi/agent/skills/`
+  - `<name>/SKILL.md`
+  - 或直接的 `*.md`
+- `<cwd>/.pi/skills/`
+- `--skill <path>`（文件或目录，可重复）
+
+frontmatter：
+
+```markdown
+---
+name: pdf-tools
+description: Extract text and tables from PDF files.
+---
+
+# PDF tools
+...
+```
+
+- `name` 缺省用目录名/文件名；`description` 缺省取正文第一行。
+- 同名 skill 后加载的覆盖先加载的。
+- `--no-skills` / `-ns` 关闭发现。
+
+system prompt 增加 `<skills>` section，只包含 name/description/location，提示模型在任务
+匹配时用 read 读取 SKILL.md。
+
+### 强制加载
+
+TUI / print / RPC 的 prompt 支持：
+
+```
+/skill:pdf-tools 重点看表格
+```
+
+展开为：
+
+```text
+<skill name="pdf-tools" location="/path/SKILL.md">
+...正文...
+</skill>
+
+重点看表格
+```
+
+## 三、Prompt Templates
+
+### 发现位置
+
+- `~/.pi/agent/prompts/*.md`
+- `<cwd>/.pi/prompts/*.md`
+- `--prompt-template <path>`（文件或目录，可重复）
+
+```markdown
+---
+description: Review staged changes
+argument-hint: "[focus]"
+---
+Review the staged changes. Focus on ${1:-correctness}.
+All args: $@.
+```
+
+- 命令名 = 文件名去掉 `.md`。
+- 支持 `$1`…`$N`、`$@` / `$ARGUMENTS`、`${N:-default}`、`${@:-default}`。
+- 参数按空白拆分，支持单/双引号。
+- `--no-prompt-templates` / `-np` 关闭发现。
+
+TUI / print / RPC 中输入 `/review src/api` 会在发送前展开为模板正文。未知 `/command`
+保持原样交给 agent。
+
+## 四、测试
+
+```bash
+./build/tests/test_models
+./build/tests/test_resources
+ctest --test-dir build --output-on-failure
+```
+
+覆盖：models.json 合并/项目覆盖、`$ENV`、provider/id、thinking 后缀、模糊匹配、
+`--list-models` 搜索、skills frontmatter、模板参数替换、`/skill:` 展开、显式路径。
+
+## 五、限制
+
+- 尚未实现 provider 扩展（OpenAI Responses、Google、Bedrock 等）。
+- models.json 的 `modelOverrides`、`compat`、`headers`、OAuth、`!command` 未实现。
+- 没有模型切换 UI（`/model`）与 `--models` 循环；TUI 中模型固定为启动时选择。
+- skills/templates 不跟随 Pi packages；没有 `/reload`。
+- 项目 `.pi` 资源未做 trust 门控。
+- MCP 未实现。

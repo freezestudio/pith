@@ -10,6 +10,7 @@
 // stdout 只写协议记录；诊断信息走 stderr。
 
 #include "agent/loop.hpp"
+#include "context/resources.hpp"
 #include "session/store.hpp"
 
 #include <atomic>
@@ -36,8 +37,8 @@ struct Meta {
 
 class Server {
 public:
-  Server(agent::AgentLoop& loop, session::Session& session, Meta meta, std::istream& input,
-         std::ostream& output);
+  Server(agent::AgentLoop& loop, session::Session& session, context::Resources resources, Meta meta,
+         std::istream& input, std::ostream& output);
   ~Server();
 
   Server(const Server&) = delete;
@@ -73,6 +74,7 @@ private:
 
   agent::AgentLoop& loop_;
   session::Session& session_;
+  context::Resources resources_;
   Meta meta_;
   std::istream& input_;
   std::ostream& output_;

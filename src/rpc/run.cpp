@@ -35,16 +35,18 @@ int run(const cli::Options& options) {
   meta.cwd = runtime->cwd.native();
   meta.session_file = runtime->session_path.native();
   meta.session_id = runtime->session->header().id;
-  meta.provider = options.api == "anthropic" ? "anthropic" : "deepseek";
-  meta.model = options.model;
-  meta.base_url = options.base_url;
-  meta.api = options.api == "anthropic" ? "anthropic-messages" : "openai-completions";
+  meta.provider = runtime->model.provider;
+  meta.model = runtime->model.id;
+  meta.base_url = options.base_url_set ? options.base_url : runtime->model.base_url;
+  meta.api = options.api_set
+                 ? (options.api == "anthropic" ? "anthropic-messages" : "openai-completions")
+                 : runtime->model.api;
   meta.thinking_level = options.thinking ? options.effort : "off";
 
   g_active_loop.store(&loop, std::memory_order_relaxed);
   std::signal(SIGINT, on_sigint);
 
-  Server server(loop, *runtime->session, std::move(meta), std::cin, std::cout);
+  Server server(loop, *runtime->session, runtime->resources, std::move(meta), std::cin, std::cout);
   const int result = server.serve();
 
   g_active_loop.store(nullptr, std::memory_order_relaxed);

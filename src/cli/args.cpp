@@ -73,6 +73,23 @@ ParseResult parse_args(int argc, char** argv) {
       options.list_sessions = true;
       continue;
     }
+    if (arg == "--list-models") {
+      options.list_models = true;
+      continue;
+    }
+    if (arg.rfind("--list-models=", 0) == 0) {
+      options.list_models = true;
+      options.list_models_search = arg.substr(std::string_view{"--list-models="}.size());
+      continue;
+    }
+    if (arg == "--no-skills" || arg == "-ns") {
+      options.load_skills = false;
+      continue;
+    }
+    if (arg == "--no-prompt-templates" || arg == "-np") {
+      options.load_prompt_templates = false;
+      continue;
+    }
     if (arg == "--no-thinking") {
       options.thinking = false;
       continue;
@@ -107,24 +124,35 @@ ParseResult parse_args(int argc, char** argv) {
       if (matched < 0) {
         return result;
       }
+      options.api_set = true;
+      continue;
+    }
+    if ((matched = take_value("--provider", options.provider)) != 0) {
+      if (matched < 0) {
+        return result;
+      }
+      options.provider_set = true;
       continue;
     }
     if ((matched = take_value("--model", options.model)) != 0) {
       if (matched < 0) {
         return result;
       }
+      options.model_set = true;
       continue;
     }
     if ((matched = take_value("--base-url", options.base_url)) != 0) {
       if (matched < 0) {
         return result;
       }
+      options.base_url_set = true;
       continue;
     }
     if ((matched = take_value("--api-key", options.api_key)) != 0) {
       if (matched < 0) {
         return result;
       }
+      options.api_key_set = true;
       continue;
     }
     if ((matched = take_value("--system", options.system)) != 0) {
@@ -200,6 +228,7 @@ ParseResult parse_args(int argc, char** argv) {
           result.error = "--context-window 必须是整数";
           return result;
         }
+        options.context_window_set = true;
         continue;
       }
       if ((matched = take_value("--reserve-tokens", text)) != 0) {
@@ -230,6 +259,20 @@ ParseResult parse_args(int argc, char** argv) {
           result.error = "--max-retries 必须是整数";
           return result;
         }
+        continue;
+      }
+      if ((matched = take_value("--skill", text)) != 0) {
+        if (matched < 0) {
+          return result;
+        }
+        options.skill_paths.push_back(text);
+        continue;
+      }
+      if ((matched = take_value("--prompt-template", text)) != 0) {
+        if (matched < 0) {
+          return result;
+        }
+        options.prompt_template_paths.push_back(text);
         continue;
       }
     }
@@ -282,15 +325,22 @@ std::string help_text() {
   -p, --print             一次性执行并输出最终回答（默认）
   --mode <print|json|rpc|tui>
                           输出模式；rpc/tui 分别见 docs/11、docs/12
-  --api <openai|anthropic>  provider 协议，默认 openai
-  --model <id>            模型，默认 deepseek-flash
-  --base-url <url>        API 地址，默认 https://api.deepseek.com
-  --api-key <key>         API key，默认读 DEEPSEEK_API_KEY
+  --api <openai|anthropic>  provider 协议，默认由模型决定
+  --provider <name>       provider 过滤（models.json / 内置）
+  --model <id|provider/id> 模型，支持 :thinking 后缀与模糊匹配
+  --list-models[=search]  列出模型
+  --base-url <url>        API 地址（覆盖 models.json）
+  --api-key <key>         API key（覆盖 models.json / 环境变量）
   --system-prompt <text>  替换默认 system preamble
   --append-system-prompt <text>
                           追加系统提示（可重复）
   --system <text>         追加系统提示（--append-system-prompt 的别名）
   --no-context-files, -nc 不加载 AGENTS.md / CLAUDE.md
+  --skill <path>          加载 skill 文件或目录（可重复）
+  --no-skills, -ns        关闭 skills 发现
+  --prompt-template <path> 加载 prompt 模板（可重复）
+  --no-prompt-templates, -np
+                          关闭模板发现
   --no-thinking           关闭思考模式
   --effort <low|high|max> 思考强度，默认 high
   --max-turns <n>         最大轮数，默认 50

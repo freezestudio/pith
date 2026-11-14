@@ -33,10 +33,12 @@ add_library(pi_core STATIC
   src/cli/selftest.cpp
   src/context/compaction.cpp
   src/context/prompt.cpp
+  src/context/resources.cpp
   src/context/tokens.cpp
   src/context/transcript.cpp
   src/provider/anthropic.cpp
   src/provider/http.cpp
+  src/provider/models.cpp
   src/provider/openai.cpp
   src/provider/retry.cpp
   src/provider/types.cpp

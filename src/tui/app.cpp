@@ -128,9 +128,10 @@ std::string tool_preview(const agent::Json& message) {
 
 } // namespace
 
-App::App(agent::AgentLoop& loop, session::Session& session, std::string model,
-         std::filesystem::path cwd)
-    : loop_(loop), session_(session), model_(std::move(model)), cwd_(std::move(cwd)) {
+App::App(agent::AgentLoop& loop, session::Session& session, context::Resources resources,
+         std::string model, std::filesystem::path cwd)
+    : loop_(loop), session_(session), resources_(std::move(resources)), model_(std::move(model)),
+      cwd_(std::move(cwd)) {
   color_ = std::getenv("NO_COLOR") == nullptr;
 }
 
@@ -345,7 +346,7 @@ void App::submit() {
   if (editor_.empty()) {
     return;
   }
-  const std::string text = editor_.take();
+  std::string text = editor_.take();
   if (text == "/exit" || text == "/quit") {
     quit_ = true;
     return;
@@ -381,6 +382,10 @@ void App::submit() {
     (void)outcome;
     redraw_prompt();
     return;
+  }
+
+  if (auto expanded = context::expand_input(text, resources_)) {
+    text = std::move(*expanded);
   }
 
   running_ = true;

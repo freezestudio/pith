@@ -90,6 +90,22 @@ void test_basic_args() {
   result = parse({"--no-context-files", "hi"});
   check(!result.options.load_context_files, "args: no-context-files");
 
+  result = parse({"--provider", "deepseek", "--model", "deepseek-v4-pro", "hi"});
+  check(result.options.provider_set && result.options.provider == "deepseek", "args: provider");
+  check(result.options.model_set && result.options.model == "deepseek-v4-pro", "args: model set");
+  check(result.options.api_set == false, "args: api 未显式设置");
+
+  result = parse({"--list-models", "--list-models=sonnet"});
+  check(result.options.list_models && result.options.list_models_search == "sonnet",
+        "args: list-models 搜索");
+
+  result = parse({"--skill", "a", "--skill", "b", "--prompt-template", "t", "--no-skills",
+                  "--no-prompt-templates"});
+  check(result.options.skill_paths.size() == 2, "args: skill 路径");
+  check(result.options.prompt_template_paths.size() == 1, "args: 模板路径");
+  check(!result.options.load_skills && !result.options.load_prompt_templates,
+        "args: 关闭 skills/templates");
+
   result = parse({"--session", "/tmp/a.jsonl", "hi"});
   check(result.options.session_path == "/tmp/a.jsonl", "args: session");
 

@@ -1,0 +1,62 @@
+#pragma once
+
+// 模型注册表：内置 DeepSeek/Anthropic 默认值 + ~/.pi/agent/models.json 与 .pi/models.json。
+//
+// models.json 只实现核心字段：providers.<id>.{baseUrl,api,apiKey,models[]}，
+// 每个 model 支持 id/name/api/baseUrl/reasoning/contextWindow/maxTokens/input/cost。
+
+#include <cstdint>
+#include <filesystem>
+#include <string>
+#include <vector>
+
+namespace pi::provider {
+
+struct ModelInfo {
+  std::string id;
+  std::string name;
+  std::string provider;
+  // openai-completions / anthropic-messages
+  std::string api = "openai-completions";
+  std::string base_url;
+  std::string api_key;
+  bool reasoning = false;
+  bool image_input = false;
+  std::int64_t context_window = 128'000;
+  std::int64_t max_tokens = 16'384;
+  double cost_input = 0.0;
+  double cost_output = 0.0;
+  double cost_cache_read = 0.0;
+  double cost_cache_write = 0.0;
+};
+
+struct ModelResolveResult {
+  const ModelInfo* model = nullptr;
+  // --model 的 :thinking 后缀。
+  std::string thinking_level;
+};
+
+class ModelRegistry {
+public:
+  // 内置模型 + agent dir / project 的 models.json。
+  [[nodiscard]] static ModelRegistry load(const std::filesystem::path& agent_dir,
+                                          const std::filesystem::path& cwd,
+                                          std::vector<std::string>& warnings);
+
+  [[nodiscard]] const std::vector<ModelInfo>& all() const noexcept { return models_; }
+
+  // pattern：精确 ID、provider/id、或大小写不敏感的 id/name 子串；可带 :thinking。
+  [[nodiscard]] ModelResolveResult resolve(const std::string& pattern,
+                                           const std::string& provider_filter) const;
+
+  [[nodiscard]] std::vector<const ModelInfo*> search(const std::string& query) const;
+
+private:
+  [[nodiscard]] const ModelInfo* find(std::string_view provider, std::string_view id) const;
+
+  std::vector<ModelInfo> models_;
+};
+
+[[nodiscard]] std::string format_token_count(std::int64_t tokens);
+
+} // namespace pi::provider

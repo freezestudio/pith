@@ -124,6 +124,24 @@ std::string render_rules(const std::vector<ToolInfo>& tools) {
   return tagged("rules", body);
 }
 
+std::string render_skills(const std::vector<SkillPromptInfo>& skills) {
+  if (skills.empty()) {
+    return {};
+  }
+  std::string body =
+      "The following skills provide specialized instructions for specific tasks.\n"
+      "Use the read tool to load a skill's file when the task matches its description.\n"
+      "Resolve relative paths against the skill's directory (parent of SKILL.md). Use absolute "
+      "paths in tool calls.\n\n<available_skills>";
+  for (const auto& skill : skills) {
+    body += "\n  <skill>\n    <name>" + skill.name + "</name>\n    <description>" +
+            skill.description + "</description>\n    <location>" + skill.location +
+            "</location>\n  </skill>";
+  }
+  body += "\n</available_skills>";
+  return tagged("skills", body);
+}
+
 std::string render_project_context(const std::vector<ContextFile>& files) {
   if (files.empty()) {
     return {};
@@ -259,6 +277,10 @@ Prompt build_prompt(const PromptOptions& options) {
     if (auto section = render_project_context(prompt.context_files); !section.empty()) {
       prompt.sections.emplace_back("project_context", std::move(section));
     }
+  }
+
+  if (auto skills = render_skills(options.skills); !skills.empty()) {
+    prompt.sections.emplace_back("skills", std::move(skills));
   }
 
   std::string cwd = options.cwd.generic_string();

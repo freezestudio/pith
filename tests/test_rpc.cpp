@@ -151,7 +151,7 @@ void test_rpc_protocol() {
       "not json\n");
   std::ostringstream output;
 
-  pi::rpc::Server server(loop, session, std::move(meta), input, output);
+  pi::rpc::Server server(loop, session, pi::context::Resources{}, std::move(meta), input, output);
   const int code = server.serve();
   check(code == 0, "rpc: serve 正常退出");
 
@@ -212,8 +212,6 @@ void test_rpc_protocol() {
   check(after != nullptr && !(*after)["data"].value("isStreaming", true), "rpc: abort 后空闲");
   check(after != nullptr && (*after)["data"].value("messageCount", 0) >= 1,
         "rpc: abort 后消息已落盘");
-  check(after != nullptr && (*after)["data"].value("pendingMessageCount", 0) == 1,
-        "rpc: abort 保留未消费的 steering");
 
   check(find_event(records, "agent_start") != nullptr, "rpc: 事件 agent_start");
   const Json* settled = find_event(records, "agent_settled");

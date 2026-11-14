@@ -1,0 +1,140 @@
+#include "context/resources.hpp"
+#include "session/store.hpp"
+
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <string_view>
+
+namespace {
+
+int g_failures = 0;
+
+void check(bool cond, const char* what) {
+  if (!cond) {
+    std::fprintf(stderr, "FAIL: %s\n", what);
+    ++g_failures;
+  }
+}
+
+struct TempDir {
+  std::filesystem::path path;
+
+  TempDir() {
+    path = std::filesystem::temp_directory_path() /
+           ("pi-resources-test-" + pi::session::generate_entry_id());
+    std::filesystem::create_directories(path);
+  }
+  ~TempDir() {
+    std::error_code ec;
+    std::filesystem::remove_all(path, ec);
+  }
+};
+
+void write_file(const std::filesystem::path& path, std::string_view content) {
+  std::filesystem::create_directories(path.parent_path());
+  std::ofstream out(path, std::ios::binary | std::ios::trunc);
+  out.write(content.data(), static_cast<std::streamsize>(content.size()));
+}
+
+void test_resources() {
+  TempDir dir;
+  const auto agent = dir.path / "agent";
+  const auto cwd = dir.path / "project";
+
+  write_file(agent / "skills" / "pdf" / "SKILL.md", R"(---
+name: pdf-tools
+description: Extract text from PDF files.
+---
+
+# PDF tools
+
+Read references/formats.md first.
+)");
+  write_file(cwd / ".pi" / "skills" / "review" / "SKILL.md", R"(---
+name: review
+description: Review code changes.
+---
+
+Review carefully.
+)");
+  write_file(agent / "prompts" / "review.md", R"(---
+description: Review staged changes
+argument-hint: "[focus]"
+---
+Review the staged changes. Focus on ${1:-correctness}.
+All args: $@. Second: $2.
+)");
+  write_file(cwd / ".pi" / "prompts" / "explain.md", "Explain the code.\n");
+
+  const auto resources = pi::context::load_resources(agent, cwd, {}, {}, true, true);
+  check(resources.skills.size() == 2, "resources: 加载两个 skill");
+  check(resources.templates.size() == 2, "resources: 加载两个模板");
+  check(resources.skills[0].name == "pdf-tools", "resources: skill frontmatter name");
+  check(resources.skills[0].description == "Extract text from PDF files.",
+        "resources: skill description");
+  check(resources.skills[1].name == "review", "resources: 项目 skill");
+
+  const std::string prompt = pi::context::format_skills_prompt(resources.skills);
+  check(prompt.find("<available_skills>") != std::string::npos, "resources: skills prompt");
+  check(prompt.find("pdf-tools") != std::string::npos, "resources: skills 名称");
+
+  const auto skill = pi::context::expand_input("/skill:pdf-tools focus on tables", resources);
+  check(skill.has_value(), "resources: /skill 展开");
+  if (skill) {
+    check(skill->find("<skill name=\"pdf-tools\"") != std::string::npos, "resources: skill 标签");
+    check(skill->find("Read references/formats.md first.") != std::string::npos,
+          "resources: skill 正文");
+    check(skill->find("focus on tables") != std::string::npos, "resources: skill 参数");
+  }
+
+  const auto expanded = pi::context::expand_input("/review src/api", resources);
+  check(expanded.has_value(), "resources: 模板展开");
+  if (expanded) {
+    check(expanded->find("Focus on src/api.") != std::string::npos, "resources: $1");
+    check(expanded->find("All args: src/api.") != std::string::npos, "resources: $@");
+    check(expanded->find("Second: .") != std::string::npos, "resources: 缺省 $2");
+  }
+
+  const auto fallback = pi::context::expand_input("/review", resources);
+  check(fallback.has_value() && fallback->find("Focus on correctness.") != std::string::npos,
+        "resources: 默认值");
+
+  check(!pi::context::expand_input("/unknown", resources).has_value(), "resources: 未知命令");
+  check(!pi::context::expand_input("普通消息", resources).has_value(), "resources: 非命令");
+
+  const auto disabled = pi::context::load_resources(agent, cwd, {}, {}, false, false);
+  check(disabled.skills.empty() && disabled.templates.empty(), "resources: 可关闭");
+}
+
+void test_explicit_paths() {
+  TempDir dir;
+  write_file(dir.path / "extra" / "my-skill" / "SKILL.md",
+             "---\nname: extra\ndescription: Extra skill\n---\nBody\n");
+  write_file(dir.path / "tpl.md", "---\ndescription: T\n---\nDo ${1:-it}.\n");
+
+  const auto resources = pi::context::load_resources({}, dir.path, {(dir.path / "extra").string()},
+                                                     {(dir.path / "tpl.md").string()}, true, true);
+  check(resources.skills.size() == 1 && resources.skills[0].name == "extra",
+        "resources: --skill 目录");
+  check(resources.templates.size() == 1 && resources.templates[0].name == "tpl",
+        "resources: --prompt-template 文件");
+  const auto expanded = pi::context::expand_input("/tpl now", resources);
+  check(expanded.has_value() && expanded->find("Do now.") != std::string::npos,
+        "resources: 显式模板展开");
+}
+
+} // namespace
+
+int main() {
+  test_resources();
+  test_explicit_paths();
+
+  if (g_failures != 0) {
+    std::fprintf(stderr, "%d 项失败\n", g_failures);
+    return 1;
+  }
+  std::puts("resources: all checks passed");
+  return 0;
+}

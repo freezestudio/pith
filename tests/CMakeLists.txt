@@ -41,3 +41,11 @@ add_test(NAME context COMMAND test_context)
 add_executable(test_compaction test_compaction.cpp)
 target_link_libraries(test_compaction PRIVATE pi_core)
 add_test(NAME compaction COMMAND test_compaction)
+
+add_executable(test_models test_models.cpp)
+target_link_libraries(test_models PRIVATE pi_core)
+add_test(NAME models COMMAND test_models)
+
+add_executable(test_resources test_resources.cpp)
+target_link_libraries(test_resources PRIVATE pi_core)
+add_test(NAME resources COMMAND test_resources)

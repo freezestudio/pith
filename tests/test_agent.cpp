@@ -290,6 +290,24 @@ void test_bad_arguments() {
   check(session.active_branch()[2]->message().is_error(), "bad args: 标记错误");
 }
 
+void test_clear_queue() {
+  TempDir dir;
+  auto session = pi::session::Session::create(dir.path / "queue.jsonl", "/tmp");
+  ToolRegistry tools;
+  MockProvider provider;
+  provider.handler = [](const ChatRequest&, const std::atomic_bool*) { return text_reply("ok"); };
+  AgentLoop loop(provider, session, tools, AgentOptions{});
+
+  loop.steer("steer-1");
+  loop.follow_up("follow-1");
+  check(loop.queued_count() == 2, "queue: 两条排队");
+  const auto cleared = loop.clear_queue();
+  check(cleared.steering.size() == 1 && cleared.steering[0] == "steer-1", "queue: 返回 steering");
+  check(cleared.follow_up.size() == 1 && cleared.follow_up[0] == "follow-1",
+        "queue: 返回 followUp");
+  check(loop.queued_count() == 0, "queue: 清空");
+}
+
 void test_steering_interrupts_tools() {
   TempDir dir;
   auto session = pi::session::Session::create(dir.path / "steer.jsonl", "/tmp");
@@ -543,6 +561,7 @@ int main() {
   test_tool_round_trip();
   test_unknown_tool();
   test_bad_arguments();
+  test_clear_queue();
   test_steering_interrupts_tools();
   test_follow_up();
   test_abort();

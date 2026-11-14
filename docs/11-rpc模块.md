@@ -39,7 +39,7 @@ pi --mode rpc --session /tmp/demo.jsonl --cwd ./repo
 | `follow_up` | `message` 必填，加入 follow-up 队列 |
 | `abort` | 中止当前任务，等待空闲后返回 |
 | `clear_queue` | 清空两个队列并返回文本 |
-| `get_state` | 模型、thinking、isStreaming、会话路径/ID、消息数、待处理数、contextTokens/contextWindow、自动压缩开关 |
+| `get_state` | 模型元数据（来自 models.json）、thinking、isStreaming、会话路径/ID、消息数、待处理数、contextTokens/contextWindow、自动压缩开关 |
 | `get_messages` | 当前会话全部 message |
 | `get_last_assistant_text` | 最后一条有文本的 assistant 消息，无则 `null` |
 | `get_session_stats` | 消息计数、tool 调用数、token 与 cost、contextUsage 百分比 |

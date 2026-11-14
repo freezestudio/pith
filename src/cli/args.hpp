@@ -4,6 +4,7 @@
 
 #include <filesystem>
 #include <string>
+#include <vector>
 
 namespace pi::cli {
 
@@ -15,20 +16,35 @@ struct Options {
   bool print_forced = false;
   // openai（Chat Completions）或 anthropic（Messages）。
   std::string api = "openai";
+  std::string provider;
 
   std::filesystem::path session_path;
   bool continue_latest = false;
   bool list_sessions = false;
+  bool list_models = false;
+  std::string list_models_search;
 
   std::string model = "deepseek-flash";
   std::string base_url = "https://api.deepseek.com";
   std::string api_key; // 空则读 DEEPSEEK_API_KEY
+  // 是否由 CLI 显式提供；models.json 只在其未设置时生效。
+  bool model_set = false;
+  bool provider_set = false;
+  bool api_set = false;
+  bool base_url_set = false;
+  bool api_key_set = false;
+  bool context_window_set = false;
   // 追加到 system prompt（--system / --append-system-prompt）。
   std::string system;
   // 替换默认 preamble（--system-prompt）。
   std::string system_prompt;
   // 是否加载 AGENTS.md / CLAUDE.md。
   bool load_context_files = true;
+  // skills / prompt templates。
+  bool load_skills = true;
+  bool load_prompt_templates = true;
+  std::vector<std::string> skill_paths;
+  std::vector<std::string> prompt_template_paths;
   bool thinking = true;
   std::string effort = "high";
   int max_turns = 50;

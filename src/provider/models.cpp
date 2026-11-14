@@ -1,0 +1,341 @@
+#include "provider/models.hpp"
+
+#include "provider/types.hpp"
+
+#include <algorithm>
+#include <cctype>
+#include <cstdio>
+#include <cstdlib>
+#include <fstream>
+#include <iterator>
+#include <string_view>
+#include <unordered_map>
+
+namespace pi::provider {
+
+namespace {
+
+using Json = provider::Json;
+
+std::string lowercase(std::string_view text) {
+  std::string out{text};
+  std::transform(out.begin(), out.end(), out.begin(),
+                 [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+  return out;
+}
+
+bool is_supported_api(const std::string& api) {
+  return api == "openai-completions" || api == "anthropic-messages";
+}
+
+std::string resolve_secret(std::string value) {
+  if (value.starts_with("$$")) {
+    return "$" + value.substr(2);
+  }
+  if (value.starts_with("${") && value.ends_with("}")) {
+    const std::string name = value.substr(2, value.size() - 3);
+    const char* env = std::getenv(name.c_str());
+    return env == nullptr ? std::string{} : std::string{env};
+  }
+  if (value.starts_with("$") && value.size() > 1) {
+    const char* env = std::getenv(value.c_str() + 1);
+    return env == nullptr ? std::string{} : std::string{env};
+  }
+  return value;
+}
+
+std::int64_t number_or(const Json& object, const char* key, std::int64_t fallback) {
+  const auto it = object.find(key);
+  return it != object.end() && it->is_number() ? it->get<std::int64_t>() : fallback;
+}
+
+double double_or(const Json& object, const char* key, double fallback) {
+  const auto it = object.find(key);
+  return it != object.end() && it->is_number() ? it->get<double>() : fallback;
+}
+
+std::string string_or(const Json& object, const char* key, std::string fallback = {}) {
+  const auto it = object.find(key);
+  return it != object.end() && it->is_string() ? it->get<std::string>() : std::move(fallback);
+}
+
+struct ProviderDefaults {
+  std::string base_url;
+  std::string api;
+  std::string env_key;
+};
+
+const std::unordered_map<std::string, ProviderDefaults>& provider_defaults() {
+  static const std::unordered_map<std::string, ProviderDefaults> defaults = {
+      {"deepseek", {"https://api.deepseek.com", "openai-completions", "DEEPSEEK_API_KEY"}},
+      {"anthropic", {"https://api.anthropic.com", "anthropic-messages", "ANTHROPIC_API_KEY"}},
+      {"openai", {"https://api.openai.com/v1", "openai-completions", "OPENAI_API_KEY"}},
+  };
+  return defaults;
+}
+
+void add_builtin_defaults(std::vector<ModelInfo>& models) {
+  models.push_back(ModelInfo{.id = "deepseek-flash",
+                             .name = "deepseek-flash",
+                             .provider = "deepseek",
+                             .api = "openai-completions",
+                             .base_url = "https://api.deepseek.com",
+                             .reasoning = true,
+                             .image_input = true,
+                             .context_window = 1'000'000,
+                             .max_tokens = 384'000});
+  models.push_back(ModelInfo{.id = "deepseek-v4-pro",
+                             .name = "deepseek-v4-pro",
+                             .provider = "deepseek",
+                             .api = "openai-completions",
+                             .base_url = "https://api.deepseek.com",
+                             .reasoning = true,
+                             .image_input = false,
+                             .context_window = 1'000'000,
+                             .max_tokens = 384'000});
+  models.push_back(ModelInfo{.id = "claude-sonnet-4-5",
+                             .name = "Claude Sonnet 4.5",
+                             .provider = "anthropic",
+                             .api = "anthropic-messages",
+                             .base_url = "https://api.anthropic.com",
+                             .reasoning = true,
+                             .image_input = true,
+                             .context_window = 200'000,
+                             .max_tokens = 64'000});
+}
+
+ModelInfo model_from_json(const Json& value, const std::string& provider,
+                          const std::string& provider_base, const std::string& provider_api,
+                          const std::string& provider_key, std::vector<std::string>& warnings) {
+  ModelInfo model;
+  model.provider = provider;
+  model.id = string_or(value, "id");
+  model.name = string_or(value, "name", model.id);
+  model.api = string_or(value, "api", provider_api);
+  model.base_url = string_or(value, "baseUrl", provider_base);
+  model.api_key = provider_key;
+  model.reasoning = value.value("reasoning", false);
+  model.context_window = number_or(value, "contextWindow", 128'000);
+  model.max_tokens = number_or(value, "maxTokens", 16'384);
+
+  if (const auto input = value.find("input"); input != value.end() && input->is_array()) {
+    for (const auto& item : *input) {
+      if (item.is_string() && item.get<std::string>() == "image") {
+        model.image_input = true;
+      }
+    }
+  }
+  if (const auto cost = value.find("cost"); cost != value.end() && cost->is_object()) {
+    model.cost_input = double_or(*cost, "input", 0.0);
+    model.cost_output = double_or(*cost, "output", 0.0);
+    model.cost_cache_read = double_or(*cost, "cacheRead", 0.0);
+    model.cost_cache_write = double_or(*cost, "cacheWrite", 0.0);
+  }
+  if (!is_supported_api(model.api)) {
+    warnings.push_back("models.json: 跳过 " + provider + "/" + model.id +
+                       "（不支持的 api: " + model.api + "）");
+    model.id.clear();
+  }
+  return model;
+}
+
+void apply_provider_file(std::vector<ModelInfo>& models, const std::filesystem::path& path,
+                         std::vector<std::string>& warnings) {
+  std::ifstream in(path, std::ios::binary);
+  if (!in) {
+    return;
+  }
+  Json root;
+  try {
+    root = Json::parse(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+  } catch (const std::exception& e) {
+    warnings.push_back(path.generic_string() + ": JSON 解析失败: " + e.what());
+    return;
+  }
+  const auto providers = root.find("providers");
+  if (providers == root.end() || !providers->is_object()) {
+    return;
+  }
+
+  for (auto it = providers->begin(); it != providers->end(); ++it) {
+    if (!it->is_object()) {
+      continue;
+    }
+    const std::string provider = it.key();
+    const Json& config = *it;
+    const auto defaults_it = provider_defaults().find(provider);
+    const bool known = defaults_it != provider_defaults().end();
+
+    std::string base_url =
+        string_or(config, "baseUrl", known ? defaults_it->second.base_url : std::string{});
+    std::string api = string_or(config, "api", known ? defaults_it->second.api : std::string{});
+    std::string api_key = resolve_secret(string_or(config, "apiKey"));
+    if (api_key.empty() && known) {
+      const char* env = std::getenv(defaults_it->second.env_key.c_str());
+      api_key = env == nullptr ? std::string{} : std::string{env};
+    }
+
+    if (base_url.empty()) {
+      warnings.push_back("models.json: provider " + provider + " 缺少 baseUrl");
+      continue;
+    }
+    if (!api.empty() && !is_supported_api(api)) {
+      warnings.push_back("models.json: provider " + provider + " 使用不支持的 api: " + api);
+      continue;
+    }
+
+    const auto list = config.find("models");
+    if (list == config.end() || !list->is_array()) {
+      // 只覆盖已知 provider 的 baseUrl/apiKey。
+      for (auto& model : models) {
+        if (model.provider == provider) {
+          model.base_url = base_url;
+          if (!api.empty()) {
+            model.api = api;
+          }
+          if (!api_key.empty()) {
+            model.api_key = api_key;
+          }
+        }
+      }
+      continue;
+    }
+
+    for (const auto& entry : *list) {
+      if (!entry.is_object() || string_or(entry, "id").empty()) {
+        continue;
+      }
+      ModelInfo model = model_from_json(entry, provider, base_url, api, api_key, warnings);
+      if (model.id.empty()) {
+        continue;
+      }
+      bool replaced = false;
+      for (auto& existing : models) {
+        if (existing.provider == model.provider && existing.id == model.id) {
+          existing = std::move(model);
+          replaced = true;
+          break;
+        }
+      }
+      if (!replaced) {
+        models.push_back(std::move(model));
+      }
+    }
+  }
+}
+
+} // namespace
+
+ModelRegistry ModelRegistry::load(const std::filesystem::path& agent_dir,
+                                  const std::filesystem::path& cwd,
+                                  std::vector<std::string>& warnings) {
+  ModelRegistry registry;
+  add_builtin_defaults(registry.models_);
+
+  if (!agent_dir.empty()) {
+    apply_provider_file(registry.models_, agent_dir / "models.json", warnings);
+  }
+  if (!cwd.empty()) {
+    apply_provider_file(registry.models_, cwd / ".pi" / "models.json", warnings);
+  }
+  return registry;
+}
+
+const ModelInfo* ModelRegistry::find(std::string_view provider, std::string_view id) const {
+  for (const auto& model : models_) {
+    if (model.provider == provider && model.id == id) {
+      return &model;
+    }
+  }
+  return nullptr;
+}
+
+ModelResolveResult ModelRegistry::resolve(const std::string& pattern,
+                                          const std::string& provider_filter) const {
+  ModelResolveResult result;
+  std::string query = pattern;
+  const std::size_t colon = query.rfind(':');
+  if (colon != std::string::npos && colon + 1 < query.size()) {
+    const std::string level = query.substr(colon + 1);
+    if (level == "off" || level == "minimal" || level == "low" || level == "medium" ||
+        level == "high" || level == "xhigh" || level == "max") {
+      result.thinking_level = level;
+      query = query.substr(0, colon);
+    }
+  }
+
+  std::string provider = provider_filter;
+  std::string id = query;
+  if (const std::size_t slash = query.find('/'); slash != std::string::npos) {
+    provider = query.substr(0, slash);
+    id = query.substr(slash + 1);
+  }
+
+  if (!provider.empty()) {
+    if (const ModelInfo* exact = find(provider, id); exact != nullptr) {
+      result.model = exact;
+      return result;
+    }
+  } else {
+    for (const auto& model : models_) {
+      if (model.id == id) {
+        result.model = &model;
+        return result;
+      }
+    }
+  }
+
+  const std::string needle = lowercase(id);
+  for (const auto& model : models_) {
+    if (!provider.empty() && model.provider != provider) {
+      continue;
+    }
+    if (lowercase(model.id).find(needle) != std::string::npos ||
+        lowercase(model.name).find(needle) != std::string::npos) {
+      result.model = &model;
+      return result;
+    }
+  }
+  return result;
+}
+
+std::vector<const ModelInfo*> ModelRegistry::search(const std::string& query) const {
+  std::vector<const ModelInfo*> out;
+  const std::string needle = lowercase(query);
+  for (const auto& model : models_) {
+    if (needle.empty() || lowercase(model.provider).find(needle) != std::string::npos ||
+        lowercase(model.id).find(needle) != std::string::npos ||
+        lowercase(model.name).find(needle) != std::string::npos) {
+      out.push_back(&model);
+    }
+  }
+  return out;
+}
+
+std::string format_token_count(std::int64_t tokens) {
+  constexpr double kKi = 1000.0;
+  constexpr double kMi = 1'000'000.0;
+  char buffer[32];
+  if (static_cast<double>(tokens) >= kMi) {
+    std::snprintf(buffer, sizeof(buffer), "%.1fM", static_cast<double>(tokens) / kMi);
+  } else if (static_cast<double>(tokens) >= kKi) {
+    std::snprintf(buffer, sizeof(buffer), "%.1fK", static_cast<double>(tokens) / kKi);
+  } else {
+    std::snprintf(buffer, sizeof(buffer), "%lld", static_cast<long long>(tokens));
+  }
+  std::string text = buffer;
+  if (const std::size_t dot = text.find('.'); dot != std::string::npos) {
+    std::size_t end = dot + 1;
+    while (end < text.size() && std::isdigit(static_cast<unsigned char>(text[end])) != 0) {
+      ++end;
+    }
+    const std::string_view fraction{text.data() + dot + 1, end - dot - 1};
+    if (!fraction.empty() &&
+        std::all_of(fraction.begin(), fraction.end(), [](char c) { return c == '0'; })) {
+      text.erase(dot, end - dot);
+    }
+  }
+  return text;
+}
+
+} // namespace pi::provider

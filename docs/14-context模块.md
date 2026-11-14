@@ -14,6 +14,7 @@
 | `rules` | 工具使用规则（read/edit/write 等）+ 通用规则 |
 | `addendum` | `--system` / `--append-system-prompt` 追加内容（可选） |
 | `project_context` | `AGENTS.md` / `CLAUDE.md` 内容（可选） |
+| `skills` | 可用 skills 的 name/description/location（可选） |
 | `cwd` | 当前工作目录 |
 
 - `preamble` 为无标签文本，其余 section 用同名标签包裹，例如：

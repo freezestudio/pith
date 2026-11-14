@@ -26,6 +26,12 @@ struct ToolInfo {
   std::vector<std::string> guidelines;
 };
 
+struct SkillPromptInfo {
+  std::string name;
+  std::string description;
+  std::string location;
+};
+
 struct PromptOptions {
   std::filesystem::path cwd;
   // 空表示 ~/.pi/agent（可用 PI_CODING_AGENT_DIR 覆盖）。
@@ -36,6 +42,7 @@ struct PromptOptions {
   std::string append_system;
   bool load_context_files = true;
   std::vector<ToolInfo> tools;
+  std::vector<SkillPromptInfo> skills;
 };
 
 struct Prompt {

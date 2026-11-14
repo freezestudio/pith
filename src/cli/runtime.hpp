@@ -5,6 +5,8 @@
 
 #include "agent/loop.hpp"
 #include "cli/args.hpp"
+#include "context/resources.hpp"
+#include "provider/models.hpp"
 #include "provider/provider.hpp"
 #include "session/store.hpp"
 #include "tool/builtin.hpp"
@@ -18,6 +20,8 @@ namespace pi::cli {
 struct Runtime {
   std::filesystem::path cwd;
   std::filesystem::path session_path;
+  provider::ModelInfo model;
+  context::Resources resources;
   std::unique_ptr<session::Session> session;
   std::unique_ptr<provider::Provider> provider;
   std::unique_ptr<agent::ToolRegistry> tools;

@@ -4,6 +4,7 @@
 // 不使用 alt-screen，历史输出留在终端 scrollback 中。
 
 #include "agent/loop.hpp"
+#include "context/resources.hpp"
 #include "session/store.hpp"
 #include "tui/key_parser.hpp"
 #include "tui/line_editor.hpp"
@@ -19,8 +20,8 @@ namespace pi::tui {
 
 class App {
 public:
-  App(agent::AgentLoop& loop, session::Session& session, std::string model,
-      std::filesystem::path cwd);
+  App(agent::AgentLoop& loop, session::Session& session, context::Resources resources,
+      std::string model, std::filesystem::path cwd);
   ~App();
 
   App(const App&) = delete;
@@ -48,6 +49,7 @@ private:
 
   agent::AgentLoop& loop_;
   session::Session& session_;
+  context::Resources resources_;
   std::string model_;
   std::filesystem::path cwd_;
 
