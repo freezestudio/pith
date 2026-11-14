@@ -131,6 +131,7 @@ pith @README.md "总结这个项目"
 | `/fork` / `/clone` | 复制当前会话并切换（保留模型与 thinking） |
 | `/name [name]` | 查看或设置会话名；`/name ` 清空 |
 | `/sessions` | 列出当前目录最近会话（只读） |
+| `/export [path]` | 导出会话：默认 HTML；`.jsonl` 后缀复制原始会话；支持引号路径 |
 
 ### 自定义键位
 

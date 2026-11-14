@@ -2,6 +2,7 @@
 
 #include "cli/paths.hpp"
 #include "context/compaction.hpp"
+#include "session/export_html.hpp"
 #include "tui/clipboard.hpp"
 #include "tui/external_editor.hpp"
 #include "util/image.hpp"
@@ -1616,6 +1617,54 @@ void App::submit() {
             std::to_string(tokens) + "/" + std::to_string(window) + " (" + std::to_string(percent) +
             "%)  \u00b7  auto-compact=" + (loop_.options().compaction.enabled ? "on" : "off"),
         c_dim()));
+    command_handled = true;
+    return;
+  }
+
+  if (command == "/export" || command.rfind("/export ", 0) == 0) {
+    std::string raw = command.size() > 7 ? trim_copy(command.substr(7)) : std::string{};
+    if (!raw.empty() && (raw.front() == '"' || raw.front() == '\'')) {
+      const char quote = raw.front();
+      raw.erase(0, 1);
+      const std::size_t close = raw.find(quote);
+      if (close != std::string::npos) {
+        raw.resize(close);
+      }
+    }
+    if (raw == "~" || raw.rfind("~/", 0) == 0) {
+      if (const char* home = std::getenv("HOME"); home != nullptr) {
+        raw = std::string{home} + raw.substr(1);
+      }
+    }
+
+    std::filesystem::path output;
+    if (raw.empty()) {
+      output = cwd_ / ("pith-session-" + runtime_.session_path.stem().string() + ".html");
+    } else {
+      output = raw;
+      if (output.is_relative()) {
+        output = cwd_ / output;
+      }
+    }
+
+    try {
+      if (output.extension() == ".jsonl") {
+        std::error_code ec;
+        std::filesystem::create_directories(output.parent_path(), ec);
+        std::filesystem::copy_file(runtime_.session_path, output,
+                                   std::filesystem::copy_options::overwrite_existing, ec);
+        if (ec) {
+          emit_line(paint("\u2717 导出失败: " + ec.message(), c_error()));
+        } else {
+          emit_line(paint("\u2713 Session exported to: " + output.native(), c_success()));
+        }
+      } else {
+        const auto path = session::export_html(session_, output);
+        emit_line(paint("\u2713 Session exported to: " + path.native(), c_success()));
+      }
+    } catch (const std::exception& e) {
+      emit_line(paint("\u2717 导出失败: " + std::string{e.what()}, c_error()));
+    }
     command_handled = true;
     return;
   }

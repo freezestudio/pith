@@ -191,6 +191,7 @@ std::vector<CompletionItem> builtin_commands() {
       {"/session", "/session", "Show session info and stats", false},
       {"/tree", "/tree", "Show session tree", false},
       {"/sessions", "/sessions", "List sessions for the current directory", false},
+      {"/export", "/export", "[path] — Export session HTML or .jsonl", false},
       {"/resume", "/resume", "Resume another session (picker)", false},
       {"/new", "/new", "Start a new session", false},
       {"/fork", "/fork", "Fork the current session", false},
