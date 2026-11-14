@@ -1,4 +1,4 @@
-# provider：OpenAI / Anthropic / Gemini / Responses / Azure
+# provider：OpenAI / Anthropic / Gemini / Responses / Azure / Bedrock
 
 > 目标：一次对话的完整链路——请求编码、流式解码、工具调用增量拼接、usage 统计，并把结果转成 pi 会话格式。
 > 两个实现都只依赖 libcurl 与已有的 SSE 解析器，不引入 HTTP 库。
@@ -13,6 +13,7 @@
 | Google Gemini | `POST` | `https://generativelanguage.googleapis.com/v1beta/models/{model}:streamGenerateContent?alt=sse` |
 | Azure OpenAI Completions | `POST` | `{base}/chat/completions?api-version=v1` |
 | Azure OpenAI Responses | `POST` | `{base}/responses?api-version=v1` |
+| AWS Bedrock | `POST` | `https://bedrock-runtime.{region}.amazonaws.com/model/{model}/converse-stream` |
 
 模型：内置 `deepseek-flash`、`deepseek-v4-pro`、`claude-sonnet-4-5`、`gemini-2.5-pro`；
 其他模型通过 `models.json` 配置，`api` 可选
@@ -26,6 +27,7 @@
 - Google：`x-goog-api-key: <key>`
 - OpenAI Responses：`Authorization: Bearer <key>`
 - Azure：`api-key: <key>`；base 通常为 `https://<resource>.openai.azure.com/openai/v1`
+- Bedrock：AWS SigV4（`AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY`/可选 session token）
 
 ## 二、流式格式差异
 
@@ -61,6 +63,17 @@
 - baseUrl 可由 models.json、`AZURE_OPENAI_BASE_URL` 或 `AZURE_OPENAI_RESOURCE_NAME` 提供。
 - 当前只支持 v1 风格（deployment 放在请求体 `model`）；旧的
   `/openai/deployments/<name>/...` 路径未实现。
+
+### AWS Bedrock
+
+- 使用 Converse / ConverseStream API，请求体为 `system`/`messages`/`toolConfig`/`inferenceConfig`。
+- 工具：assistant `toolUse` → user `toolResult`；连续 toolResult 合并到同一 user turn。
+- 响应是 AWS eventstream 二进制分帧（不是 SSE）：解析 `contentBlockStart`、
+  `contentBlockDelta`、`messageStop`、`metadata` 与异常事件。
+- 凭证：环境变量或 `~/.aws/credentials` 的 profile（`AWS_PROFILE`），
+  region 取 `AWS_REGION`/`AWS_DEFAULT_REGION`/`~/.aws/config`。
+- 自包含 SHA-256/HMAC + SigV4，不依赖 OpenSSL。
+- 模型通过 models.json 配置，`api: "bedrock-converse-stream"`，可带 `region`。
 
 ### OpenAI Responses
 
@@ -172,10 +185,11 @@ live anthropic：thinking=51 字节, 工具=get_weather {"city": "上海"}
 ## 七、已知限制
 
 - 重试已实现（408/409/429/5xx/网络）；流中已交付数据后不重试。
+- Bedrock 只实现 Converse；InvokeModel、Anthropic 原生 Bedrock 请求体未做。
 - 不计算 cost（DeepSeek 无价格接口）。
 - 图片输入已按 OpenAI/Anthropic/Gemini 编码，但尚未用真实图片回归。
 - Gemini 暂不发送 `thinkingConfig`（thinkingBudget），由服务端默认；`thoughtSignature` 暂不回放。
 - OpenAI Responses 的 reasoning 只发送 `effort`，未处理加密 reasoning item 回放。
-- Bedrock、OAuth 与更多 provider 未实现；Azure 只支持 v1 风格。
+- OAuth 与更多 provider 未实现；Azure 只支持 v1 风格。
 - 代理依赖 libcurl 的 `https_proxy` 环境变量。
 - 非 2xx 响应体最多保留 64 KiB。

@@ -39,6 +39,7 @@ add_library(pi_core STATIC
   src/mcp/client.cpp
   src/provider/anthropic.cpp
   src/provider/azure.cpp
+  src/provider/bedrock.cpp
   src/provider/google.cpp
   src/provider/http.cpp
   src/provider/models.cpp
@@ -67,6 +68,8 @@ add_library(pi_core STATIC
   src/tui/line_editor.cpp
   src/tui/run.cpp
   src/tui/terminal.cpp
+  src/util/aws_sign.cpp
+  src/util/crypto.cpp
   src/util/sse.cpp
   src/util/utf8.cpp)
 

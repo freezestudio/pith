@@ -106,6 +106,11 @@ struct Config {
   std::int64_t max_retry_delay_ms{60'000};
   // Azure OpenAI v1 API 版本（默认 v1）。
   std::string api_version{"v1"};
+  // AWS Bedrock
+  std::string region;
+  std::string aws_access_key;
+  std::string aws_secret_key;
+  std::string aws_session_token;
 };
 
 enum class Api {
@@ -114,7 +119,8 @@ enum class Api {
   OpenAiResponses,
   GoogleGenerativeAi,
   AzureOpenAiCompletions,
-  AzureOpenAiResponses
+  AzureOpenAiResponses,
+  AwsBedrock
 };
 
 class Provider {
@@ -130,6 +136,7 @@ public:
 [[nodiscard]] std::unique_ptr<Provider> make_responses_provider(Config config);
 [[nodiscard]] std::unique_ptr<Provider> make_azure_completions_provider(Config config);
 [[nodiscard]] std::unique_ptr<Provider> make_azure_responses_provider(Config config);
+[[nodiscard]] std::unique_ptr<Provider> make_bedrock_provider(Config config);
 [[nodiscard]] std::unique_ptr<Provider> make_anthropic_provider(Config config);
 [[nodiscard]] std::unique_ptr<Provider> make_provider(Api api, Config config);
 

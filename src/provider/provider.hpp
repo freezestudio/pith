@@ -4,6 +4,7 @@
 
 #include "provider/anthropic.hpp"
 #include "provider/azure.hpp"
+#include "provider/bedrock.hpp"
 #include "provider/google.hpp"
 #include "provider/http.hpp"
 #include "provider/openai.hpp"

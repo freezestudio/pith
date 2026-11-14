@@ -14,6 +14,9 @@ namespace pi::cli {
 namespace {
 
 std::string canonical_api(std::string api) {
+  if (api == "bedrock") {
+    return "bedrock-converse-stream";
+  }
   if (api == "google") {
     return "google-generative-ai";
   }
@@ -47,12 +50,18 @@ bool prepare_provider(const Options& options, const provider::ModelInfo& model, 
     out.api = provider::Api::AzureOpenAiCompletions;
   } else if (api == "azure-openai-responses") {
     out.api = provider::Api::AzureOpenAiResponses;
+  } else if (api == "bedrock-converse-stream") {
+    out.api = provider::Api::AwsBedrock;
   } else {
     out.api = provider::Api::OpenAiCompletions;
   }
 
-  std::string api_key = options.api_key_set ? options.api_key : model.api_key;
-  if (api_key.empty()) {
+  const bool uses_aws = api == "bedrock-converse-stream";
+  std::string api_key;
+  if (!uses_aws) {
+    api_key = options.api_key_set ? options.api_key : model.api_key;
+  }
+  if (!uses_aws && api_key.empty()) {
     const char* env_name = api == "anthropic-messages"     ? "ANTHROPIC_API_KEY"
                            : api == "google-generative-ai" ? "GOOGLE_API_KEY"
                            : api == "azure-openai-completions" || api == "azure-openai-responses"
@@ -73,7 +82,7 @@ bool prepare_provider(const Options& options, const provider::ModelInfo& model, 
       }
     }
   }
-  if (api_key.empty()) {
+  if (!uses_aws && api_key.empty()) {
     error = "缺少 API key（--api-key、models.json 或对应环境变量）";
     return false;
   }
@@ -87,6 +96,7 @@ bool prepare_provider(const Options& options, const provider::ModelInfo& model, 
                                                       : "https://api.deepseek.com";
   }
   out.config.api_key = std::move(api_key);
+  out.config.region = model.region;
   out.config.model = model.id;
   out.config.provider = model.provider;
   out.config.max_retries = options.max_retries;

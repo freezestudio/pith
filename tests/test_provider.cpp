@@ -1,5 +1,6 @@
 #include "provider/anthropic.hpp"
 #include "provider/azure.hpp"
+#include "provider/bedrock.hpp"
 #include "provider/google.hpp"
 #include "provider/openai.hpp"
 #include "provider/relay.hpp"
@@ -653,6 +654,35 @@ void test_relay_provider() {
   check(relay.chat(request).text == "two", "relay: 切换 provider");
 }
 
+std::string be32(std::uint32_t value) {
+  std::string out(4, '\0');
+  out[0] = static_cast<char>((value >> 24) & 0xFF);
+  out[1] = static_cast<char>((value >> 16) & 0xFF);
+  out[2] = static_cast<char>((value >> 8) & 0xFF);
+  out[3] = static_cast<char>(value & 0xFF);
+  return out;
+}
+
+std::string bedrock_frame(const std::string& event_type, const std::string& payload) {
+  std::string headers;
+  const std::string name = ":event-type";
+  headers.push_back(static_cast<char>(name.size()));
+  headers += name;
+  headers.push_back(static_cast<char>(7));
+  headers += std::string(1, static_cast<char>((event_type.size() >> 8) & 0xFF)) +
+             std::string(1, static_cast<char>(event_type.size() & 0xFF));
+  headers += event_type;
+  const std::uint32_t total = 12 + static_cast<std::uint32_t>(headers.size() + payload.size() + 4);
+  std::string frame;
+  frame += be32(total);
+  frame += be32(static_cast<std::uint32_t>(headers.size()));
+  frame += be32(0);
+  frame += headers;
+  frame += payload;
+  frame += be32(0);
+  return frame;
+}
+
 void test_azure_http() {
   Config config;
   config.api_key = "azkey";
@@ -694,6 +724,39 @@ void test_azure_http() {
     check(raw.find("/openai/v1/responses?api-version=v1") != std::string::npos,
           "azure responses: url");
   }
+}
+
+void test_bedrock_http() {
+  std::string stream;
+  stream += bedrock_frame("messageStart", R"({"role":"assistant"})");
+  stream += bedrock_frame("contentBlockDelta",
+                          R"({"contentBlockIndex":0,"delta":{"text":"bedrock ok"}})");
+  stream += bedrock_frame("messageStop", R"({"stopReason":"end_turn"})");
+
+  LocalHttpServer server(
+      {HttpReply{200, stream, "Content-Type: application/vnd.amazon.eventstream\r\n"}});
+  Config config;
+  config.base_url = "http://127.0.0.1:" + std::to_string(server.port());
+  config.model = "test-model";
+  config.provider = "amazon-bedrock";
+  config.region = "us-east-1";
+  config.aws_access_key = "AKIDEXAMPLE";
+  config.aws_secret_key = "secret";
+  config.timeout_ms = 5000;
+  config.max_retries = 0;
+
+  auto provider = pi::provider::make_bedrock_provider(config);
+  ChatRequest request;
+  request.messages.push_back(user_text("hi"));
+  request.thinking = false;
+  request.effort.clear();
+
+  const auto result = provider->chat(request);
+  check(result.text == "bedrock ok", "bedrock: 文本");
+  check(result.api == "bedrock-converse-stream", "bedrock: api");
+  const std::string raw = server.last_request();
+  check(raw.find("/model/test-model/converse-stream") != std::string::npos, "bedrock: url");
+  check(raw.find("Authorization: AWS4-HMAC-SHA256") != std::string::npos, "bedrock: sigv4");
 }
 
 void test_retry_helpers() {
@@ -865,6 +928,7 @@ int main() {
   test_new_providers_http();
   test_relay_provider();
   test_azure_http();
+  test_bedrock_http();
   test_retry_helpers();
   test_provider_retry();
   test_live();

@@ -30,7 +30,7 @@ pi --list-sessions
 |---|---|
 | `-p, --print` | print 模式（默认）；不会覆盖显式 `--mode json` |
 | `--mode <print\|json\|rpc\|tui>` | 输出模式；rpc 见 `docs/11-rpc模块.md`，tui 见 `docs/12-tui模块.md` |
-| `--api <openai\|anthropic\|openai-responses\|google\|azure-*>` | 协议；默认由模型元数据决定 |
+| `--api <openai\|anthropic\|openai-responses\|google\|azure-*\|bedrock>` | 协议；默认由模型元数据决定 |
 | `--provider <name>` | provider 过滤 |
 | `--model <id\|provider/id>` | 模型，支持 `:thinking` 与模糊匹配 |
 | `--list-models[=search]` | 列出可用模型 |

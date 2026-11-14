@@ -75,6 +75,7 @@ const std::unordered_map<std::string, ProviderDefaults>& provider_defaults() {
       {"google",
        {"https://generativelanguage.googleapis.com", "google-generative-ai", "GOOGLE_API_KEY"}},
       {"azure", {"", "azure-openai-responses", "AZURE_OPENAI_API_KEY"}},
+      {"amazon-bedrock", {"", "bedrock-converse-stream", "AWS_ACCESS_KEY_ID"}},
   };
   return defaults;
 }
@@ -128,6 +129,7 @@ ModelInfo model_from_json(const Json& value, const std::string& provider,
   model.api = string_or(value, "api", provider_api);
   model.base_url = string_or(value, "baseUrl", provider_base);
   model.api_key = provider_key;
+  model.region = string_or(value, "region");
   model.reasoning = value.value("reasoning", false);
   model.context_window = number_or(value, "contextWindow", 128'000);
   model.max_tokens = number_or(value, "maxTokens", 16'384);

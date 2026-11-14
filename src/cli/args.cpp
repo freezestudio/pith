@@ -347,7 +347,7 @@ std::string help_text() {
   -p, --print             一次性执行并输出最终回答（默认）
   --mode <print|json|rpc|tui>
                           输出模式；rpc/tui 分别见 docs/11、docs/12
-  --api <openai|anthropic|openai-responses|google|azure-*>
+  --api <openai|anthropic|openai-responses|google|azure-*|bedrock>
                           协议，默认由模型决定
   --provider <name>       provider 过滤（models.json / 内置）
   --model <id|provider/id> 模型，支持 :thinking 后缀与模糊匹配

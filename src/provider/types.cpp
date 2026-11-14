@@ -121,6 +121,8 @@ std::unique_ptr<Provider> make_provider(Api api, Config config) {
     return make_azure_completions_provider(std::move(config));
   case Api::AzureOpenAiResponses:
     return make_azure_responses_provider(std::move(config));
+  case Api::AwsBedrock:
+    return make_bedrock_provider(std::move(config));
   }
   throw std::invalid_argument("未知的 provider API");
 }
