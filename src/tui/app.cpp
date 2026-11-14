@@ -400,14 +400,21 @@ void App::erase_footer_locked() {
   at_line_start_ = true;
 }
 
-std::vector<std::string> App::footer_lines(std::size_t width, std::size_t& cursor_column) {
+std::vector<std::string> App::footer_lines(std::size_t width, std::size_t& cursor_column,
+                                           std::vector<FooterHit>* hits) {
   std::vector<std::string> lines;
+  const auto push = [&](std::string line, FooterHit hit = {}) {
+    lines.push_back(std::move(line));
+    if (hits != nullptr) {
+      hits->push_back(hit);
+    }
+  };
   std::string rule;
   rule.reserve(width * 3);
   for (std::size_t i = 0; i < width; ++i) {
     rule += "\u2500";
   }
-  lines.push_back(paint(rule, c_dim()));
+  push(paint(rule, c_dim()));
 
   const std::string& text = editor_.text();
   const std::size_t cursor = editor_.cursor();
@@ -430,8 +437,8 @@ std::vector<std::string> App::footer_lines(std::size_t width, std::size_t& curso
     used += cell;
     end += decoded.length;
   }
-  lines.push_back(" " + std::string{text.substr(start, end - start)});
-  lines.push_back(paint(rule, c_dim()));
+  push(" " + std::string{text.substr(start, end - start)});
+  push(paint(rule, c_dim()));
 
   if (!completion_.items.empty()) {
     const std::size_t visible = std::min<std::size_t>(completion_.items.size(), 6);
@@ -446,11 +453,12 @@ std::vector<std::string> App::footer_lines(std::size_t width, std::size_t& curso
       if (!item.description.empty()) {
         line += "  " + item.description;
       }
-      lines.push_back(paint(clip_display(line, width), selected ? c_accent() : c_dim()));
+      push(paint(clip_display(line, width), selected ? c_accent() : c_dim()),
+           FooterHit{FooterHit::Kind::Completion, i});
     }
-    lines.push_back(paint("  (" + std::to_string(completion_.selected + 1) + "/" +
-                              std::to_string(completion_.items.size()) + ")",
-                          c_dim()));
+    push(paint("  (" + std::to_string(completion_.selected + 1) + "/" +
+                   std::to_string(completion_.items.size()) + ")",
+               c_dim()));
   }
 
   if (model_picker_.active && !model_picker_.items.empty()) {
@@ -467,12 +475,13 @@ std::vector<std::string> App::footer_lines(std::size_t width, std::size_t& curso
       std::string line = std::string{" "} + (selected ? "\u2192 " : "  ") +
                          (current ? "* " : "  ") + item->provider + "/" + item->id + "  " +
                          provider::format_token_count(item->context_window);
-      lines.push_back(paint(clip_display(line, width),
-                            selected ? c_accent() : (current ? c_success() : c_dim())));
+      push(paint(clip_display(line, width),
+                 selected ? c_accent() : (current ? c_success() : c_dim())),
+           FooterHit{FooterHit::Kind::Model, i});
     }
-    lines.push_back(paint("  (" + std::to_string(model_picker_.selected + 1) + "/" +
-                              std::to_string(model_picker_.items.size()) + ")",
-                          c_dim()));
+    push(paint("  (" + std::to_string(model_picker_.selected + 1) + "/" +
+                   std::to_string(model_picker_.items.size()) + ")",
+               c_dim()));
   }
 
   if (session_picker_.active && !session_picker_.items.empty()) {
@@ -488,17 +497,18 @@ std::vector<std::string> App::footer_lines(std::size_t width, std::size_t& curso
       const std::string label = item.name.empty() ? item.path.filename().native() : item.name;
       std::string line =
           std::string{" "} + (selected ? "\u2192 " : "  ") + (current ? "* " : "  ") + label;
-      lines.push_back(paint(clip_display(line, width),
-                            selected ? c_accent() : (current ? c_success() : c_dim())));
+      push(paint(clip_display(line, width),
+                 selected ? c_accent() : (current ? c_success() : c_dim())),
+           FooterHit{FooterHit::Kind::Session, i});
     }
-    lines.push_back(paint("  (" + std::to_string(session_picker_.selected + 1) + "/" +
-                              std::to_string(session_picker_.items.size()) + ")",
-                          c_dim()));
+    push(paint("  (" + std::to_string(session_picker_.selected + 1) + "/" +
+                   std::to_string(session_picker_.items.size()) + ")",
+               c_dim()));
   }
 
   if (tree_picker_.active && !tree_picker_.items.empty()) {
-    lines.push_back(paint(
-        clip_display(" Enter 切换并总结  \u00b7  Tab 直接切换  \u00b7  Esc 取消", width), c_dim()));
+    push(paint(clip_display(" Enter 切换并总结  \u00b7  Tab 直接切换  \u00b7  Esc 取消", width),
+               c_dim()));
     const std::size_t visible = std::min<std::size_t>(tree_picker_.items.size(), 8);
     tree_picker_.selected = std::min(tree_picker_.selected, tree_picker_.items.size() - 1);
     const std::size_t first =
@@ -515,12 +525,13 @@ std::vector<std::string> App::footer_lines(std::size_t width, std::size_t& curso
       std::string line = std::string{" "} + (selected ? "\u2192 " : "  ") +
                          std::string(std::min<std::size_t>(item.depth, 16) * 2, ' ') +
                          (current ? "* " : "") + item.id + "  " + item.preview;
-      lines.push_back(paint(clip_display(line, width),
-                            selected ? c_accent() : (current ? c_success() : c_dim())));
+      push(paint(clip_display(line, width),
+                 selected ? c_accent() : (current ? c_success() : c_dim())),
+           FooterHit{FooterHit::Kind::Tree, i});
     }
-    lines.push_back(paint("  (" + std::to_string(tree_picker_.selected + 1) + "/" +
-                              std::to_string(tree_picker_.items.size()) + ")",
-                          c_dim()));
+    push(paint("  (" + std::to_string(tree_picker_.selected + 1) + "/" +
+                   std::to_string(tree_picker_.items.size()) + ")",
+               c_dim()));
   }
 
   std::string cwd_line = cwd_.native();
@@ -528,12 +539,12 @@ std::vector<std::string> App::footer_lines(std::size_t width, std::size_t& curso
   if (!session_name.empty()) {
     cwd_line += "  \u00b7  " + session_name;
   }
-  lines.push_back(paint(clip_display(cwd_line, width), c_dim()));
+  push(paint(clip_display(cwd_line, width), c_dim()));
   std::string status = status_line();
   if (working_) {
     status += "  \u280b Working";
   }
-  lines.push_back(std::move(status));
+  push(std::move(status));
 
   cursor_column =
       prefix_width + pi::utf8::display_width(std::string_view{text}.substr(start, cursor - start));
@@ -623,9 +634,11 @@ void App::render_fullscreen() {
   const std::size_t width = usable_width();
   const std::size_t height = terminal_height();
   std::size_t cursor_column = 0;
-  const auto footer = footer_lines(width, cursor_column);
+  footer_hits_.clear();
+  const auto footer = footer_lines(width, cursor_column, &footer_hits_);
   const std::size_t footer_height = footer.size();
   const std::size_t viewport = height > footer_height ? height - footer_height : 0;
+  footer_top_row_ = viewport + 1;
 
   const bool has_pending = !fullscreen_pending_.empty();
   const std::size_t total = fullscreen_lines_.size() + (has_pending ? 1 : 0);
@@ -1166,7 +1179,130 @@ void App::handle_idle_key(const Key& key) {
   }
 }
 
+void App::handle_mouse(const MouseEvent& event) {
+  if (!fullscreen_) {
+    return;
+  }
+  // 去掉 shift/meta/ctrl 修饰位。
+  const int button = event.button & ~(4 | 8 | 16);
+
+  if (button == 64 || button == 65) {
+    // 64 = 滚轮上，65 = 滚轮下。
+    const bool wheel_up = button == 64;
+    const bool picker_open = !completion_.items.empty() || model_picker_.active ||
+                             session_picker_.active || tree_picker_.active;
+    if (!picker_open) {
+      // 内容区：滚轮上查看更早内容（增大 offset）。
+      scroll_fullscreen(wheel_up ? 3 : -3);
+      render_fullscreen();
+      return;
+    }
+    const int delta = wheel_up ? -1 : 1;
+    if (tree_picker_.active) {
+      move_tree_picker(delta);
+    } else if (session_picker_.active) {
+      move_session_picker(delta);
+    } else if (model_picker_.active) {
+      move_model_picker(delta);
+    } else {
+      move_completion(delta);
+    }
+    draw_footer();
+    return;
+  }
+
+  if (button != 0) {
+    return;
+  }
+
+  FooterHit hit;
+  const auto row = static_cast<long long>(event.y) - static_cast<long long>(footer_top_row_);
+  if (row >= 0 && static_cast<std::size_t>(row) < footer_hits_.size()) {
+    hit = footer_hits_[static_cast<std::size_t>(row)];
+  }
+
+  if (event.pressed) {
+    mouse_pressed_ = hit;
+    if (hit.kind == FooterHit::Kind::None) {
+      // 点击内容区：回到最新输出。
+      if (scroll_offset_ > 0) {
+        scroll_offset_ = 0;
+        render_fullscreen();
+      }
+      return;
+    }
+    switch (hit.kind) {
+    case FooterHit::Kind::Completion:
+      if (hit.index < completion_.items.size()) {
+        completion_.selected = hit.index;
+      }
+      break;
+    case FooterHit::Kind::Model:
+      if (hit.index < model_picker_.items.size()) {
+        model_picker_.selected = hit.index;
+      }
+      break;
+    case FooterHit::Kind::Session:
+      if (hit.index < session_picker_.items.size()) {
+        session_picker_.selected = hit.index;
+      }
+      break;
+    case FooterHit::Kind::Tree:
+      if (hit.index < tree_picker_.items.size()) {
+        tree_picker_.selected = hit.index;
+      }
+      break;
+    case FooterHit::Kind::None:
+      break;
+    }
+    draw_footer();
+    return;
+  }
+
+  // 释放：与按下时同一目标才激活，避免拖动误触。
+  const FooterHit pressed = mouse_pressed_;
+  mouse_pressed_ = FooterHit{};
+  if (hit.kind == FooterHit::Kind::None || hit.kind != pressed.kind || hit.index != pressed.index) {
+    return;
+  }
+
+  switch (hit.kind) {
+  case FooterHit::Kind::Completion:
+    if (hit.index < completion_.items.size()) {
+      completion_.selected = hit.index;
+      apply_selected_completion();
+      refresh_completion();
+    }
+    break;
+  case FooterHit::Kind::Model:
+    if (hit.index < model_picker_.items.size()) {
+      model_picker_.selected = hit.index;
+      apply_model_picker();
+    }
+    break;
+  case FooterHit::Kind::Session:
+    if (hit.index < session_picker_.items.size()) {
+      session_picker_.selected = hit.index;
+      apply_session_picker();
+    }
+    break;
+  case FooterHit::Kind::Tree:
+    if (hit.index < tree_picker_.items.size()) {
+      tree_picker_.selected = hit.index;
+      apply_tree_picker(false);
+    }
+    break;
+  case FooterHit::Kind::None:
+    break;
+  }
+  draw_footer();
+}
+
 void App::handle_key(const Key& key) {
+  if (key.kind == Key::Kind::Mouse) {
+    handle_mouse(key.mouse);
+    return;
+  }
   if (running_) {
     if (key.kind == Key::Kind::CtrlC) {
       loop_.abort();
@@ -1441,6 +1577,11 @@ void App::submit() {
                     c_dim()));
     emit_line(paint("Ctrl-K/U 删到行尾/行首  \u00b7  Ctrl-W 删词", c_dim()));
     emit_line(paint("/ 命令  \u00b7  @ 文件补全  \u00b7  ! bash", c_dim()));
+    if (fullscreen_) {
+      emit_line(paint(
+          "fullscreen：PgUp/PgDn 或滚轮翻阅  \u00b7  点击选择器条目  \u00b7  点击内容回到最新",
+          c_dim()));
+    }
     command_handled = true;
     return;
   }
@@ -1774,7 +1915,8 @@ int App::run() {
   std::signal(SIGHUP, on_terminate);
 
   if (fullscreen_) {
-    std::cout << "\x1b[?1049h\x1b[2J\x1b[H" << std::flush;
+    // alt-screen + 鼠标：普通跟踪（点击/滚轮）+ SGR 扩展坐标。
+    std::cout << "\x1b[?1049h\x1b[2J\x1b[H\x1b[?1000h\x1b[?1006h" << std::flush;
   }
 
   if (show_startup_) {
@@ -1856,7 +1998,7 @@ int App::run() {
     }
     std::cout.flush();
   } else {
-    std::cout << "\x1b[?25h\x1b[?1049l" << std::flush;
+    std::cout << "\x1b[?1000l\x1b[?1006l\x1b[?25h\x1b[?1049l" << std::flush;
   }
 
   g_wake_fd = -1;

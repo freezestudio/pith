@@ -1,5 +1,6 @@
 #include "tui/key_parser.hpp"
 
+#include <algorithm>
 #include <cstddef>
 #include <string>
 
@@ -107,6 +108,43 @@ std::vector<Key> KeyParser::feed(std::string_view bytes) {
 
       const std::string_view params = std::string_view{pending_}.substr(i + 2, end - i - 2);
       const char final = pending_[end];
+
+      if (next == '[' && !params.empty() && params.front() == '<' &&
+          (final == 'M' || final == 'm')) {
+        MouseEvent mouse;
+        mouse.pressed = final == 'M';
+        int values[3] = {0, 0, 0};
+        std::size_t count = 0;
+        std::size_t cursor = 0;
+        const std::string_view body = params.substr(1);
+        bool valid = true;
+        while (count < 3 && cursor <= body.size()) {
+          const std::size_t semi = body.find(';', cursor);
+          const std::string_view piece = body.substr(
+              cursor, semi == std::string_view::npos ? std::string_view::npos : semi - cursor);
+          if (piece.empty() || piece.size() > 6 ||
+              !std::all_of(piece.begin(), piece.end(),
+                           [](char c) { return c >= '0' && c <= '9'; })) {
+            valid = false;
+            break;
+          }
+          values[count++] = std::stoi(std::string{piece});
+          if (semi == std::string_view::npos) {
+            break;
+          }
+          cursor = semi + 1;
+        }
+        if (valid && count == 3) {
+          mouse.button = values[0];
+          mouse.x = values[1];
+          mouse.y = values[2];
+          keys.push_back(Key{Kind::Mouse, {}, mouse});
+        } else {
+          keys.push_back(Key{Kind::Unknown, {}, {}});
+        }
+        i = end + 1;
+        continue;
+      }
 
       if (next == 'O') {
         if (final == 'H') {

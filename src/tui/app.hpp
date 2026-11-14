@@ -54,6 +54,7 @@ private:
   void submit();
   void handle_key(const Key& key);
   void handle_idle_key(const Key& key);
+  void handle_mouse(const MouseEvent& event);
 
   void refresh_completion();
   void move_completion(int delta);
@@ -84,11 +85,17 @@ private:
   void clear_working_locked();
   void wake_main() const;
 
+  // 脚注区域某一行的可点击目标（用于鼠标点击选择器）。
+  struct FooterHit {
+    enum class Kind { None, Completion, Model, Session, Tree };
+    Kind kind = Kind::None;
+    std::size_t index = 0;
+  };
   void append_fullscreen(std::string_view text);
   void render_fullscreen();
   void scroll_fullscreen(int lines);
-  [[nodiscard]] std::vector<std::string> footer_lines(std::size_t width,
-                                                      std::size_t& cursor_column);
+  [[nodiscard]] std::vector<std::string> footer_lines(std::size_t width, std::size_t& cursor_column,
+                                                      std::vector<FooterHit>* hits = nullptr);
 
   [[nodiscard]] StatusInfo status_info() const;
   [[nodiscard]] std::string status_line() const;
@@ -160,6 +167,11 @@ private:
   std::vector<std::string> fullscreen_lines_;
   std::string fullscreen_pending_;
   std::size_t scroll_offset_ = 0;
+  // 最近一次 fullscreen 渲染的脚注顶部行（1-based）与命中表。
+  std::size_t footer_top_row_ = 0;
+  std::vector<FooterHit> footer_hits_;
+  // 鼠标按下时命中的脚注目标；释放时若同一目标则激活。
+  FooterHit mouse_pressed_;
   std::atomic_bool running_{false};
   std::atomic_bool shell_abort_{false};
   bool quit_ = false;

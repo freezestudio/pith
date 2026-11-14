@@ -170,6 +170,23 @@ void test_key_parser() {
   keys = feed(parser, "\x1b[200~line1\nline2\x1b[201~");
   check(keys.size() == 1 && keys[0].kind == Key::Kind::Char && keys[0].text == "line1 line2",
         "keys: bracketed paste 折叠换行");
+
+  keys = feed(parser, "\x1b[<64;10;5M");
+  check(keys.size() == 1 && keys[0].kind == Key::Kind::Mouse && keys[0].mouse.button == 64 &&
+            keys[0].mouse.pressed && keys[0].mouse.x == 10 && keys[0].mouse.y == 5,
+        "keys: 滚轮上");
+  keys = feed(parser, "\x1b[<0;3;7m");
+  check(keys.size() == 1 && keys[0].kind == Key::Kind::Mouse && keys[0].mouse.button == 0 &&
+            !keys[0].mouse.pressed && keys[0].mouse.x == 3 && keys[0].mouse.y == 7,
+        "keys: 左键释放");
+  keys = feed(parser, "\x1b[<0;1");
+  check(keys.empty(), "keys: 鼠标序列等待");
+  keys = feed(parser, "2;3M");
+  check(keys.size() == 1 && keys[0].kind == Key::Kind::Mouse && keys[0].mouse.x == 12 &&
+            keys[0].mouse.y == 3,
+        "keys: 鼠标序列拼接");
+  keys = feed(parser, "\x1b[<1234567;1;2M");
+  check(keys.size() == 1 && keys[0].kind == Key::Kind::Unknown, "keys: 非法鼠标序列");
 }
 
 void test_markdown() {

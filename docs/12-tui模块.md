@@ -48,6 +48,8 @@ pith @README.md "总结这个项目"
 - regular 模式：输入区上下分隔线，输出追加到终端 scrollback。
 - fullscreen 模式（`--tui-mode fullscreen` 或 `settings.tuiMode`）：alt-screen +
   固定底部 footer，transcript 在可视区域内滚动；`PgUp`/`PgDn` 翻阅历史。
+  fullscreen 启用 SGR 鼠标（`?1000h`/`?1006h`）：滚轮滚动、点击选择器条目
+  与点击内容区回到最新；退出时关闭鼠标并恢复 alt-screen。
 - 状态栏：累计 input/output/cacheRead token、上下文占用、上下文窗口、自动压缩、
   provider / model / thinking。
 - 用户输入以单空格缩进回显；assistant 文本与 thinking 同样缩进（thinking 为暗色）。
@@ -109,6 +111,7 @@ pith @README.md "总结这个项目"
 | `/image <path>` | 附加图片到下一轮（视觉模型） |
 | `Tab` / `Esc` | 应用补全 / 关闭补全 |
 | `PgUp` / `PgDn` | fullscreen 模式翻阅 transcript |
+| 滚轮 / 点击 | fullscreen 模式：滚轮翻阅；点击选择器条目选中并在释放时激活；点击内容区回到最新 |
 | 粘贴 | 支持 bracketed paste；换行折叠为空格 |
 | `!<cmd>` | 直接执行 bash，不进入 agent |
 | `/compact [instructions]` | 手动压缩上下文 |
