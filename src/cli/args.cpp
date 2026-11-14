@@ -310,8 +310,9 @@ ParseResult parse_args(int argc, char** argv) {
       options.mode != "tui") {
     result.error = "--mode 只支持 print、json、rpc 或 tui";
   } else if (options.api != "openai" && options.api != "anthropic" &&
-             options.api != "openai-responses" && options.api != "google") {
-    result.error = "--api 只支持 openai、anthropic、openai-responses 或 google";
+             options.api != "openai-responses" && options.api != "google" &&
+             options.api != "azure-openai-completions" && options.api != "azure-openai-responses") {
+    result.error = "--api 只支持 openai、anthropic、openai-responses、google 或 azure-*";
   } else if (options.max_turns <= 0) {
     result.error = "--max-turns 必须是正整数";
   } else if (options.context_window <= 0) {
@@ -346,7 +347,7 @@ std::string help_text() {
   -p, --print             一次性执行并输出最终回答（默认）
   --mode <print|json|rpc|tui>
                           输出模式；rpc/tui 分别见 docs/11、docs/12
-  --api <openai|anthropic|openai-responses|google>
+  --api <openai|anthropic|openai-responses|google|azure-*>
                           协议，默认由模型决定
   --provider <name>       provider 过滤（models.json / 内置）
   --model <id|provider/id> 模型，支持 :thinking 后缀与模糊匹配

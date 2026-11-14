@@ -25,8 +25,9 @@ std::string lowercase(std::string_view text) {
 }
 
 bool is_supported_api(const std::string& api) {
-  return api == "openai-completions" || api == "anthropic-messages" ||
-         api == "openai-responses" || api == "google-generative-ai";
+  return api == "openai-completions" || api == "anthropic-messages" || api == "openai-responses" ||
+         api == "google-generative-ai" || api == "azure-openai-completions" ||
+         api == "azure-openai-responses";
 }
 
 std::string resolve_secret(std::string value) {
@@ -71,8 +72,9 @@ const std::unordered_map<std::string, ProviderDefaults>& provider_defaults() {
       {"deepseek", {"https://api.deepseek.com", "openai-completions", "DEEPSEEK_API_KEY"}},
       {"anthropic", {"https://api.anthropic.com", "anthropic-messages", "ANTHROPIC_API_KEY"}},
       {"openai", {"https://api.openai.com/v1", "openai-completions", "OPENAI_API_KEY"}},
-      {"google", {"https://generativelanguage.googleapis.com", "google-generative-ai",
-                  "GOOGLE_API_KEY"}},
+      {"google",
+       {"https://generativelanguage.googleapis.com", "google-generative-ai", "GOOGLE_API_KEY"}},
+      {"azure", {"", "azure-openai-responses", "AZURE_OPENAI_API_KEY"}},
   };
   return defaults;
 }

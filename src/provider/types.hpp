@@ -104,9 +104,18 @@ struct Config {
   // 可重试错误（408/409/429/5xx/网络）的最大重试次数。
   int max_retries{3};
   std::int64_t max_retry_delay_ms{60'000};
+  // Azure OpenAI v1 API 版本（默认 v1）。
+  std::string api_version{"v1"};
 };
 
-enum class Api { OpenAiCompletions, AnthropicMessages, OpenAiResponses, GoogleGenerativeAi };
+enum class Api {
+  OpenAiCompletions,
+  AnthropicMessages,
+  OpenAiResponses,
+  GoogleGenerativeAi,
+  AzureOpenAiCompletions,
+  AzureOpenAiResponses
+};
 
 class Provider {
 public:
@@ -119,6 +128,8 @@ public:
 [[nodiscard]] std::unique_ptr<Provider> make_openai_provider(Config config);
 [[nodiscard]] std::unique_ptr<Provider> make_google_provider(Config config);
 [[nodiscard]] std::unique_ptr<Provider> make_responses_provider(Config config);
+[[nodiscard]] std::unique_ptr<Provider> make_azure_completions_provider(Config config);
+[[nodiscard]] std::unique_ptr<Provider> make_azure_responses_provider(Config config);
 [[nodiscard]] std::unique_ptr<Provider> make_anthropic_provider(Config config);
 [[nodiscard]] std::unique_ptr<Provider> make_provider(Api api, Config config);
 

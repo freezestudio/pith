@@ -38,6 +38,7 @@ add_library(pi_core STATIC
   src/context/transcript.cpp
   src/mcp/client.cpp
   src/provider/anthropic.cpp
+  src/provider/azure.cpp
   src/provider/google.cpp
   src/provider/http.cpp
   src/provider/models.cpp

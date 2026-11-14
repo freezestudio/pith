@@ -40,7 +40,9 @@
 }
 ```
 
-- `api` 支持 `openai-completions`、`anthropic-messages`、`openai-responses`、`google-generative-ai`；其他值会跳过并打印警告。
+- `api` 支持 `openai-completions`、`anthropic-messages`、`openai-responses`、
+  `google-generative-ai`、`azure-openai-completions`、`azure-openai-responses`；
+  其他值会跳过并打印警告。
 - provider 无 `models` 时，只覆盖已知 provider 的 `baseUrl` / `apiKey`。
 - `apiKey` 支持字面量、`$ENV`、`${ENV}`；不支持 `!command`。
 - 模型字段：`id`、`name`、`api`、`baseUrl`、`reasoning`、`contextWindow`、`maxTokens`、

@@ -43,6 +43,10 @@ bool prepare_provider(const Options& options, const provider::ModelInfo& model, 
     out.api = provider::Api::OpenAiResponses;
   } else if (api == "google-generative-ai") {
     out.api = provider::Api::GoogleGenerativeAi;
+  } else if (api == "azure-openai-completions") {
+    out.api = provider::Api::AzureOpenAiCompletions;
+  } else if (api == "azure-openai-responses") {
+    out.api = provider::Api::AzureOpenAiResponses;
   } else {
     out.api = provider::Api::OpenAiCompletions;
   }
@@ -51,8 +55,10 @@ bool prepare_provider(const Options& options, const provider::ModelInfo& model, 
   if (api_key.empty()) {
     const char* env_name = api == "anthropic-messages"     ? "ANTHROPIC_API_KEY"
                            : api == "google-generative-ai" ? "GOOGLE_API_KEY"
-                           : model.provider == "deepseek"  ? "DEEPSEEK_API_KEY"
-                                                           : "OPENAI_API_KEY";
+                           : api == "azure-openai-completions" || api == "azure-openai-responses"
+                               ? "AZURE_OPENAI_API_KEY"
+                           : model.provider == "deepseek" ? "DEEPSEEK_API_KEY"
+                                                          : "OPENAI_API_KEY";
     if (const char* env = std::getenv(env_name); env != nullptr && *env != '\0') {
       api_key = env;
     }

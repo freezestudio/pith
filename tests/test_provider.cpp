@@ -1,4 +1,5 @@
 #include "provider/anthropic.hpp"
+#include "provider/azure.hpp"
 #include "provider/google.hpp"
 #include "provider/openai.hpp"
 #include "provider/relay.hpp"
@@ -18,6 +19,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <mutex>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -195,6 +197,10 @@ public:
 
   [[nodiscard]] int port() const { return port_; }
   [[nodiscard]] std::size_t request_count() const { return request_count_; }
+  [[nodiscard]] std::string last_request() const {
+    std::lock_guard lock(mutex_);
+    return last_request_;
+  }
 
 private:
   void run() {
@@ -203,7 +209,10 @@ private:
       if (client < 0) {
         return;
       }
-      (void)read_http_request(client);
+      {
+        std::lock_guard lock(mutex_);
+        last_request_ = read_http_request(client);
+      }
       ++request_count_;
       std::string response = "HTTP/1.1 " + std::to_string(reply.status) + " X\r\n";
       response += "Content-Type: text/event-stream\r\n";
@@ -229,6 +238,8 @@ private:
   std::vector<HttpReply> replies_;
   std::thread thread_;
   std::atomic_size_t request_count_{0};
+  mutable std::mutex mutex_;
+  std::string last_request_;
 };
 
 constexpr const char* kGoogleStream =
@@ -642,6 +653,49 @@ void test_relay_provider() {
   check(relay.chat(request).text == "two", "relay: 切换 provider");
 }
 
+void test_azure_http() {
+  Config config;
+  config.api_key = "azkey";
+  config.timeout_ms = 5000;
+  config.max_retries = 0;
+  config.model = "deployment-1";
+  config.provider = "azure";
+
+  {
+    LocalHttpServer server({HttpReply{200, kOpenAiStream, ""}});
+    config.base_url = "http://127.0.0.1:" + std::to_string(server.port()) + "/openai/v1";
+    auto provider = pi::provider::make_azure_completions_provider(config);
+    ChatRequest request;
+    request.messages.push_back(user_text("hi"));
+    request.thinking = false;
+    request.effort.clear();
+    const auto result = provider->chat(request);
+    check(result.text == "你好", "azure completions: 文本");
+    check(result.api == "azure-openai-completions", "azure completions: api");
+    const std::string raw = server.last_request();
+    check(raw.find("api-key: azkey") != std::string::npos, "azure completions: api-key");
+    check(raw.find("/openai/v1/chat/completions?api-version=v1") != std::string::npos,
+          "azure completions: url");
+  }
+
+  {
+    LocalHttpServer server({HttpReply{200, kResponsesStream, ""}});
+    config.base_url = "http://127.0.0.1:" + std::to_string(server.port()) + "/openai/v1";
+    auto provider = pi::provider::make_azure_responses_provider(config);
+    ChatRequest request;
+    request.messages.push_back(user_text("hi"));
+    request.thinking = false;
+    request.effort.clear();
+    const auto result = provider->chat(request);
+    check(result.text == "你好", "azure responses: 文本");
+    check(result.api == "azure-openai-responses", "azure responses: api");
+    const std::string raw = server.last_request();
+    check(raw.find("api-key: azkey") != std::string::npos, "azure responses: api-key");
+    check(raw.find("/openai/v1/responses?api-version=v1") != std::string::npos,
+          "azure responses: url");
+  }
+}
+
 void test_retry_helpers() {
   using pi::provider::HttpResponse;
   using pi::provider::is_retryable_response;
@@ -810,6 +864,7 @@ int main() {
   test_session_message();
   test_new_providers_http();
   test_relay_provider();
+  test_azure_http();
   test_retry_helpers();
   test_provider_retry();
   test_live();

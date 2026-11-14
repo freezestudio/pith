@@ -1,4 +1,4 @@
-# provider：OpenAI / Anthropic / Gemini / Responses
+# provider：OpenAI / Anthropic / Gemini / Responses / Azure
 
 > 目标：一次对话的完整链路——请求编码、流式解码、工具调用增量拼接、usage 统计，并把结果转成 pi 会话格式。
 > 两个实现都只依赖 libcurl 与已有的 SSE 解析器，不引入 HTTP 库。
@@ -11,6 +11,8 @@
 | Anthropic 兼容 | `POST` | `https://api.deepseek.com/anthropic/v1/messages` |
 | OpenAI Responses | `POST` | `https://api.openai.com/v1/responses` |
 | Google Gemini | `POST` | `https://generativelanguage.googleapis.com/v1beta/models/{model}:streamGenerateContent?alt=sse` |
+| Azure OpenAI Completions | `POST` | `{base}/chat/completions?api-version=v1` |
+| Azure OpenAI Responses | `POST` | `{base}/responses?api-version=v1` |
 
 模型：内置 `deepseek-flash`、`deepseek-v4-pro`、`claude-sonnet-4-5`、`gemini-2.5-pro`；
 其他模型通过 `models.json` 配置，`api` 可选
@@ -23,6 +25,7 @@
 - Anthropic 还需 `anthropic-version: 2023-06-01`（服务端目前忽略，但保留头）
 - Google：`x-goog-api-key: <key>`
 - OpenAI Responses：`Authorization: Bearer <key>`
+- Azure：`api-key: <key>`；base 通常为 `https://<resource>.openai.azure.com/openai/v1`
 
 ## 二、流式格式差异
 
@@ -49,6 +52,15 @@
 - 流事件：`candidates[0].content.parts[]` 的 `text` / `thought` / `functionCall`，
   `usageMetadata` 提供 token。
 - 工具参数一次给全，不需要增量拼接；本实现为每个调用生成 `call_google_N` id。
+
+### Azure OpenAI
+
+- 复用 OpenAI Completions / Responses 的请求体和流解析，只替换 URL 与鉴权头。
+- `azure-openai-completions` / `azure-openai-responses` 两种 api 字符串。
+- `api-version` 默认 `v1`，可用 `AZURE_OPENAI_API_VERSION` 覆盖。
+- baseUrl 可由 models.json、`AZURE_OPENAI_BASE_URL` 或 `AZURE_OPENAI_RESOURCE_NAME` 提供。
+- 当前只支持 v1 风格（deployment 放在请求体 `model`）；旧的
+  `/openai/deployments/<name>/...` 路径未实现。
 
 ### OpenAI Responses
 
@@ -164,6 +176,6 @@ live anthropic：thinking=51 字节, 工具=get_weather {"city": "上海"}
 - 图片输入已按 OpenAI/Anthropic/Gemini 编码，但尚未用真实图片回归。
 - Gemini 暂不发送 `thinkingConfig`（thinkingBudget），由服务端默认；`thoughtSignature` 暂不回放。
 - OpenAI Responses 的 reasoning 只发送 `effort`，未处理加密 reasoning item 回放。
-- Bedrock、Azure、OAuth 与更多 provider 未实现。
+- Bedrock、OAuth 与更多 provider 未实现；Azure 只支持 v1 风格。
 - 代理依赖 libcurl 的 `https_proxy` 环境变量。
 - 非 2xx 响应体最多保留 64 KiB。
