@@ -25,6 +25,7 @@ struct TransferContext {
   long status = 0;
   std::string error_body;
   std::string curl_error;
+  std::vector<std::pair<std::string, std::string>> headers;
   std::optional<std::int64_t> retry_after_ms;
   bool delivered = false;
   bool aborted = false;
@@ -68,6 +69,8 @@ std::size_t header_callback(char* buffer, std::size_t size, std::size_t nitems, 
   std::transform(name.begin(), name.end(), name.begin(),
                  [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
   const std::string_view value = trim(line.substr(colon + 1));
+
+  ctx->headers.emplace_back(name, std::string{value});
 
   if (name == "retry-after-ms" || name == "retry-after") {
     const std::string text{value};
@@ -157,6 +160,7 @@ HttpResponse post_json_stream(const std::string& url, const std::vector<std::str
 
   HttpResponse response;
   response.status = ctx.status;
+  response.headers = std::move(ctx.headers);
   response.retry_after_ms = ctx.retry_after_ms;
   response.delivered = ctx.delivered;
   if (code != CURLE_OK) {
@@ -169,6 +173,18 @@ HttpResponse post_json_stream(const std::string& url, const std::vector<std::str
   curl_slist_free_all(header_list);
   curl_easy_cleanup(curl);
   return response;
+}
+
+std::string HttpResponse::header(std::string_view name) const {
+  std::string lower{name};
+  std::transform(lower.begin(), lower.end(), lower.begin(),
+                 [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+  for (const auto& [key, value] : headers) {
+    if (key == lower) {
+      return value;
+    }
+  }
+  return {};
 }
 
 std::string describe_http_error(const HttpResponse& response) {

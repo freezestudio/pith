@@ -161,4 +161,4 @@ ctest --test-dir build --output-on-failure
 - 没有模型切换 UI（`/model`）与 `--models` 循环；TUI 中模型固定为启动时选择。
 - skills/templates 不跟随 Pi packages；没有 `/reload`。
 - 项目 `.pi` 资源未做 trust 门控。
-- MCP 见 `docs/17-mcp模块.md`（stdio 已实现，HTTP 未实现）。
+- MCP 见 `docs/17-mcp模块.md`（stdio 与 streamable HTTP 已实现）。

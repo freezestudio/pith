@@ -17,7 +17,7 @@ pi（https://pi.dev）核心功能的 C++ 移植版。保留上游 MIT 声明，
 - [x] 长会话（token 估算、自动/手动 compaction、溢出/长度恢复、provider 重试）
 - [x] 模型注册表（models.json、`--provider/--model/--list-models`）
 - [x] Skills 与 prompt templates（发现、system prompt、`/skill:name` 与模板展开）
-- [x] MCP stdio（mcp.json、initialize/tools/list/tools/call、`mcp__server__tool`）
+- [x] MCP stdio / streamable HTTP（mcp.json、initialize/tools/list/tools/call、`mcp__server__tool`）
 - [x] 工具七件套（read/write/edit/bash/grep/find/ls，含单测与真实闭环）
 - [x] CLI（print / json、会话续写、SIGINT 中止）
 - [x] RPC 模式（JSONL stdio，prompt/steer/abort/状态查询，含单测与真实冒烟）

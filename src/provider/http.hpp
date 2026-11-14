@@ -22,12 +22,15 @@ struct HttpResponse {
   long status = 0;
   std::string error; // libcurl 错误信息；空表示传输完成
   std::string body;  // 非 2xx 时收集的响应体（最多 64 KiB）
+  // 响应头（小写名），供 MCP 等协议读取 session/content-type。
+  std::vector<std::pair<std::string, std::string>> headers;
   // 服务端 Retry-After（毫秒），用于退避重试。
   std::optional<std::int64_t> retry_after_ms;
   // 是否已经向 sink 交付过 2xx 数据；已交付的请求不能安全重试。
   bool delivered = false;
 
   [[nodiscard]] bool ok() const noexcept { return error.empty() && status >= 200 && status < 300; }
+  [[nodiscard]] std::string header(std::string_view name) const;
 };
 
 // 阻塞调用。sink 仅在 2xx 时被调用。

@@ -1,7 +1,7 @@
-# mcp：stdio MCP 客户端
+# mcp：stdio / streamable HTTP 客户端
 
 > M4 的 MCP 部分：从 `mcp.json` 启动 stdio server，把 MCP tools 暴露给 agent。
-> HTTP transport、MCP resources/prompts、OAuth 尚未实现。
+> MCP resources/prompts、OAuth 尚未实现。
 
 ## 一、配置
 
@@ -12,6 +12,10 @@
       "command": "npx",
       "args": ["-y", "@modelcontextprotocol/server-filesystem", "."],
       "env": {"API_KEY": "..."}
+    },
+    "docs": {
+      "url": "https://example.com/mcp",
+      "headers": {"Authorization": "Bearer ${DOCS_TOKEN}"}
     }
   }
 }
@@ -29,8 +33,8 @@
 ```
 
 - `command` + `args` + `env`：stdio server。
-- `enabled` 默认 `true`。
-- `url`（HTTP）暂不支持，会打印警告并跳过。
+- `url` + `headers`：streamable HTTP server；header 值支持 `${ENV}`。
+- `enabled` 默认 `true`；旧 `type: "sse"` 会跳过并警告。
 - `--no-mcp` 完全禁用。
 
 ## 二、协议
@@ -43,8 +47,16 @@
 4. 每个工具注册为 `mcp__<server>__<tool>`
 5. `tools/call` 按需调用
 
-JSON-RPC 使用换行分隔（stdio 标准）。请求 id 自增，后台读线程按 id 关联响应；
-通知（无 id）忽略。工具调用超时 300s，握手/列表 20s。
+stdio 使用换行分隔 JSON-RPC；请求 id 自增，后台读线程按 id 关联响应，通知（无 id）忽略。
+工具调用超时 300s，握手/列表 20s。
+
+HTTP 使用 streamable HTTP：
+
+- `POST <url>`，`Accept: application/json, text/event-stream`；
+- 响应可能是 `application/json`，也可能是 SSE（`data:` 行）；
+- `initialize` 响应中的 `Mcp-Session-Id` 会保存在后续请求头；
+- 通知（initialized/cancelled）POST 后接受 202；
+- 408/429/5xx 最多重试两次。
 
 ## 三、工具映射
 
@@ -61,7 +73,8 @@ JSON-RPC 使用换行分隔（stdio 标准）。请求 id 自增，后台读线�
 
 ## 四、生命周期与取消
 
-- 每个 server 独立子进程（`setsid`），stdin/stdout 走管道；stderr 继承，便于诊断。
+- stdio：每个 server 独立子进程（`setsid`），stdin/stdout 走管道；stderr 继承。
+- HTTP：无长连接；每次请求独立 POST，session id 复用。
 - `Manager` 由 Runtime 持有，进程退出时关闭 stdin、等待子进程，超时后 SIGKILL 进程组。
 - 工具执行支持 `ToolContext.abort`：发送 `notifications/cancelled` 并返回错误。
 - 启动失败、解析失败、工具列表失败只警告并跳过该 server，不影响主流程。
@@ -84,14 +97,14 @@ pi -p "用 mcp__filesystem__read_file 读取 README.md"
 ctest --test-dir build --output-on-failure
 ```
 
-测试使用一个 C++ 编写的假 MCP server（`tests/fake_mcp_server.cpp`），覆盖：
+测试使用 C++ 编写的假 stdio server 与本地 HTTP server，覆盖：
 
 - initialize / tools/list / tools/call
 - 工具名命名空间、inputSchema
 - `isError` 映射
 - `env` 传递
 - 项目配置禁用/重新启用
-- HTTP server 跳过与警告
+- HTTP initialize/tools/list/tools/call（JSON 与 SSE 响应、session id）
 
 真实冒烟：
 
@@ -102,9 +115,9 @@ echo: HELLO
 
 ## 七、限制
 
-- 只支持 stdio；HTTP/SSE transport 未实现。
+- HTTP 只支持 streamable HTTP（POST + JSON/SSE 响应）；旧 SSE transport 不支持。
 - 不支持 MCP resources、prompts、sampling、roots、elicitation。
-- 不支持 OAuth/鉴权配置，仅 `env` 与进程环境变量。
+- 不支持 OAuth；HTTP 鉴权仅静态/`${ENV}` headers。
 - 工具结果只保留文本，图片以占位符表示。
-- 未做 MCP server 健康检查/自动重连；进程崩溃后该 server 的工具调用会失败。
+- 未做 MCP server 健康检查/自动重连；stdio 进程崩溃或 HTTP 断连后该 server 的工具调用会失败。
 - 项目 `.pi/mcp.json` 未做 trust 门控。

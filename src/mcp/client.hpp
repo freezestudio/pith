@@ -25,10 +25,16 @@ namespace pi::mcp {
 
 struct ServerConfig {
   std::string name;
+  // stdio
   std::string command;
   std::vector<std::string> args;
   std::vector<std::pair<std::string, std::string>> env;
+  // streamable HTTP
+  std::string url;
+  std::vector<std::pair<std::string, std::string>> headers;
   bool enabled = true;
+
+  [[nodiscard]] bool is_http() const noexcept { return !url.empty(); }
 };
 
 // 读取 ~/.pi/agent/mcp.json 与 <cwd>/.pi/mcp.json；后者同名覆盖。
@@ -64,10 +70,17 @@ private:
   struct Pending;
   [[nodiscard]] agent::Json request(const std::string& method, agent::Json params,
                                     std::int64_t timeout_ms, const std::atomic_bool* abort);
+  [[nodiscard]] agent::Json http_request(const std::string& method, agent::Json params,
+                                         std::int64_t timeout_ms, const std::atomic_bool* abort);
+  void http_notification(const std::string& method, agent::Json params);
   void write_line(const std::string& line);
   void reader_loop();
 
   std::string name_;
+  bool http_ = false;
+  std::string url_;
+  std::vector<std::pair<std::string, std::string>> headers_;
+  std::string session_id_;
   pid_t pid_ = -1;
   int to_child_ = -1;
   int from_child_ = -1;

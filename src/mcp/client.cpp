@@ -1,5 +1,9 @@
 #include "mcp/client.hpp"
 
+#include "provider/http.hpp"
+#include "provider/retry.hpp"
+#include "util/sse.hpp"
+
 #include <fcntl.h>
 #include <signal.h>
 #include <sys/wait.h>
@@ -31,6 +35,19 @@ std::string string_or(const Json& object, const char* key, std::string fallback 
   return it != object.end() && it->is_string() ? it->get<std::string>() : std::move(fallback);
 }
 
+std::string resolve_env(std::string value) {
+  if (value.starts_with("${") && value.ends_with("}")) {
+    const std::string name = value.substr(2, value.size() - 3);
+    const char* env = std::getenv(name.c_str());
+    return env == nullptr ? std::string{} : std::string{env};
+  }
+  if (value.starts_with("$") && value.size() > 1) {
+    const char* env = std::getenv(value.c_str() + 1);
+    return env == nullptr ? std::string{} : std::string{env};
+  }
+  return value;
+}
+
 std::vector<ServerConfig> load_file(const std::filesystem::path& path,
                                     std::vector<std::string>& warnings) {
   std::vector<ServerConfig> out;
@@ -56,6 +73,19 @@ std::vector<ServerConfig> load_file(const std::filesystem::path& path,
     ServerConfig config;
     config.name = it.key();
     config.command = string_or(*it, "command");
+    config.url = string_or(*it, "url");
+    const std::string type = string_or(*it, "type");
+    if (type == "sse") {
+      warnings.push_back("mcp: 跳过 " + config.name + "（不支持旧 SSE transport）");
+      continue;
+    }
+    if (const auto headers = it->find("headers"); headers != it->end() && headers->is_object()) {
+      for (auto header = headers->begin(); header != headers->end(); ++header) {
+        if (header->is_string()) {
+          config.headers.emplace_back(header.key(), resolve_env(header->get<std::string>()));
+        }
+      }
+    }
     if (const auto args = it->find("args"); args != it->end() && args->is_array()) {
       for (const auto& arg : *args) {
         if (arg.is_string()) {
@@ -73,9 +103,6 @@ std::vector<ServerConfig> load_file(const std::filesystem::path& path,
     const auto enabled = it->find("enabled");
     config.enabled = enabled == it->end() || !enabled->is_boolean() || enabled->get<bool>();
 
-    if (config.command.empty() && it->contains("url")) {
-      warnings.push_back("mcp: 跳过 HTTP server " + config.name + "（暂只支持 stdio）");
-    }
     out.push_back(std::move(config));
   }
   return out;
@@ -93,7 +120,7 @@ std::vector<ServerConfig> load_configs(const std::filesystem::path& agent_dir,
   std::map<std::string, ServerConfig> merged;
   if (!agent_dir.empty()) {
     for (auto& config : load_file(agent_dir / "mcp.json", warnings)) {
-      if (config.command.empty()) {
+      if (config.command.empty() && config.url.empty()) {
         continue;
       }
       merged[config.name] = std::move(config);
@@ -103,7 +130,7 @@ std::vector<ServerConfig> load_configs(const std::filesystem::path& agent_dir,
     for (auto& config : load_file(cwd / ".pi" / "mcp.json", warnings)) {
       // 项目条目整体覆盖同名 server；没有 command 的条目只覆盖 enabled。
       const auto existing = merged.find(config.name);
-      if (config.command.empty()) {
+      if (config.command.empty() && config.url.empty()) {
         if (existing != merged.end()) {
           existing->second.enabled = config.enabled;
         }
@@ -116,7 +143,7 @@ std::vector<ServerConfig> load_configs(const std::filesystem::path& agent_dir,
   std::vector<ServerConfig> out;
   for (auto& [name, config] : merged) {
     (void)name;
-    if (config.enabled && !config.command.empty()) {
+    if (config.enabled && (!config.command.empty() || !config.url.empty())) {
       out.push_back(std::move(config));
     }
   }
@@ -229,6 +256,10 @@ void Client::reader_loop() {
 
 Json Client::request(const std::string& method, Json params, std::int64_t timeout_ms,
                      const std::atomic_bool* abort) {
+  if (http_) {
+    return http_request(method, std::move(params), timeout_ms, abort);
+  }
+
   auto pending = std::make_shared<Pending>();
   std::int64_t id = 0;
   {
@@ -285,8 +316,192 @@ Json Client::request(const std::string& method, Json params, std::int64_t timeou
   return pending->result;
 }
 
+Json Client::http_request(const std::string& method, Json params, std::int64_t timeout_ms,
+                          const std::atomic_bool* abort) {
+  if (url_.empty()) {
+    throw std::runtime_error("MCP HTTP server 未配置 url: " + name_);
+  }
+
+  const std::int64_t id = next_id_++;
+  Json message = Json::object();
+  message["jsonrpc"] = "2.0";
+  message["id"] = id;
+  message["method"] = method;
+  if (!params.is_null()) {
+    message["params"] = std::move(params);
+  }
+  const std::string payload = message.dump();
+
+  const auto build_headers = [this]() {
+    std::vector<std::string> headers{
+        "Content-Type: application/json",
+        "Accept: application/json, text/event-stream",
+    };
+    if (!session_id_.empty()) {
+      headers.push_back("Mcp-Session-Id: " + session_id_);
+    }
+    for (const auto& [key, value] : headers_) {
+      headers.push_back(key + ": " + value);
+    }
+    return headers;
+  };
+
+  for (int attempt = 0;; ++attempt) {
+    std::string body;
+    bool too_large = false;
+    const provider::HttpResponse response = provider::post_json_stream(
+        url_, build_headers(), payload,
+        [&body, &too_large](std::string_view bytes) {
+          if (body.size() + bytes.size() > 32 * 1024 * 1024) {
+            too_large = true;
+            return;
+          }
+          body.append(bytes);
+        },
+        timeout_ms, abort);
+
+    if (!response.ok()) {
+      if (attempt < 2 && provider::is_retryable_response(response)) {
+        if (!provider::sleep_with_cancel(provider::retry_delay_ms(response, attempt, 60'000),
+                                         abort)) {
+          throw std::runtime_error("aborted");
+        }
+        continue;
+      }
+      throw std::runtime_error(provider::describe_http_error(response));
+    }
+    if (too_large) {
+      throw std::runtime_error("MCP HTTP 响应过大: " + name_);
+    }
+    if (const std::string session = response.header("mcp-session-id"); !session.empty()) {
+      session_id_ = session;
+    }
+
+    const std::string content_type = response.header("content-type");
+    const bool is_sse = content_type.find("text/event-stream") != std::string::npos;
+
+    Json result = Json(nullptr);
+    bool found = false;
+
+    if (is_sse) {
+      pi::sse::Parser parser;
+      parser.feed(body, [&](pi::sse::Event&& event) {
+        if (event.data.empty() || event.data == "[DONE]") {
+          return;
+        }
+        Json incoming;
+        try {
+          incoming = Json::parse(event.data);
+        } catch (const std::exception&) {
+          return;
+        }
+        if (!incoming.is_object() || !incoming.contains("id") ||
+            !incoming["id"].is_number_integer() || incoming["id"].get<std::int64_t>() != id) {
+          return;
+        }
+        if (incoming.contains("error")) {
+          const auto error = incoming["error"];
+          throw std::runtime_error(error.is_object() ? error.value("message", error.dump())
+                                                     : error.dump());
+        }
+        if (incoming.contains("result")) {
+          result = incoming["result"];
+          found = true;
+        }
+      });
+    } else if (!body.empty()) {
+      Json incoming;
+      try {
+        incoming = Json::parse(body);
+      } catch (const std::exception& e) {
+        throw std::runtime_error("MCP HTTP 响应不是合法 JSON: " + std::string{e.what()});
+      }
+      auto consume = [&](const Json& incoming_message) {
+        if (!incoming_message.is_object() || !incoming_message.contains("id") ||
+            !incoming_message["id"].is_number_integer() ||
+            incoming_message["id"].get<std::int64_t>() != id) {
+          return;
+        }
+        if (incoming_message.contains("error")) {
+          const auto error = incoming_message["error"];
+          throw std::runtime_error(error.is_object() ? error.value("message", error.dump())
+                                                     : error.dump());
+        }
+        if (incoming_message.contains("result")) {
+          result = incoming_message["result"];
+          found = true;
+        }
+      };
+      if (incoming.is_array()) {
+        for (const auto& item : incoming) {
+          consume(item);
+        }
+      } else {
+        consume(incoming);
+      }
+    }
+
+    if (!found) {
+      throw std::runtime_error("MCP HTTP 响应缺少匹配的 result: " + method);
+    }
+    return result;
+  }
+}
+
+void Client::http_notification(const std::string& method, Json params) {
+  if (url_.empty()) {
+    return;
+  }
+  Json message = Json::object();
+  message["jsonrpc"] = "2.0";
+  message["method"] = method;
+  if (!params.is_null()) {
+    message["params"] = std::move(params);
+  }
+
+  std::vector<std::string> headers{
+      "Content-Type: application/json",
+      "Accept: application/json, text/event-stream",
+  };
+  if (!session_id_.empty()) {
+    headers.push_back("Mcp-Session-Id: " + session_id_);
+  }
+  for (const auto& [key, value] : headers_) {
+    headers.push_back(key + ": " + value);
+  }
+
+  const provider::HttpResponse response = provider::post_json_stream(
+      url_, headers, message.dump(), [](std::string_view) {}, kHandshakeTimeoutMs, nullptr);
+  if (!response.ok()) {
+    throw std::runtime_error(provider::describe_http_error(response));
+  }
+  if (const std::string session = response.header("mcp-session-id"); !session.empty()) {
+    session_id_ = session;
+  }
+}
+
 std::shared_ptr<Client> Client::start(const ServerConfig& config,
                                       std::vector<std::string>& warnings) {
+  if (config.is_http()) {
+    auto client = std::shared_ptr<Client>(new Client());
+    client->name_ = config.name;
+    client->http_ = true;
+    client->url_ = config.url;
+    client->headers_ = config.headers;
+    try {
+      Json params = Json::object();
+      params["protocolVersion"] = "2024-11-05";
+      params["capabilities"] = Json::object();
+      params["clientInfo"] = Json{{"name", "pi_cpp"}, {"version", "0.1.0"}};
+      (void)client->http_request("initialize", std::move(params), kHandshakeTimeoutMs, nullptr);
+      client->http_notification("notifications/initialized", nullptr);
+      return client;
+    } catch (const std::exception& e) {
+      warnings.push_back("mcp: HTTP 启动失败 " + config.name + ": " + e.what());
+      return nullptr;
+    }
+  }
+
   int input_pipe[2];
   int output_pipe[2];
   if (::pipe(input_pipe) != 0 || ::pipe(output_pipe) != 0) {
