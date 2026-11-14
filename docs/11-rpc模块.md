@@ -49,6 +49,9 @@ pith --mode rpc --session /tmp/demo.jsonl --cwd ./repo
 | `set_auto_compaction` | `{"enabled": true\|false}` 开关自动压缩 |
 | `set_model` | `provider` + `modelId`，热切换模型并返回模型对象 |
 | `set_session_name` | `name` 必填，写入 `session_info`；空名称拒绝 |
+| `bash` | `command` 必填；异步执行，返回 output/exitCode/cancelled/truncated |
+| `abort_bash` | 中止正在运行的 `bash` |
+| `export_html` | `outputPath` 可选；导出当前会话为 HTML，返回 `{path}` |
 | `get_available_models` | 返回注册表中的全部模型 |
 
 `prompt` 的响应：

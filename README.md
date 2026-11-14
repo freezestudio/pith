@@ -11,7 +11,7 @@ pi（https://pi.dev）核心功能的 C++ 移植版。可执行文件名为 `pit
 - [x] stdexec 薄封装（线程池 / sender / parallel_map）
 - [x] SSE 增量解析（含单测）
 - [x] UTF-8 显示宽度（CJK / emoji / 组合字符，含单测）
-- [x] 会话树（JSONL v3，读写/分支/逐字节兼容；`--session <id>`、`--fork`、`--no-session`）
+- [x] 会话树（JSONL v3，读写/分支/逐字节兼容；`--session <id>`、`--fork`、`/tree` 分支切换与 summary）
 - [x] 会话命名与 `--session-id`（session_info、TUI `/name`、RPC `set_session_name`）
 - [x] agent loop（多轮工具闭环、steering/follow-up/abort，含单测与真实端到端）
 - [x] provider（OpenAI 兼容 + Anthropic + Responses + Gemini + Azure + Bedrock，含重试）
@@ -23,6 +23,7 @@ pi（https://pi.dev）核心功能的 C++ 移植版。可执行文件名为 `pit
 - [x] 工具七件套（read/write/edit/bash/grep/find/ls，含单测与真实闭环）
 - [x] 工具白/黑名单（`--tools` / `--exclude-tools` / `--no-tools` / `--no-builtin-tools`）
 - [x] CLI（print / json、`@file`、会话续写、`-r` 会话选择器、SIGINT 中止）
+- [x] CLI / RPC 导出（`--export`、RPC `export_html`，自包含 HTML）
 - [x] RPC 模式（JSONL stdio，prompt/steer/abort/状态查询，含单测与真实冒烟）
 - [x] TUI（main-screen：原生 pi 风格状态栏、`/`/`@` 补全、`!bash`、工具渲染、会话切换，含单测与真实终端冒烟）
 

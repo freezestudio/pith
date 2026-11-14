@@ -62,6 +62,10 @@ private:
   void open_session_picker();
   void move_session_picker(int delta);
   void apply_session_picker();
+  void open_tree_picker();
+  void move_tree_picker(int delta);
+  void apply_tree_picker(bool summarize);
+  void run_branch_switch(std::string target_id, bool summarize);
 
   void render_event(const agent::AgentEvent& event);
   void run_agent(std::string text);
@@ -109,6 +113,16 @@ private:
     std::vector<SessionPickerItem> items;
     std::size_t selected = 0;
   } session_picker_;
+  struct TreePickerItem {
+    std::string id;
+    std::size_t depth = 0;
+    std::string preview;
+  };
+  struct TreePicker {
+    bool active = false;
+    std::vector<TreePickerItem> items;
+    std::size_t selected = 0;
+  } tree_picker_;
   std::filesystem::path resume_path_;
   SessionAction session_action_ = SessionAction::None;
   bool open_resume_picker_ = false;
@@ -122,6 +136,7 @@ private:
   bool at_line_start_ = true;
   bool footer_drawn_ = false;
   bool working_line_ = false;
+  std::size_t footer_rule_width_ = 0;
   std::atomic_bool running_{false};
   std::atomic_bool shell_abort_{false};
   bool quit_ = false;

@@ -132,6 +132,21 @@ ParseResult parse_args(int argc, char** argv) {
       options.list_models = true;
       continue;
     }
+    {
+      std::string text;
+      int export_match = take_value("--export", text);
+      if (export_match == 0) {
+        export_match = take_value("--export-html", text);
+      }
+      if (export_match != 0) {
+        if (export_match < 0) {
+          return result;
+        }
+        options.export_html = true;
+        options.export_input = text;
+        continue;
+      }
+    }
     if (arg.rfind("--list-models=", 0) == 0) {
       options.list_models = true;
       options.list_models_search = arg.substr(std::string_view{"--list-models="}.size());
@@ -517,6 +532,8 @@ std::string help_text() {
   --model <id|provider/id> 模型，支持 :thinking 后缀与模糊匹配
   --models <patterns>     Ctrl+P 循环的模型（逗号分隔，支持通配/子串）
   --list-models[=search]  列出模型
+  --export, --export-html <session>
+                          导出会话为 HTML；位置参数可指定输出路径
   --base-url <url>        API 地址（覆盖 models.json）
   --api-key <key>         API key（覆盖 models.json / 环境变量）
   --system-prompt <text>  替换默认 system preamble

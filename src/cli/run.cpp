@@ -10,6 +10,7 @@
 #include "provider/models.hpp"
 #include "provider/provider.hpp"
 #include "rpc/run.hpp"
+#include "session/export_html.hpp"
 #include "session/store.hpp"
 #include "tui/run.hpp"
 
@@ -99,6 +100,44 @@ int run_cli(const Options& options) {
                          ::isatty(STDIN_FILENO) != 1 || ::isatty(STDOUT_FILENO) != 1)) {
     std::fprintf(stderr, "pith: --resume 需要交互式终端，且不能与 -p/--mode 同用\n");
     return 2;
+  }
+  if (options.export_html) {
+    const std::filesystem::path export_cwd = options.cwd.empty()
+                                                 ? std::filesystem::current_path()
+                                                 : std::filesystem::absolute(options.cwd);
+    const std::filesystem::path export_dir =
+        options.session_dir.empty() ? default_session_dir() : options.session_dir;
+    const auto direct = options.export_input.is_absolute() ? options.export_input
+                                                           : export_cwd / options.export_input;
+    std::filesystem::path source;
+    if (std::filesystem::is_regular_file(direct)) {
+      source = direct;
+    } else {
+      std::string error;
+      const auto resolved =
+          resolve_session_reference(export_dir, export_cwd, options.export_input.native(), error);
+      if (!resolved) {
+        std::fprintf(stderr, "pith: %s\n", error.c_str());
+        return 1;
+      }
+      source = *resolved;
+    }
+    try {
+      const auto session = pi::session::Session::load(source);
+      std::filesystem::path output;
+      if (!options.prompt.empty()) {
+        output = std::filesystem::path{options.prompt};
+        if (output.is_relative()) {
+          output = export_cwd / output;
+        }
+      }
+      const auto written = pi::session::export_html(session, output);
+      std::cout << written.native() << '\n';
+      return 0;
+    } catch (const std::exception& e) {
+      std::fprintf(stderr, "pith: 导出失败: %s\n", e.what());
+      return 1;
+    }
   }
   if (options.mode == "rpc") {
     if (!options.file_args.empty()) {

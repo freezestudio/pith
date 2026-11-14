@@ -350,6 +350,40 @@ void test_steering_interrupts_tools() {
   check(provider.requests[1].messages.size() == 5, "steer: 第二次请求含中途消息");
 }
 
+void test_branch_summary_request() {
+  TempDir dir;
+  auto session = pi::session::Session::create(dir.path / "branch.jsonl", "/tmp");
+  const auto root = session.append_model_change("deepseek", "deepseek-flash");
+  session.append_message(pi::provider::Json{
+      {"role", "user"},
+      {"content",
+       pi::provider::Json::array({pi::provider::Json{{"type", "text"}, {"text", "old branch"}}})},
+      {"timestamp", 1}});
+  session.append_branch_summary("BRANCH-CONTEXT", "root", root);
+
+  ToolRegistry tools;
+  MockProvider provider;
+  provider.handler = [](const ChatRequest&, const std::atomic_bool*) { return text_reply("ok"); };
+  AgentLoop loop(provider, session, tools, AgentOptions{});
+
+  const auto result = loop.run("next", {});
+  check(result.completed, "branch summary: 完成");
+  check(provider.requests.size() == 1, "branch summary: 一次请求");
+  std::string joined;
+  for (const auto& message : provider.requests[0].messages) {
+    const auto content = message.find("content");
+    if (content == message.end() || !content->is_array()) {
+      continue;
+    }
+    for (const auto& block : *content) {
+      joined += block.value("text", "");
+    }
+  }
+  check(joined.find("conversation came back from") != std::string::npos,
+        "branch summary: 注入前缀");
+  check(joined.find("BRANCH-CONTEXT") != std::string::npos, "branch summary: 注入内容");
+}
+
 void test_follow_up() {
   TempDir dir;
   auto session = pi::session::Session::create(dir.path / "follow.jsonl", "/tmp");
@@ -632,6 +666,7 @@ int main() {
   test_steering_interrupts_tools();
   test_steering_after_text_turn();
   test_steering_before_follow_up();
+  test_branch_summary_request();
   test_follow_up();
   test_abort();
   test_abort_during_tools();

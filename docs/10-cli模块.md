@@ -55,6 +55,7 @@ pith --list-sessions
 | `--model <id\|provider/id>` | 模型，支持 `:thinking` 与模糊匹配 |
 | `--models <patterns>` | Ctrl+P 循环集合，逗号分隔，支持 `*`/`?` 与子串 |
 | `--list-models[=search]` | 列出可用模型 |
+| `--export`, `--export-html <session>` | 导出会话为 HTML；位置参数可指定输出路径 |
 | `--base-url <url>` | 默认 `https://api.deepseek.com` |
 | `--api-key <key>` | 默认读环境变量 `DEEPSEEK_API_KEY` |
 | `--system-prompt <text>` | 替换默认 system preamble |

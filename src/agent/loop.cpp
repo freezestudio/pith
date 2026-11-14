@@ -117,6 +117,10 @@ constexpr std::string_view kCompactionPrefix =
     "The conversation history before this point was compacted into the following summary:\n\n"
     "<summary>\n";
 constexpr std::string_view kCompactionSuffix = "\n</summary>";
+constexpr std::string_view kBranchSummaryPrefix =
+    "The following is a summary of a branch that this conversation came back from:\n\n"
+    "<summary>\n";
+constexpr std::string_view kBranchSummarySuffix = "\n</summary>";
 
 bool looks_like_context_overflow(std::string_view message) {
   std::string text{message};
@@ -226,6 +230,20 @@ provider::ChatRequest AgentLoop::build_request() const {
       message["content"] = Json::array({Json{
           {"type", "text"},
           {"text", std::string{kCompactionPrefix} + summary + std::string{kCompactionSuffix}}}});
+      message["timestamp"] = session::epoch_millis_now();
+      request.messages.push_back(std::move(message));
+      continue;
+    }
+    if (entry->is("branch_summary")) {
+      const std::string summary = entry->raw().value("summary", "");
+      if (summary.empty()) {
+        continue;
+      }
+      Json message = Json::object();
+      message["role"] = "user";
+      message["content"] = Json::array({Json{{"type", "text"},
+                                             {"text", std::string{kBranchSummaryPrefix} + summary +
+                                                          std::string{kBranchSummarySuffix}}}});
       message["timestamp"] = session::epoch_millis_now();
       request.messages.push_back(std::move(message));
       continue;

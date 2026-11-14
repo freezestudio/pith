@@ -53,6 +53,7 @@ add_library(pi_core STATIC
   src/rpc/run.cpp
   src/rpc/server.cpp
   src/session/entry.cpp
+  src/session/export_html.cpp
   src/session/store.cpp
   src/tool/bash.cpp
   src/tool/builtin.cpp

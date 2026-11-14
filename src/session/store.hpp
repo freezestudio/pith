@@ -65,6 +65,9 @@ public:
 
   [[nodiscard]] const Entry* find(std::string_view id) const;
 
+  // 切换当前 leaf（不修改文件）；下一次 append 会从该节点分叉。
+  bool set_leaf(std::string_view id);
+
   // 按文件顺序返回直接子节点。
   [[nodiscard]] std::vector<const Entry*> children(std::string_view id) const;
 
@@ -116,6 +119,11 @@ public:
   [[nodiscard]] static std::optional<std::string>
   read_session_name(const std::filesystem::path& path);
 
+  // 分支摘要：挂在 target 节点下，成为新的 leaf；summary 可为空字符串。
+  std::string append_branch_summary(std::string summary, std::string from_id,
+                                    std::optional<std::string> parent_id = std::nullopt,
+                                    Json usage = Json::object());
+
   // compaction 只记录摘要与保留边界，原始 entry 永久保留。
   std::string append_compaction(std::string summary, std::string first_kept_entry_id,
                                 std::int64_t tokens_before, Json usage = Json::object(),
@@ -132,6 +140,7 @@ private:
 
   std::filesystem::path path_;
   SessionHeader header_;
+  std::string leaf_id_;
   std::deque<Entry> entries_;
   std::unordered_map<std::string, std::size_t> index_;
   std::unordered_map<std::string, std::vector<std::size_t>> children_;

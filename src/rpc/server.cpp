@@ -1,9 +1,11 @@
 #include "rpc/server.hpp"
 
 #include "agent/event_json.hpp"
+#include "session/export_html.hpp"
 
 #include <algorithm>
 #include <cstdint>
+#include <filesystem>
 #include <functional>
 #include <istream>
 #include <ostream>
@@ -93,10 +95,11 @@ bool read_message(const Json& command, std::string& out, std::string& error) {
 } // namespace
 
 Server::Server(agent::AgentLoop& loop, session::Session& session, context::Resources resources,
-               ModelControl model_control, Meta meta, std::istream& input, std::ostream& output)
+               ModelControl model_control, BashControl bash_control, Meta meta, std::istream& input,
+               std::ostream& output)
     : loop_(loop), session_(session), resources_(std::move(resources)),
-      model_control_(std::move(model_control)), meta_(std::move(meta)), input_(input),
-      output_(output) {}
+      model_control_(std::move(model_control)), bash_control_(std::move(bash_control)),
+      meta_(std::move(meta)), input_(input), output_(output) {}
 
 Server::~Server() {
   shutdown();
@@ -123,6 +126,10 @@ void Server::shutdown() {
   }
   if (worker_.joinable()) {
     worker_.join();
+  }
+  bash_abort_.store(true);
+  if (bash_worker_.joinable()) {
+    bash_worker_.join();
   }
 }
 
@@ -220,6 +227,12 @@ void Server::handle_command(const Json& command, const std::string& id, const st
     cmd_get_available_models(id);
   } else if (type == "set_session_name") {
     cmd_set_session_name(command, id);
+  } else if (type == "bash") {
+    cmd_bash(command, id);
+  } else if (type == "abort_bash") {
+    cmd_abort_bash(id);
+  } else if (type == "export_html") {
+    cmd_export_html(command, id);
   } else {
     respond_error(id, type, "Unsupported command: " + type);
   }
@@ -583,6 +596,78 @@ void Server::cmd_set_session_name(const Json& command, const std::string& id) {
     }
   }
   respond(id, "set_session_name", Json(nullptr));
+}
+
+void Server::cmd_bash(const Json& command, const std::string& id) {
+  const auto it = command.find("command");
+  if (it == command.end() || !it->is_string() || it->get<std::string>().empty()) {
+    respond_error(id, "bash", "缺少 command 参数");
+    return;
+  }
+  if (!bash_control_.run) {
+    respond_error(id, "bash", "Bash is not available");
+    return;
+  }
+  bool expected = false;
+  if (!bash_busy_.compare_exchange_strong(expected, true)) {
+    respond_error(id, "bash", "Bash is already running");
+    return;
+  }
+  if (bash_worker_.joinable()) {
+    bash_worker_.join();
+  }
+  bash_abort_.store(false, std::memory_order_relaxed);
+  const std::string shell_command = it->get<std::string>();
+  bash_worker_ = std::thread([this, shell_command, id] {
+    agent::ToolResult result;
+    try {
+      result = bash_control_.run(shell_command, &bash_abort_);
+    } catch (const std::exception& e) {
+      result.text = e.what();
+      result.is_error = true;
+    }
+    Json data = Json::object();
+    data["output"] = result.text;
+    data["isError"] = result.is_error;
+    data["cancelled"] = bash_abort_.load(std::memory_order_relaxed);
+    data["exitCode"] = Json(nullptr);
+    data["truncated"] = false;
+    if (result.details.is_object()) {
+      const auto exit_code = result.details.find("exitCode");
+      if (exit_code != result.details.end()) {
+        data["exitCode"] = *exit_code;
+      }
+      data["truncated"] = result.details.contains("truncation");
+      const auto full = result.details.find("fullOutputPath");
+      if (full != result.details.end()) {
+        data["fullOutputPath"] = *full;
+      }
+    }
+    respond(id, "bash", std::move(data));
+    bash_busy_.store(false, std::memory_order_relaxed);
+  });
+}
+
+void Server::cmd_abort_bash(const std::string& id) {
+  bash_abort_.store(true, std::memory_order_relaxed);
+  respond(id, "abort_bash", Json(nullptr));
+}
+
+void Server::cmd_export_html(const Json& command, const std::string& id) {
+  std::filesystem::path output;
+  const auto it = command.find("outputPath");
+  if (it != command.end() && it->is_string() && !it->get<std::string>().empty()) {
+    output = it->get<std::string>();
+    if (output.is_relative()) {
+      output = std::filesystem::path{meta_.cwd} / output;
+    }
+  }
+  try {
+    const auto written = session::export_html(session_, output);
+    respond(id, "export_html", Json{{"path", written.native()}});
+  } catch (const std::exception& e) {
+    respond_error(id, "export_html", e.what());
+  }
 }
 
 void Server::cmd_get_available_models(const std::string& id) {

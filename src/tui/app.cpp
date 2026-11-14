@@ -1,6 +1,7 @@
 #include "tui/app.hpp"
 
 #include "cli/paths.hpp"
+#include "context/compaction.hpp"
 #include "util/utf8.hpp"
 
 #include <fcntl.h>
@@ -345,9 +346,19 @@ void App::erase_footer_locked() {
   if (!footer_drawn_) {
     return;
   }
-  // 光标停在输入行（footer 第二行）；上移一行清掉顶部分隔线与 footer。
-  std::cout << "\x1b[1A\r\x1b[J";
+  // 光标停在输入行（footer 第二行）。resize 后旧分隔线可能被折成多行，
+  // 按旧宽度/新宽度计算需要上移的视觉行数，避免残影。
+  const std::size_t width = terminal_width();
+  std::size_t lines = 1;
+  if (width > 0 && footer_rule_width_ > 0) {
+    lines = (footer_rule_width_ + width - 1) / width;
+    if (lines == 0) {
+      lines = 1;
+    }
+  }
+  std::cout << "\x1b[" << lines << "A\r\x1b[J";
   footer_drawn_ = false;
+  footer_rule_width_ = 0;
   at_line_start_ = true;
 }
 
@@ -466,6 +477,40 @@ void App::draw_footer() {
     ++extra_lines;
   }
 
+  if (tree_picker_.active && !tree_picker_.items.empty()) {
+    std::cout << "\r\x1b[2K"
+              << paint(clip_display(" Enter 切换并总结  \u00b7  Tab 直接切换  \u00b7  Esc 取消",
+                                    width),
+                       kDim)
+              << '\n';
+    ++extra_lines;
+    const std::size_t visible = std::min<std::size_t>(tree_picker_.items.size(), 8);
+    tree_picker_.selected = std::min(tree_picker_.selected, tree_picker_.items.size() - 1);
+    const std::size_t first =
+        tree_picker_.selected >= visible ? tree_picker_.selected - visible + 1 : 0;
+    const std::size_t last = std::min(tree_picker_.items.size(), first + visible);
+    std::string current_leaf;
+    if (const auto leaf = session_.active_leaf()) {
+      current_leaf = std::string{*leaf};
+    }
+    for (std::size_t i = first; i < last; ++i) {
+      const auto& item = tree_picker_.items[i];
+      const bool selected = i == tree_picker_.selected;
+      const bool current = item.id == current_leaf;
+      std::string line = std::string{" "} + (selected ? "\u2192 " : "  ") +
+                         std::string(std::min<std::size_t>(item.depth, 16) * 2, ' ') +
+                         (current ? "* " : "") + item.id + "  " + item.preview;
+      std::cout << "\r\x1b[2K"
+                << paint(clip_display(line, width), selected ? kCyan : (current ? kGreen : kDim))
+                << '\n';
+      ++extra_lines;
+    }
+    const std::string counter = "  (" + std::to_string(tree_picker_.selected + 1) + "/" +
+                                std::to_string(tree_picker_.items.size()) + ")";
+    std::cout << "\r\x1b[2K" << paint(counter, kDim) << '\n';
+    ++extra_lines;
+  }
+
   std::string cwd_line = cwd_.native();
   const std::string session_name = session_.session_name();
   if (!session_name.empty()) {
@@ -483,6 +528,7 @@ void App::draw_footer() {
   }
   std::cout.flush();
   footer_drawn_ = true;
+  footer_rule_width_ = width;
   at_line_start_ = false;
 }
 
@@ -664,8 +710,175 @@ void App::apply_session_picker() {
   quit_ = true;
 }
 
+void App::open_tree_picker() {
+  completion_ = CompletionState{};
+  model_picker_.active = false;
+  session_picker_.active = false;
+
+  const auto& entries = session_.entries();
+  std::unordered_map<std::string, std::size_t> index;
+  for (std::size_t i = 0; i < entries.size(); ++i) {
+    index.emplace(std::string{entries[i].id()}, i);
+  }
+
+  tree_picker_.items.clear();
+  tree_picker_.items.reserve(entries.size());
+  for (std::size_t i = 0; i < entries.size(); ++i) {
+    const auto& entry = entries[i];
+    std::size_t depth = 0;
+    auto parent = entry.parent_id();
+    while (parent && index.contains(std::string{*parent}) && depth < 64) {
+      ++depth;
+      parent = entries[index[std::string{*parent}]].parent_id();
+    }
+
+    std::string preview;
+    if (entry.is_message()) {
+      preview = entry.message().role().empty() ? "" : std::string{entry.message().role()};
+      const std::string text = entry.message().text();
+      if (!text.empty()) {
+        preview += "  " + clip(one_line(text), 50);
+      }
+    } else if (entry.is("compaction")) {
+      preview = "compaction  " + clip(one_line(entry.raw().value("summary", "")), 50);
+    } else if (entry.is("branch_summary")) {
+      preview = "branch summary  " + clip(one_line(entry.raw().value("summary", "")), 50);
+    } else if (entry.is("session_info")) {
+      preview = "session name  " + clip(one_line(entry.raw().value("name", "")), 50);
+    } else {
+      preview = std::string{entry.type()};
+    }
+    tree_picker_.items.push_back(
+        TreePickerItem{std::string{entry.id()}, depth, std::move(preview)});
+  }
+
+  tree_picker_.selected = 0;
+  if (const auto leaf = session_.active_leaf()) {
+    for (std::size_t i = 0; i < tree_picker_.items.size(); ++i) {
+      if (tree_picker_.items[i].id == *leaf) {
+        tree_picker_.selected = i;
+        break;
+      }
+    }
+  }
+  tree_picker_.active = !tree_picker_.items.empty();
+  if (!tree_picker_.active) {
+    emit_line(paint("会话树为空", kDim));
+  }
+}
+
+void App::move_tree_picker(int delta) {
+  if (tree_picker_.items.empty()) {
+    return;
+  }
+  const auto size = static_cast<long long>(tree_picker_.items.size());
+  auto index = static_cast<long long>(tree_picker_.selected) + delta;
+  if (index < 0) {
+    index = size - 1;
+  } else if (index >= size) {
+    index = 0;
+  }
+  tree_picker_.selected = static_cast<std::size_t>(index);
+}
+
+void App::apply_tree_picker(bool summarize) {
+  if (!tree_picker_.active || tree_picker_.items.empty()) {
+    return;
+  }
+  const std::string target = tree_picker_.items[tree_picker_.selected].id;
+  tree_picker_.active = false;
+  if (const auto leaf = session_.active_leaf(); leaf && *leaf == target) {
+    draw_footer();
+    return;
+  }
+
+  running_ = true;
+  abort_notified_ = false;
+  shell_abort_.store(false, std::memory_order_relaxed);
+  if (worker_.joinable()) {
+    worker_.join();
+  }
+  show_working();
+  worker_ = std::thread([this, target, summarize] { run_branch_switch(target, summarize); });
+}
+
+void App::run_branch_switch(std::string target_id, bool summarize) {
+  const auto current_leaf = session_.active_leaf();
+  const std::string from_id = current_leaf ? std::string{*current_leaf} : "root";
+  const auto current_branch =
+      current_leaf ? session_.branch(*current_leaf) : std::vector<const session::Entry*>{};
+  const auto target_branch = session_.branch(target_id);
+
+  std::size_t common = 0;
+  while (common < current_branch.size() && common < target_branch.size() &&
+         std::string_view{current_branch[common]->id()} ==
+             std::string_view{target_branch[common]->id()}) {
+    ++common;
+  }
+
+  std::vector<const session::Entry*> abandoned;
+  abandoned.reserve(current_branch.size() - common);
+  for (std::size_t i = common; i < current_branch.size(); ++i) {
+    abandoned.push_back(current_branch[i]);
+  }
+
+  context::BranchSummaryResult summary;
+  if (summarize && !abandoned.empty()) {
+    summary = context::summarize_branch(*runtime_.provider, abandoned, &shell_abort_);
+  }
+
+  if (summary.aborted || shell_abort_.load(std::memory_order_relaxed)) {
+    ensure_newline();
+    emit_line(paint("\u25a0 Branch switch aborted", kYellow));
+  } else {
+    try {
+      session_.append_branch_summary(summary.summarized ? summary.summary : std::string{}, from_id,
+                                     target_id, summary.usage);
+      if (summary.summarized) {
+        emit_line(paint("\u2713 Branch switched (summary saved)", kGreen));
+        emit_line(paint("  " + clip(one_line(summary.summary), 160), kDim));
+      } else {
+        emit_line(paint("\u2713 Branch switched", kGreen));
+        if (!summary.error.empty()) {
+          emit_line(paint("\u00b7 " + summary.error, kDim));
+        }
+      }
+      ensure_blank_line();
+    } catch (const std::exception& e) {
+      emit_line(paint("\u2717 Branch switch failed: " + std::string{e.what()}, kRed));
+      ensure_blank_line();
+    }
+  }
+
+  {
+    std::lock_guard lock(io_);
+    clear_working_locked();
+  }
+  running_ = false;
+  prompt_dirty_.store(true, std::memory_order_relaxed);
+  wake_main();
+}
+
 void App::handle_idle_key(const Key& key) {
   using Kind = Key::Kind;
+
+  if (tree_picker_.active) {
+    if (key.kind == Kind::Up) {
+      move_tree_picker(-1);
+      draw_footer();
+    } else if (key.kind == Kind::Down) {
+      move_tree_picker(1);
+      draw_footer();
+    } else if (key.kind == Kind::Enter) {
+      apply_tree_picker(true);
+    } else if (key.kind == Kind::Tab) {
+      apply_tree_picker(false);
+    } else if (key.kind == Kind::Escape || key.kind == Kind::CtrlC) {
+      tree_picker_.active = false;
+      draw_footer();
+    }
+    return;
+  }
 
   if (session_picker_.active) {
     if (key.kind == Kind::Up) {
@@ -1045,40 +1258,7 @@ void App::submit() {
   }
 
   if (command == "/tree") {
-    const auto& entries = session_.entries();
-    std::unordered_map<std::string, std::size_t> index;
-    for (std::size_t i = 0; i < entries.size(); ++i) {
-      index.emplace(std::string{entries[i].id()}, i);
-    }
-    emit_line(paint("会话树（* = 当前叶子）", kDim));
-    std::size_t shown = 0;
-    for (std::size_t i = 0; i < entries.size(); ++i) {
-      if (shown++ >= 100) {
-        emit_line(paint("\u2026 仅显示前 100 条", kDim));
-        break;
-      }
-      const auto& entry = entries[i];
-      std::size_t depth = 0;
-      auto parent = entry.parent_id();
-      while (parent && index.contains(std::string{*parent}) && depth < 32) {
-        ++depth;
-        parent = entries[index[std::string{*parent}]].parent_id();
-      }
-      std::string preview;
-      if (entry.is_message()) {
-        preview = entry.message().role().empty() ? "" : std::string{entry.message().role()};
-        const std::string message = entry.message().text();
-        if (!message.empty()) {
-          preview += "  " + clip(one_line(message), 60);
-        }
-      }
-      const bool active = i + 1 == entries.size();
-      emit_line(paint(std::string(active ? "* " : "  ") + std::string(depth * 2, ' ') +
-                          std::string{entry.id()} + "  " + std::string{entry.type()} + "  " +
-                          preview,
-                      active ? kCyan : kDim));
-    }
-    command_handled = true;
+    open_tree_picker();
     return;
   }
 

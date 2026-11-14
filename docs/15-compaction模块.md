@@ -92,6 +92,32 @@ contextTokens > contextWindow - reserveTokens
   总上限 `max_retry_delay_ms`（默认 60s），睡眠可被 abort 打断。
 - 成功/失败的重试对上层透明，不额外发事件。
 
+## 六之二、分支摘要
+
+`/tree` 切换到其它分支时，TUI 会对被放弃的分支生成 `branch_summary`：
+
+- 被放弃区间 = 当前 leaf 到目标 leaf 的最近公共祖先之间的节点。
+- 摘要请求使用与 compaction 相同的 summarization system prompt，`thinking=false`。
+- 摘要成功后写入：
+
+```json
+{
+  "type": "branch_summary",
+  "id": "…",
+  "parentId": "<目标 leaf>",
+  "fromId": "<原 leaf>",
+  "summary": "…",
+  "usage": {...}
+}
+```
+
+- 该 entry 成为新的 leaf，因此切换结果会持久化。
+- 后续请求通过 `branch_summary` 注入一条 user 消息
+  （`The following is a summary of a branch that this conversation came back from: …`）。
+- Tab 直接切换时写入空 summary 的 `branch_summary`，仅用于持久化 leaf。
+- `Session::set_leaf()` / `Session::append_branch_summary()` 提供底层能力；
+  RPC `get_tree` 的 leafId 跟随当前 leaf。
+
 ## 七、RPC / TUI
 
 RPC 新增：
@@ -130,7 +156,6 @@ ctest --test-dir build --output-on-failure
 
 ## 九、限制
 
-- 未实现分支摘要（`/tree` 切换分支时的 `branch_summary`）。
 - 摘要只保留一次历史；再次压缩会把上次摘要放进 `<previous-summary>` 后重新生成。
 - 单轮内没有可切分的 user 消息（切点为 0）时无法压缩；单个超大工具结果导致的
   单轮溢出只能依赖模型自身窗口，无法通过 compaction 恢复。

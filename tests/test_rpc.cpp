@@ -6,6 +6,7 @@
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
 #include <sstream>
 #include <string>
 #include <thread>
@@ -160,6 +161,12 @@ void test_rpc_protocol() {
       "\n"
       R"({"id":"gm","type":"get_available_models"})"
       "\n"
+      R"({"id":"b1","type":"bash","command":"echo BASH"})"
+      "\n"
+      R"({"id":"ab","type":"abort_bash"})"
+      "\n"
+      R"({"id":"ex","type":"export_html","outputPath":"out.html"})"
+      "\n"
       R"({"id":"x1","type":"fork"})"
       "\n"
       "not json\n");
@@ -182,8 +189,13 @@ void test_rpc_protocol() {
     return std::vector<pi::provider::ModelInfo>{model};
   };
 
+  pi::rpc::BashControl bash_control;
+  bash_control.run = [](const std::string& command, const std::atomic_bool*) {
+    return pi::agent::ToolResult{"bash: " + command, false, pi::agent::Json{{"exitCode", 0}}};
+  };
+
   pi::rpc::Server server(loop, session, pi::context::Resources{}, std::move(control),
-                         std::move(meta), input, output);
+                         std::move(bash_control), std::move(meta), input, output);
   const int code = server.serve();
   check(code == 0, "rpc: serve 正常退出");
 
@@ -274,6 +286,25 @@ void test_rpc_protocol() {
   const Json* available = find_response(records, "gm");
   check(available != nullptr && (*available)["data"]["models"].size() == 1,
         "rpc: get_available_models");
+
+  const Json* bash = find_response(records, "b1");
+  check(bash != nullptr && (*bash).value("success", false), "rpc: bash 成功");
+  if (bash != nullptr) {
+    check((*bash)["data"].value("output", "").find("BASH") != std::string::npos, "rpc: bash 输出");
+    check((*bash)["data"].value("exitCode", -1) == 0, "rpc: bash exitCode");
+  }
+  const Json* abort_bash = find_response(records, "ab");
+  check(abort_bash != nullptr && (*abort_bash).value("success", false), "rpc: abort_bash");
+
+  const Json* exported = find_response(records, "ex");
+  check(exported != nullptr && (*exported).value("success", false), "rpc: export_html 成功");
+  if (exported != nullptr) {
+    const auto path = std::filesystem::path{(*exported)["data"].value("path", "")};
+    check(std::filesystem::is_regular_file(path), "rpc: export_html 文件存在");
+    std::ifstream in(path);
+    std::string content{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+    check(content.find("pith session") != std::string::npos, "rpc: export_html 内容");
+  }
 
   const Json* unsupported = find_response(records, "x1");
   check(unsupported != nullptr && !(*unsupported).value("success", true),

@@ -54,11 +54,27 @@ int run(const cli::Options& options) {
   };
   model_control.list_models = [&runtime]() { return runtime->registry.all(); };
 
+  BashControl bash_control;
+  bash_control.run = [&runtime](const std::string& command,
+                                const std::atomic_bool* cancel) -> agent::ToolResult {
+    if (runtime->tools == nullptr) {
+      return agent::ToolResult{"bash tool unavailable", true, agent::Json::object()};
+    }
+    agent::Tool* bash = runtime->tools->find("bash");
+    if (bash == nullptr) {
+      return agent::ToolResult{"bash tool unavailable", true, agent::Json::object()};
+    }
+    agent::ToolContext context;
+    context.cwd = runtime->cwd;
+    context.abort = cancel;
+    return bash->execute(agent::Json{{"command", command}}, context);
+  };
+
   g_active_loop.store(&loop, std::memory_order_relaxed);
   std::signal(SIGINT, on_sigint);
 
   Server server(loop, *runtime->session, runtime->resources, std::move(model_control),
-                std::move(meta), std::cin, std::cout);
+                std::move(bash_control), std::move(meta), std::cin, std::cout);
   const int result = server.serve();
 
   g_active_loop.store(nullptr, std::memory_order_relaxed);

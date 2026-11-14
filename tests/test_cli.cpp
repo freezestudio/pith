@@ -196,6 +196,12 @@ void test_thinking_and_files() {
   check(result.options.session_name == "short", "args: -n");
   result = parse({"--session-id", "x", "--session", "y"});
   check(!result.error.empty(), "args: --session-id 与 --session 冲突");
+
+  result = parse({"--export", "session.jsonl"});
+  check(result.options.export_html && result.options.export_input == "session.jsonl",
+        "args: --export");
+  result = parse({"--export-html", "session.jsonl", "out.html"});
+  check(result.options.export_html && result.options.prompt == "out.html", "args: --export-html");
 }
 
 void test_file_args_expand() {

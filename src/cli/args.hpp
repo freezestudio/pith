@@ -29,6 +29,8 @@ struct Options {
   bool list_sessions = false;
   bool list_models = false;
   std::string list_models_search;
+  bool export_html = false;
+  std::filesystem::path export_input;
 
   std::string model = "deepseek-flash";
   // Ctrl+P 循环集合的模式（逗号分隔，支持通配/子串）。

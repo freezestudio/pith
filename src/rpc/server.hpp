@@ -16,6 +16,7 @@
 
 #include <atomic>
 #include <condition_variable>
+#include <functional>
 #include <iosfwd>
 #include <mutex>
 #include <string>
@@ -29,6 +30,10 @@ struct ModelControl {
                      std::string& error)>
       switch_model;
   std::function<std::vector<provider::ModelInfo>()> list_models;
+};
+
+struct BashControl {
+  std::function<agent::ToolResult(const std::string& command, const std::atomic_bool* cancel)> run;
 };
 
 struct Meta {
@@ -51,7 +56,8 @@ struct Meta {
 class Server {
 public:
   Server(agent::AgentLoop& loop, session::Session& session, context::Resources resources,
-         ModelControl model_control, Meta meta, std::istream& input, std::ostream& output);
+         ModelControl model_control, BashControl bash_control, Meta meta, std::istream& input,
+         std::ostream& output);
   ~Server();
 
   Server(const Server&) = delete;
@@ -79,6 +85,9 @@ private:
   void cmd_set_model(const agent::Json& command, const std::string& id);
   void cmd_set_session_name(const agent::Json& command, const std::string& id);
   void cmd_get_available_models(const std::string& id);
+  void cmd_bash(const agent::Json& command, const std::string& id);
+  void cmd_abort_bash(const std::string& id);
+  void cmd_export_html(const agent::Json& command, const std::string& id);
 
   void start_worker(std::string message);
   void run_worker(std::string message);
@@ -94,6 +103,7 @@ private:
   session::Session& session_;
   context::Resources resources_;
   ModelControl model_control_;
+  BashControl bash_control_;
   Meta meta_;
   std::istream& input_;
   std::ostream& output_;
@@ -103,6 +113,9 @@ private:
   std::condition_variable idle_cv_;
   std::atomic_bool busy_{false};
   std::thread worker_;
+  std::atomic_bool bash_busy_{false};
+  std::atomic_bool bash_abort_{false};
+  std::thread bash_worker_;
 };
 
 } // namespace pi::rpc

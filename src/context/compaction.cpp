@@ -96,6 +96,16 @@ std::string serialize_conversation(const std::vector<const session::Entry*>& ent
   for (std::size_t i = 0; i < end_index; ++i) {
     const session::Entry* entry = entries[i];
     if (!entry->is_message()) {
+      if (entry->is("branch_summary")) {
+        const std::string summary = entry->raw().value("summary", "");
+        if (!summary.empty()) {
+          if (!out.empty()) {
+            out += "\n\n";
+          }
+          out += "Branch summary:\n";
+          out += clip_for_summary(summary, 8000);
+        }
+      }
       continue;
     }
     const auto& message = entry->message().raw();
@@ -267,6 +277,71 @@ CompactionResult compact_session(session::Session& session, provider::Provider& 
       return result;
     }
     result.error = std::string{"摘要请求异常: "} + e.what();
+    return result;
+  }
+}
+
+BranchSummaryResult summarize_branch(provider::Provider& provider,
+                                     const std::vector<const session::Entry*>& entries,
+                                     const std::atomic_bool* cancel) {
+  BranchSummaryResult result;
+  if (cancel != nullptr && cancel->load()) {
+    result.aborted = true;
+    return result;
+  }
+
+  std::string conversation = serialize_conversation(entries, entries.size());
+  if (conversation.empty()) {
+    result.error = "没有可摘要的消息";
+    return result;
+  }
+
+  std::string prompt = "# Conversation\n" + conversation + "\n\n# Instructions\n" +
+                       std::string{kSummarizationPrompt} +
+                       "\n\nThis conversation is an abandoned branch. The user has switched to "
+                       "another branch. Preserve goals, decisions, file paths, unresolved issues "
+                       "and next steps that remain useful to continue the work.";
+
+  provider::ChatRequest request;
+  request.system = std::string{kSummarizationSystemPrompt};
+  request.thinking = false;
+  request.effort.clear();
+  request.max_tokens = 4096;
+
+  Json user = Json::object();
+  user["role"] = "user";
+  user["content"] = Json::array({Json{{"type", "text"}, {"text", prompt}}});
+  user["timestamp"] = session::epoch_millis_now();
+  request.messages.push_back(std::move(user));
+
+  try {
+    const provider::ChatResult reply = provider.chat(request, {}, cancel);
+    if (cancel != nullptr && cancel->load()) {
+      result.aborted = true;
+      return result;
+    }
+    if (reply.stop_reason == "error") {
+      result.error = "分支摘要请求失败";
+      return result;
+    }
+    if (reply.stop_reason == "length") {
+      result.error = "分支摘要达到输出上限，结果不完整";
+      return result;
+    }
+    if (reply.text.empty()) {
+      result.error = "分支摘要为空";
+      return result;
+    }
+    result.summary = reply.text;
+    result.usage = usage_json(reply.usage);
+    result.summarized = true;
+    return result;
+  } catch (const std::exception& e) {
+    if (cancel != nullptr && cancel->load()) {
+      result.aborted = true;
+      return result;
+    }
+    result.error = std::string{"分支摘要异常: "} + e.what();
     return result;
   }
 }

@@ -113,7 +113,7 @@ pith @README.md "总结这个项目"
 | `/hotkeys` | 显示快捷键 |
 | `/model` | 打开模型选择器（↑/↓ 选择，Enter 切换，Esc 取消） |
 | `/model <pattern>` | 直接热切换模型（provider/id 或模糊匹配） |
-| `/tree` | 显示当前会话树（只读，* 为叶子） |
+| `/tree` | 会话树选择器：Enter 切换并生成分支摘要，Tab 直接切换，Esc 取消 |
 | `/resume` | 打开会话选择器（↑/↓ 选择，Enter 切换；恢复该会话的模型与 thinking） |
 | `/new` | 新建会话（保留当前模型与 thinking） |
 | `/fork` / `/clone` | 复制当前会话并切换（保留模型与 thinking） |
@@ -180,6 +180,8 @@ tmux capture-pane -p -t pi
 - 不支持多行编辑；粘贴内容折叠为单行。
 - 不做 markdown 渲染与语法高亮。
 - 斜杠命令：`/exit`、`/model`（选择器）、`/thinking`、`/compact`、`/session`、
-  `/tools`、`/resume`、`/new`、`/fork`、`/name`、`/hotkeys`，以及 skills 与 prompt templates。
-- 会话可通过 `/resume`、`/new`、`/fork`/`/clone`（或启动时 `-r`）切换；`/tree` 仍为只读。
+  `/tools`、`/resume`、`/new`、`/fork`、`/name`、`/tree`、`/hotkeys`，以及 skills 与
+  prompt templates。
+- 会话可通过 `/resume`、`/new`、`/fork`/`/clone`（或启动时 `-r`）切换；
+  `/tree` 支持分支切换并生成 branch summary。
 - 暂不支持 Windows ConPTY；目标平台为 Linux/macOS 终端与 tmux。

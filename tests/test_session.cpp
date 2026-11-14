@@ -218,6 +218,41 @@ void test_branch(const std::filesystem::path& dir) {
   check(reloaded.active_branch().size() == 3, "重载后活跃分支");
 }
 
+void test_leaf_and_branch_summary(const std::filesystem::path& dir) {
+  const auto path = dir / "leaf.jsonl";
+  auto session = pi::session::Session::create(path, "/tmp/work");
+  const auto root = session.append_model_change("deepseek", "deepseek-flash");
+  auto user = [](std::string text) {
+    return pi::session::Json{
+        {"role", "user"},
+        {"content",
+         pi::session::Json::array({pi::session::Json{{"type", "text"}, {"text", text}}})},
+        {"timestamp", 1}};
+  };
+  const auto a = session.append_message(user("A"), root);
+  const auto c = session.append_message(user("C"));       // child of A
+  const auto b = session.append_message(user("B"), root); // sibling branch
+
+  check(session.find(c)->parent_id().value_or("") == a, "leaf: C 挂在 A");
+  check(session.active_leaf().value_or("") == b, "leaf: 默认最后写入");
+  check(session.set_leaf(a), "leaf: 切换到 A");
+  const auto branch_a = session.active_branch();
+  check(branch_a.size() == 2 && branch_a[1]->id() == a, "leaf: 切换后活跃分支");
+  check(!session.set_leaf("missing"), "leaf: 未知 id 失败");
+
+  const auto summary = session.append_branch_summary("abandoned B", b, a);
+  check(session.active_leaf().value_or("") == summary, "leaf: summary 成为新 leaf");
+  const auto branch_summary = session.active_branch();
+  check(branch_summary.size() == 3 && branch_summary[2]->is("branch_summary"),
+        "leaf: branch_summary 挂在目标下");
+
+  auto reloaded = pi::session::Session::load(path);
+  check(reloaded.active_leaf().value_or("") == summary, "leaf: 重载保持最后 entry");
+  const auto path_after = reloaded.context_path();
+  check(path_after.size() == 3 && path_after[2]->is("branch_summary"),
+        "leaf: context_path 包含 branch_summary");
+}
+
 void test_compaction(const std::filesystem::path& dir) {
   const auto path = dir / "compact.jsonl";
   auto session = pi::session::Session::create(path, "/tmp/work");
@@ -371,6 +406,7 @@ int main() {
   test_append_and_reload(dir.path);
   test_session_name(dir.path);
   test_branch(dir.path);
+  test_leaf_and_branch_summary(dir.path);
   test_compaction(dir.path);
   test_errors(dir.path);
   test_real_pi_sessions();

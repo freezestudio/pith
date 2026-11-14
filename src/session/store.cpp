@@ -104,13 +104,15 @@ SessionHeader Session::parse_header(const Json& raw, const std::filesystem::path
 
 Session::Session(Session&& other) noexcept
     : path_(std::move(other.path_)), header_(std::move(other.header_)),
-      entries_(std::move(other.entries_)), index_(std::move(other.index_)),
-      children_(std::move(other.children_)), out_(std::move(other.out_)) {}
+      leaf_id_(std::move(other.leaf_id_)), entries_(std::move(other.entries_)),
+      index_(std::move(other.index_)), children_(std::move(other.children_)),
+      out_(std::move(other.out_)) {}
 
 Session& Session::operator=(Session&& other) noexcept {
   if (this != &other) {
     path_ = std::move(other.path_);
     header_ = std::move(other.header_);
+    leaf_id_ = std::move(other.leaf_id_);
     entries_ = std::move(other.entries_);
     index_ = std::move(other.index_);
     children_ = std::move(other.children_);
@@ -259,6 +261,7 @@ void Session::index_entry(Entry entry) {
   if (parent) {
     children_[*parent].push_back(idx);
   }
+  leaf_id_ = id;
 }
 
 void Session::write_line(std::string_view line) {
@@ -295,10 +298,21 @@ std::vector<const Entry*> Session::children(std::string_view id) const {
 }
 
 std::optional<std::string_view> Session::active_leaf() const noexcept {
+  if (!leaf_id_.empty()) {
+    return leaf_id_;
+  }
   if (entries_.empty()) {
     return std::nullopt;
   }
   return entries_.back().id();
+}
+
+bool Session::set_leaf(std::string_view id) {
+  if (id.empty() || !index_.contains(std::string{id})) {
+    return false;
+  }
+  leaf_id_ = std::string{id};
+  return true;
 }
 
 std::vector<const Entry*> Session::branch(std::string_view leaf_id) const {
@@ -541,6 +555,21 @@ std::optional<std::string> Session::read_session_name(const std::filesystem::pat
     return std::nullopt;
   }
   return latest;
+}
+
+std::string Session::append_branch_summary(std::string summary, std::string from_id,
+                                           std::optional<std::string> parent_id, Json usage) {
+  Json draft = Json::object();
+  if (parent_id) {
+    draft["parentId"] = std::move(*parent_id);
+  }
+  draft["type"] = "branch_summary";
+  draft["fromId"] = std::move(from_id);
+  draft["summary"] = std::move(summary);
+  if (!usage.empty()) {
+    draft["usage"] = std::move(usage);
+  }
+  return append(std::move(draft));
 }
 
 std::string Session::append_compaction(std::string summary, std::string first_kept_entry_id,

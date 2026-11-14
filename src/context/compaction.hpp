@@ -35,11 +35,24 @@ struct CompactionResult {
   provider::Json usage = provider::Json::object();
 };
 
+struct BranchSummaryResult {
+  bool summarized = false;
+  bool aborted = false;
+  std::string error;
+  std::string summary;
+  provider::Json usage = provider::Json::object();
+};
+
 [[nodiscard]] bool should_compact(const CompactionSettings& settings, std::int64_t context_tokens);
 
 [[nodiscard]] CompactionResult
 compact_session(session::Session& session, provider::Provider& provider,
                 const CompactionSettings& settings, const std::string& custom_instructions,
                 std::int64_t tokens_before, const std::atomic_bool* cancel = nullptr);
+
+// 对一条被放弃的分支生成摘要；不写会话，由调用方 append_branch_summary。
+[[nodiscard]] BranchSummaryResult
+summarize_branch(provider::Provider& provider, const std::vector<const session::Entry*>& entries,
+                 const std::atomic_bool* cancel = nullptr);
 
 } // namespace pi::context
