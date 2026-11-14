@@ -9,7 +9,7 @@
 
 1. 内置默认模型（deepseek-flash、deepseek-v4-pro、claude-sonnet-4-5）
 2. `~/.pi/agent/models.json`（或 `PI_CODING_AGENT_DIR`）
-3. `<cwd>/.pi/models.json`（同名 provider 覆盖前者）
+3. `<cwd>/.pi/models.json`（同名 provider 覆盖前者；需要项目 trust）
 
 ### 支持的 models.json 子集
 
@@ -81,7 +81,7 @@ pith --model deepseek/deepseek-flash:high
 - `~/.pi/agent/skills/`
   - `<name>/SKILL.md`
   - 或直接的 `*.md`
-- `<cwd>/.pi/skills/`
+- `<cwd>/.pi/skills/`（需要项目 trust）
 - `--skill <path>`（文件或目录，可重复）
 
 frontmatter：
@@ -126,7 +126,7 @@ TUI / print / RPC 的 prompt 支持：
 ### 发现位置
 
 - `~/.pi/agent/prompts/*.md`
-- `<cwd>/.pi/prompts/*.md`
+- `<cwd>/.pi/prompts/*.md`（需要项目 trust）
 - `--prompt-template <path>`（文件或目录，可重复）
 
 ```markdown

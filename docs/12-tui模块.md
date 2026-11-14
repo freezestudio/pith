@@ -109,6 +109,7 @@ pith @README.md "总结这个项目"
 | `/compact [instructions]` | 手动压缩上下文 |
 | `/session` | 查看消息数、上下文占用与自动压缩状态 |
 | `/thinking <level>` | 切换 off/minimal/low/medium/high/xhigh/max |
+| `/trust` | 保存当前项目的 trust 决策；重启后加载项目资源 |
 | `/tools` | 列出当前启用的工具 |
 | `/hotkeys` | 显示快捷键 |
 | `/model` | 打开模型选择器（↑/↓ 选择，Enter 切换，Esc 取消） |
@@ -184,8 +185,8 @@ tmux capture-pane -p -t pi
 - 不支持多行编辑；粘贴内容折叠为单行。
 - 不做完整 Markdown（表格、嵌套列表、脚注、LaTeX 等仍按纯文本/简化处理）。
 - 斜杠命令：`/exit`、`/model`（选择器）、`/thinking`、`/compact`、`/session`、
-  `/tools`、`/resume`、`/new`、`/fork`、`/name`、`/tree`、`/hotkeys`，以及 skills 与
-  prompt templates。
+  `/tools`、`/trust`、`/resume`、`/new`、`/fork`、`/name`、`/tree`、`/hotkeys`，
+  以及 skills 与 prompt templates。
 - 会话可通过 `/resume`、`/new`、`/fork`/`/clone`（或启动时 `-r`）切换；
   `/tree` 支持分支切换并生成 branch summary。
 - 暂不支持 Windows ConPTY；目标平台为 Linux/macOS 终端与 tmux。

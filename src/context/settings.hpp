@@ -1,0 +1,39 @@
+#pragma once
+
+// 全局 settings 与项目 trust 判定。
+//
+// settings.json：defaultProvider / defaultModel / defaultThinkingLevel / tuiMode
+// trust.json：{ "<absolute path>": true|false }，从 cwd 向上取最近条目。
+
+#include <filesystem>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace pi::context {
+
+struct Settings {
+  std::string default_provider;
+  std::string default_model;
+  std::string default_thinking_level;
+  std::string tui_mode;
+  bool loaded = false;
+};
+
+[[nodiscard]] Settings load_settings(const std::filesystem::path& agent_dir);
+
+enum class TrustDecision { Unknown, Trusted, Untrusted };
+
+[[nodiscard]] TrustDecision get_project_trust(const std::filesystem::path& agent_dir,
+                                              const std::filesystem::path& cwd);
+
+[[nodiscard]] bool save_project_trust(const std::filesystem::path& agent_dir,
+                                      const std::filesystem::path& cwd, bool trusted,
+                                      std::string& error);
+
+// 项目是否存在需要 trust 门控的本地资源（.pi 配置 / AGENTS.md / CLAUDE.md）。
+[[nodiscard]] bool project_has_local_resources(const std::filesystem::path& cwd);
+
+[[nodiscard]] bool valid_thinking_level(std::string_view level);
+
+} // namespace pi::context

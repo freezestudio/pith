@@ -335,6 +335,9 @@ void App::print_startup() {
   emit_line(header);
   emit_line(paint(
       "Ctrl-C 中止  \u00b7  Ctrl-D 退出  \u00b7  / 命令  \u00b7  @ 文件  \u00b7  ! bash", kDim));
+  if (!runtime_.project_trusted && runtime_.project_has_local_resources) {
+    emit_line(paint("项目本地资源未信任，已跳过；执行 /trust 后重启生效", kYellow));
+  }
   print_resources();
 }
 
@@ -1210,6 +1213,20 @@ void App::submit() {
       for (const auto& spec : runtime_.tools->specs()) {
         emit_line(paint("  " + spec.name, kDim));
       }
+    }
+    command_handled = true;
+    return;
+  }
+
+  if (command == "/trust" || command == "/untrust") {
+    const bool trusted = command == "/trust";
+    std::string error;
+    if (context::save_project_trust(runtime_.agent_dir, runtime_.cwd, trusted, error)) {
+      emit_line(paint(trusted ? "\u2713 project trusted; restart to load project resources"
+                              : "\u2713 project untrusted; restart to skip project resources",
+                      kGreen));
+    } else {
+      emit_line(paint("\u2717 " + error, kRed));
     }
     command_handled = true;
     return;

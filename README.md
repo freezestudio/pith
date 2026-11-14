@@ -22,6 +22,7 @@ pi（https://pi.dev）核心功能的 C++ 移植版。可执行文件名为 `pit
 - [x] MCP stdio / streamable HTTP（tools + resources，`mcp__server__tool`）
 - [x] 工具七件套（read/write/edit/bash/grep/find/ls，含单测与真实闭环）
 - [x] 工具白/黑名单（`--tools` / `--exclude-tools` / `--no-tools` / `--no-builtin-tools`）
+- [x] settings / project trust（settings.json 默认模型/thinking、trust.json、`--approve`、`/trust`）
 - [x] CLI（print / json、`@file`、会话续写、`-r` 会话选择器、SIGINT 中止）
 - [x] CLI / RPC 导出（`--export`、RPC `export_html`，自包含 HTML）
 - [x] RPC 模式（JSONL stdio，prompt/steer/abort/会话切换/fork/clone/bash/export，含单测与真实冒烟）

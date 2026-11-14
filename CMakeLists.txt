@@ -36,6 +36,7 @@ add_library(pi_core STATIC
   src/context/compaction.cpp
   src/context/prompt.cpp
   src/context/resources.cpp
+  src/context/settings.cpp
   src/context/tokens.cpp
   src/context/transcript.cpp
   src/mcp/client.cpp

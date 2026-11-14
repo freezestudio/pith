@@ -245,14 +245,14 @@ void apply_provider_file(std::vector<ModelInfo>& models, const std::filesystem::
 
 ModelRegistry ModelRegistry::load(const std::filesystem::path& agent_dir,
                                   const std::filesystem::path& cwd,
-                                  std::vector<std::string>& warnings) {
+                                  std::vector<std::string>& warnings, bool load_project) {
   ModelRegistry registry;
   add_builtin_defaults(registry.models_);
 
   if (!agent_dir.empty()) {
     apply_provider_file(registry.models_, agent_dir / "models.json", warnings);
   }
-  if (!cwd.empty()) {
+  if (load_project && !cwd.empty()) {
     apply_provider_file(registry.models_, cwd / ".pi" / "models.json", warnings);
   }
   return registry;

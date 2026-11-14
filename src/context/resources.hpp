@@ -34,7 +34,8 @@ struct Resources {
                                        const std::filesystem::path& cwd,
                                        const std::vector<std::string>& skill_paths,
                                        const std::vector<std::string>& template_paths,
-                                       bool load_skills, bool load_templates);
+                                       bool load_skills, bool load_templates,
+                                       bool load_project = true);
 
 // system prompt 中 <skills> section 的内容（不含外层标签）。
 [[nodiscard]] std::string format_skills_prompt(const std::vector<Skill>& skills);

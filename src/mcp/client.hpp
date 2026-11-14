@@ -40,7 +40,8 @@ struct ServerConfig {
 // 读取 ~/.pi/agent/mcp.json 与 <cwd>/.pi/mcp.json；后者同名覆盖。
 [[nodiscard]] std::vector<ServerConfig> load_configs(const std::filesystem::path& agent_dir,
                                                      const std::filesystem::path& cwd,
-                                                     std::vector<std::string>& warnings);
+                                                     std::vector<std::string>& warnings,
+                                                     bool load_project = true);
 
 struct CallResult {
   std::string text;
@@ -110,10 +111,9 @@ public:
   Manager(const Manager&) = delete;
   Manager& operator=(const Manager&) = delete;
 
-  [[nodiscard]] static std::shared_ptr<Manager> start(const std::filesystem::path& agent_dir,
-                                                      const std::filesystem::path& cwd,
-                                                      bool enabled,
-                                                      std::vector<std::string>& warnings);
+  [[nodiscard]] static std::shared_ptr<Manager>
+  start(const std::filesystem::path& agent_dir, const std::filesystem::path& cwd, bool enabled,
+        std::vector<std::string>& warnings, bool load_project = true);
 
   [[nodiscard]] const std::vector<std::shared_ptr<agent::Tool>>& tools() const noexcept {
     return tools_;

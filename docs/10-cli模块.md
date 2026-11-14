@@ -67,6 +67,8 @@ pith --list-sessions
 | `--prompt-template <path>` | 加载模板（可重复） |
 | `--no-prompt-templates`, `-np` | 关闭模板发现 |
 | `--no-mcp` | 不启动 MCP servers |
+| `--approve`, `-a` | 信任本次运行的项目 `.pi` / AGENTS 资源 |
+| `--no-approve`, `-na` | 忽略项目本地资源 |
 | `--no-tools`, `-nt` | 禁用所有工具 |
 | `--no-builtin-tools`, `-nbt` | 禁用内置工具，保留 MCP/自定义工具 |
 | `--tools`, `-t <list>` | 工具白名单，逗号分隔；支持 `*`/`?` 与 `+name`/`-name` |
@@ -102,6 +104,15 @@ pith --list-sessions
 - `--session-id` 优先复用当前目录中同 ID 会话，否则创建新会话。
 - CLI 显式 `--model/--provider/--thinking/--effort/--no-thinking` 优先于会话记录。
 - `/new` 与 `/fork` 保留当前 TUI 的模型与 thinking。
+
+### settings / trust
+
+- `~/.pi/agent/settings.json` 支持 `defaultProvider`、`defaultModel`、
+  `defaultThinkingLevel`、`tuiMode`；CLI 与会话记录优先于 settings。
+- `~/.pi/agent/trust.json` 为 `{"<绝对路径>": true|false}`，从 cwd 向上取最近条目。
+- 项目存在 `.pi` 配置或 AGENTS/CLAUDE 时，默认不加载；使用 `--approve` 或 TUI
+  `/trust` 保存信任后重启。
+- `--no-approve` 强制忽略项目资源。
 
 ### `@file` 参数
 

@@ -171,7 +171,8 @@ std::filesystem::path default_agent_dir() {
 }
 
 std::vector<ContextFile> load_context_files(const std::filesystem::path& cwd,
-                                            const std::filesystem::path& agent_dir) {
+                                            const std::filesystem::path& agent_dir,
+                                            bool include_project) {
   std::vector<ContextFile> files;
   std::unordered_set<std::string> seen;
 
@@ -198,7 +199,7 @@ std::vector<ContextFile> load_context_files(const std::filesystem::path& cwd,
   if (ec) {
     dir = cwd;
   }
-  while (!dir.empty()) {
+  while (include_project && !dir.empty()) {
     if (auto file = load_from_dir(dir)) {
       ancestors.push_back(std::move(*file));
     }
@@ -273,7 +274,8 @@ Prompt build_prompt(const PromptOptions& options) {
 
   if (options.load_context_files) {
     prompt.context_files = load_context_files(
-        options.cwd, options.agent_dir.empty() ? default_agent_dir() : options.agent_dir);
+        options.cwd, options.agent_dir.empty() ? default_agent_dir() : options.agent_dir,
+        options.load_project_context);
     if (auto section = render_project_context(prompt.context_files); !section.empty()) {
       prompt.sections.emplace_back("project_context", std::move(section));
     }

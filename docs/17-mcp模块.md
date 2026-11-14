@@ -24,7 +24,7 @@
 来源与优先级：
 
 1. `~/.pi/agent/mcp.json`（或 `PI_CODING_AGENT_DIR`）
-2. `<cwd>/.pi/mcp.json`
+2. `<cwd>/.pi/mcp.json`（需要项目 trust）
 
 同名 server 由项目配置整体覆盖；项目条目只写 `enabled` 时仅覆盖开关：
 
@@ -136,4 +136,4 @@ echo: HELLO
 - 不支持 OAuth；HTTP 鉴权仅静态/`${ENV}` headers。
 - 工具结果只保留文本，图片以占位符表示。
 - 未做 MCP server 健康检查/自动重连；stdio 进程崩溃或 HTTP 断连后该 server 的工具调用会失败。
-- 项目 `.pi/mcp.json` 未做 trust 门控。
+- 项目 `.pi/mcp.json` 已接入项目 trust 门控。

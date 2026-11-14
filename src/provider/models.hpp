@@ -42,7 +42,8 @@ public:
   // 内置模型 + agent dir / project 的 models.json。
   [[nodiscard]] static ModelRegistry load(const std::filesystem::path& agent_dir,
                                           const std::filesystem::path& cwd,
-                                          std::vector<std::string>& warnings);
+                                          std::vector<std::string>& warnings,
+                                          bool load_project = true);
 
   [[nodiscard]] const std::vector<ModelInfo>& all() const noexcept { return models_; }
 

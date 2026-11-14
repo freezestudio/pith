@@ -41,6 +41,8 @@ struct PromptOptions {
   // 作为 <addendum> 追加在 rules 之后。
   std::string append_system;
   bool load_context_files = true;
+  // 是否加载项目（cwd 祖先链）的 AGENTS/CLAUDE；false 时只加载 agent 目录。
+  bool load_project_context = true;
   std::vector<ToolInfo> tools;
   std::vector<SkillPromptInfo> skills;
 };
@@ -60,7 +62,8 @@ struct Prompt {
 
 // agent 目录 + cwd 祖先链的 AGENTS.override.md / AGENTS.md / CLAUDE.md。
 [[nodiscard]] std::vector<ContextFile> load_context_files(const std::filesystem::path& cwd,
-                                                          const std::filesystem::path& agent_dir);
+                                                          const std::filesystem::path& agent_dir,
+                                                          bool include_project = true);
 
 // 从工具描述推导 system prompt 中的工具摘要与规则。
 [[nodiscard]] std::vector<ToolInfo> tool_infos(const std::vector<provider::ToolSpec>& tools);

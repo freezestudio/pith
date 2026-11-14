@@ -1,5 +1,6 @@
 #include "agent/loop.hpp"
 #include "context/prompt.hpp"
+#include "context/settings.hpp"
 #include "context/transcript.hpp"
 #include "provider/types.hpp"
 #include "session/store.hpp"
@@ -259,10 +260,53 @@ void test_loop_skips_system_messages() {
 
 } // namespace
 
+void test_settings_and_trust() {
+  TempDir dir;
+  const auto agent = dir.path / "agent";
+  const auto project = dir.path / "project";
+  const auto child = project / "sub";
+  std::filesystem::create_directories(child);
+
+  write_file(agent / "settings.json", R"json({
+    "defaultProvider": "deepseek",
+    "defaultModel": "deepseek-v4-pro",
+    "defaultThinkingLevel": "minimal",
+    "tuiMode": "regular"
+  })json");
+  const auto settings = pi::context::load_settings(agent);
+  check(settings.loaded, "settings: 加载");
+  check(settings.default_provider == "deepseek", "settings: provider");
+  check(settings.default_model == "deepseek-v4-pro", "settings: model");
+  check(settings.default_thinking_level == "minimal", "settings: thinking");
+  check(settings.tui_mode == "regular", "settings: tui mode");
+  check(pi::context::valid_thinking_level("minimal"), "settings: 合法 thinking");
+  check(!pi::context::valid_thinking_level("nope"), "settings: 非法 thinking");
+
+  check(pi::context::get_project_trust(agent, project) == pi::context::TrustDecision::Unknown,
+        "trust: 默认未知");
+  std::string error;
+  check(pi::context::save_project_trust(agent, project, true, error), "trust: 保存 true");
+  check(pi::context::get_project_trust(agent, project) == pi::context::TrustDecision::Trusted,
+        "trust: 最近祖先 true");
+  check(pi::context::get_project_trust(agent, child) == pi::context::TrustDecision::Trusted,
+        "trust: 子目录继承");
+  check(pi::context::save_project_trust(agent, project, false, error), "trust: 保存 false");
+  check(pi::context::get_project_trust(agent, project) == pi::context::TrustDecision::Untrusted,
+        "trust: false 生效");
+
+  check(!pi::context::project_has_local_resources(project), "trust: 无本地资源");
+  std::filesystem::create_directories(project / ".pi" / "skills" / "demo");
+  check(pi::context::project_has_local_resources(project), "trust: .pi/skills 触发");
+  std::filesystem::remove_all(project / ".pi");
+  write_file(project / "AGENTS.md", "rule\n");
+  check(pi::context::project_has_local_resources(project), "trust: AGENTS.md 触发");
+}
+
 int main() {
   test_prompt_build();
   test_session_entries();
   test_loop_skips_system_messages();
+  test_settings_and_trust();
 
   if (g_failures != 0) {
     std::fprintf(stderr, "%d 项失败\n", g_failures);

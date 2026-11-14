@@ -3,6 +3,7 @@
 #include "cli/paths.hpp"
 #include "cli/tool_filter.hpp"
 #include "context/prompt.hpp"
+#include "context/settings.hpp"
 #include "context/transcript.hpp"
 
 #include <cstdio>
@@ -252,9 +253,27 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
 
   runtime.agent_dir = context::default_agent_dir();
   runtime.options = options;
+  runtime.settings = context::load_settings(runtime.agent_dir);
+  runtime.project_has_local_resources = context::project_has_local_resources(runtime.cwd);
+  if (options.project_trust_set) {
+    runtime.project_trusted = options.project_trusted;
+  } else {
+    const auto decision = context::get_project_trust(runtime.agent_dir, runtime.cwd);
+    if (decision == context::TrustDecision::Trusted) {
+      runtime.project_trusted = true;
+    } else if (decision == context::TrustDecision::Untrusted) {
+      runtime.project_trusted = false;
+    } else {
+      runtime.project_trusted = !runtime.project_has_local_resources;
+    }
+  }
+  if (!runtime.project_trusted && runtime.project_has_local_resources) {
+    std::fprintf(stderr, "pith: 项目本地资源未信任，已跳过；使用 --approve 或 TUI /trust 后重启\n");
+  }
 
   std::vector<std::string> warnings;
-  runtime.registry = provider::ModelRegistry::load(runtime.agent_dir, runtime.cwd, warnings);
+  runtime.registry = provider::ModelRegistry::load(runtime.agent_dir, runtime.cwd, warnings,
+                                                   runtime.project_trusted);
   for (const auto& warning : warnings) {
     std::fprintf(stderr, "pith: %s\n", warning.c_str());
   }
@@ -269,6 +288,14 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
   std::string model_pattern = options.model;
   std::string provider_filter = options.provider;
   bool restored_model = false;
+  if (!options.model_set && !options.provider_set && runtime.settings.loaded) {
+    if (!runtime.settings.default_model.empty()) {
+      model_pattern = runtime.settings.default_model;
+      provider_filter = runtime.settings.default_provider;
+    } else if (!runtime.settings.default_provider.empty()) {
+      provider_filter = runtime.settings.default_provider;
+    }
+  }
   if (!options.model_set && !options.provider_set) {
     if (const auto saved = last_model_change(*runtime.session)) {
       model_pattern = saved->first + "/" + saved->second;
@@ -316,9 +343,9 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
   auto inner = provider::make_provider(build.api, std::move(build.config));
   runtime.provider = std::make_shared<provider::RelayProvider>(std::move(inner));
 
-  runtime.resources = context::load_resources(runtime.agent_dir, runtime.cwd, options.skill_paths,
-                                              options.prompt_template_paths, options.load_skills,
-                                              options.load_prompt_templates);
+  runtime.resources = context::load_resources(
+      runtime.agent_dir, runtime.cwd, options.skill_paths, options.prompt_template_paths,
+      options.load_skills, options.load_prompt_templates, runtime.project_trusted);
   for (const auto& warning : runtime.resources.warnings) {
     std::fprintf(stderr, "pith: %s\n", warning.c_str());
   }
@@ -326,7 +353,8 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
   runtime.tools = std::make_unique<agent::ToolRegistry>();
   tool::register_builtin_tools(*runtime.tools);
 
-  runtime.mcp = mcp::Manager::start(runtime.agent_dir, runtime.cwd, options.mcp_enabled, warnings);
+  runtime.mcp = mcp::Manager::start(runtime.agent_dir, runtime.cwd, options.mcp_enabled, warnings,
+                                    runtime.project_trusted);
   for (const auto& tool : runtime.mcp->tools()) {
     runtime.tools->add(tool);
   }
@@ -350,6 +378,7 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
   prompt_options.custom_prompt = options.system_prompt;
   prompt_options.append_system = options.system;
   prompt_options.load_context_files = options.load_context_files;
+  prompt_options.load_project_context = runtime.project_trusted;
   prompt_options.tools = context::tool_infos(tool_specs);
   for (const auto& skill : runtime.resources.skills) {
     prompt_options.skills.push_back(
@@ -366,6 +395,11 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
 
   std::string level = options.thinking_level;
   bool thinking_enabled = options.thinking;
+  if (!options.thinking_set && runtime.settings.loaded &&
+      !runtime.settings.default_thinking_level.empty()) {
+    level = runtime.settings.default_thinking_level;
+    thinking_enabled = level != "off";
+  }
   if (!options.thinking_set && resolved.thinking_level.empty()) {
     if (const auto saved = last_thinking_level(*runtime.session)) {
       level = *saved;

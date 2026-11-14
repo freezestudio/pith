@@ -299,13 +299,13 @@ std::string substitute(std::string_view body, const std::vector<std::string>& ar
 Resources load_resources(const std::filesystem::path& agent_dir, const std::filesystem::path& cwd,
                          const std::vector<std::string>& skill_paths,
                          const std::vector<std::string>& template_paths, bool load_skills,
-                         bool load_templates) {
+                         bool load_templates, bool load_project) {
   Resources resources;
   if (load_skills) {
     if (!agent_dir.empty()) {
       load_skill_path(resources, agent_dir / "skills");
     }
-    if (!cwd.empty()) {
+    if (load_project && !cwd.empty()) {
       load_skill_path(resources, cwd / ".pi" / "skills");
     }
     for (const auto& path : skill_paths) {
@@ -316,7 +316,7 @@ Resources load_resources(const std::filesystem::path& agent_dir, const std::file
     if (!agent_dir.empty()) {
       load_template_path(resources, agent_dir / "prompts");
     }
-    if (!cwd.empty()) {
+    if (load_project && !cwd.empty()) {
       load_template_path(resources, cwd / ".pi" / "prompts");
     }
     for (const auto& path : template_paths) {

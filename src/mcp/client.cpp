@@ -116,7 +116,7 @@ std::string mcp_tool_name(const std::string& server, const std::string& tool) {
 
 std::vector<ServerConfig> load_configs(const std::filesystem::path& agent_dir,
                                        const std::filesystem::path& cwd,
-                                       std::vector<std::string>& warnings) {
+                                       std::vector<std::string>& warnings, bool load_project) {
   std::map<std::string, ServerConfig> merged;
   if (!agent_dir.empty()) {
     for (auto& config : load_file(agent_dir / "mcp.json", warnings)) {
@@ -126,7 +126,7 @@ std::vector<ServerConfig> load_configs(const std::filesystem::path& agent_dir,
       merged[config.name] = std::move(config);
     }
   }
-  if (!cwd.empty()) {
+  if (load_project && !cwd.empty()) {
     for (auto& config : load_file(cwd / ".pi" / "mcp.json", warnings)) {
       // 项目条目整体覆盖同名 server；没有 command 的条目只覆盖 enabled。
       const auto existing = merged.find(config.name);
@@ -915,13 +915,13 @@ Manager::~Manager() {
 
 std::shared_ptr<Manager> Manager::start(const std::filesystem::path& agent_dir,
                                         const std::filesystem::path& cwd, bool enabled,
-                                        std::vector<std::string>& warnings) {
+                                        std::vector<std::string>& warnings, bool load_project) {
   auto manager = std::shared_ptr<Manager>(new Manager());
   if (!enabled) {
     return manager;
   }
 
-  const std::vector<ServerConfig> configs = load_configs(agent_dir, cwd, warnings);
+  const std::vector<ServerConfig> configs = load_configs(agent_dir, cwd, warnings, load_project);
   std::unordered_map<std::string, bool> used_names;
   for (const auto& config : configs) {
     auto client = Client::start(config, warnings);

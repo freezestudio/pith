@@ -7,6 +7,7 @@
 #include "cli/args.hpp"
 #include "context/prompt.hpp"
 #include "context/resources.hpp"
+#include "context/settings.hpp"
 #include "mcp/client.hpp"
 #include "provider/models.hpp"
 #include "provider/provider.hpp"
@@ -40,6 +41,9 @@ struct Runtime {
   std::vector<const provider::ModelInfo*> model_cycle;
   Options options;
   context::Resources resources;
+  context::Settings settings;
+  bool project_trusted = true;
+  bool project_has_local_resources = false;
   context::Prompt prompt;
   std::vector<provider::ToolSpec> tool_specs;
   std::vector<std::filesystem::path> context_files;

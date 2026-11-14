@@ -56,6 +56,9 @@ struct Options {
   bool load_skills = true;
   bool load_prompt_templates = true;
   bool mcp_enabled = true;
+  // 项目 trust：未指定时读取 trust.json；-a/-na 强制覆盖本次运行。
+  bool project_trust_set = false;
+  bool project_trusted = false;
   // 工具白/黑名单（名称支持 * ? 通配，+/- 前缀表示增删）。
   bool no_tools = false;
   bool no_builtin_tools = false;

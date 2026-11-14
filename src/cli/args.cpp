@@ -164,6 +164,16 @@ ParseResult parse_args(int argc, char** argv) {
       options.mcp_enabled = false;
       continue;
     }
+    if (arg == "--approve" || arg == "-a") {
+      options.project_trust_set = true;
+      options.project_trusted = true;
+      continue;
+    }
+    if (arg == "--no-approve" || arg == "-na") {
+      options.project_trust_set = true;
+      options.project_trusted = false;
+      continue;
+    }
     if (arg == "--no-tools" || arg == "-nt") {
       options.no_tools = true;
       continue;
@@ -547,6 +557,8 @@ std::string help_text() {
   --no-prompt-templates, -np
                           关闭模板发现
   --no-mcp                不启动 MCP servers
+  --approve, -a           信任本次运行的项目 .pi / AGENTS 资源
+  --no-approve, -na       忽略项目本地资源
   --no-tools, -nt         禁用所有工具
   --no-builtin-tools, -nbt
                           禁用内置工具，保留 MCP/自定义工具
