@@ -7,6 +7,7 @@
 #include "provider/provider.hpp"
 #include "rpc/run.hpp"
 #include "session/store.hpp"
+#include "tui/run.hpp"
 
 #include <csignal>
 #include <cstdio>
@@ -69,6 +70,14 @@ int run_cli(const Options& options) {
   }
   if (options.mode == "rpc") {
     return rpc::run(options);
+  }
+  if (options.mode == "tui") {
+    return tui::run(options);
+  }
+  // 无 prompt 且两端都是终端：默认进入交互界面（pi 的默认行为）。
+  if (options.mode == "print" && !options.print_forced && options.prompt.empty() &&
+      !options.list_sessions && ::isatty(STDIN_FILENO) == 1 && ::isatty(STDOUT_FILENO) == 1) {
+    return tui::run(options);
   }
 
   const std::filesystem::path cwd = options.cwd.empty() ? std::filesystem::current_path()

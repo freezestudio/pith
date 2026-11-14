@@ -62,6 +62,7 @@ ParseResult parse_args(int argc, char** argv) {
     }
     if (arg == "-p" || arg == "--print") {
       // 默认即 print；不要覆盖显式指定的 --mode json。
+      options.print_forced = true;
       continue;
     }
     if (arg == "-c" || arg == "--continue") {
@@ -180,8 +181,9 @@ ParseResult parse_args(int argc, char** argv) {
     options.prompt += part;
   }
 
-  if (options.mode != "print" && options.mode != "json" && options.mode != "rpc") {
-    result.error = "--mode 只支持 print、json 或 rpc";
+  if (options.mode != "print" && options.mode != "json" && options.mode != "rpc" &&
+      options.mode != "tui") {
+    result.error = "--mode 只支持 print、json、rpc 或 tui";
   } else if (options.api != "openai" && options.api != "anthropic") {
     result.error = "--api 只支持 openai 或 anthropic";
   } else if (options.max_turns <= 0) {
@@ -199,10 +201,11 @@ std::string help_text() {
 用法：
   pi [选项] "prompt"
   echo "prompt" | pi
+  pi --mode tui            # 交互界面（无 prompt 且为终端时默认）
 
 选项：
   -p, --print             一次性执行并输出最终回答（默认）
-  --mode <print|json|rpc> 输出模式；json 逐行输出事件，rpc 走 JSONL 双向协议
+  --mode <print|json|rpc|tui> 输出模式；rpc/tui 分别见 docs/11、docs/12
   --api <openai|anthropic>  provider 协议，默认 openai
   --model <id>            模型，默认 deepseek-flash
   --base-url <url>        API 地址，默认 https://api.deepseek.com

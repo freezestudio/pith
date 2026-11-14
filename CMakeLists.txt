@@ -50,6 +50,11 @@ add_library(pi_core STATIC
   src/tool/read.cpp
   src/tool/walk.cpp
   src/tool/write.cpp
+  src/tui/app.cpp
+  src/tui/key_parser.cpp
+  src/tui/line_editor.cpp
+  src/tui/run.cpp
+  src/tui/terminal.cpp
   src/util/sse.cpp
   src/util/utf8.cpp)
 

@@ -54,6 +54,17 @@ void test_hangul() {
   check(pi::utf8::display_width("\xED\x95\x9C") == 2, "hangul width");
 }
 
+void test_navigation() {
+  const std::string_view text = "a\xE4\xBD\xA0z"; // a 你 z
+  check(pi::utf8::prev_codepoint(text, 0) == 0, "prev at start");
+  check(pi::utf8::prev_codepoint(text, 4) == 1, "prev skips multibyte start");
+  check(pi::utf8::prev_codepoint(text, 1) == 0, "prev ascii");
+  check(pi::utf8::next_codepoint(text, 0) == 1, "next ascii");
+  check(pi::utf8::next_codepoint(text, 1) == 4, "next multibyte");
+  check(pi::utf8::next_codepoint(text, 4) == 5, "next last");
+  check(pi::utf8::next_codepoint(text, 5) == 5, "next at end");
+}
+
 } // namespace
 
 int main() {
@@ -64,6 +75,7 @@ int main() {
   test_emoji();
   test_invalid();
   test_hangul();
+  test_navigation();
 
   if (g_failures == 0) {
     std::puts("utf8: all tests passed");

@@ -29,3 +29,7 @@ add_test(NAME cli COMMAND test_cli)
 add_executable(test_rpc test_rpc.cpp)
 target_link_libraries(test_rpc PRIVATE pi_core)
 add_test(NAME rpc COMMAND test_rpc)
+
+add_executable(test_tui test_tui.cpp)
+target_link_libraries(test_tui PRIVATE pi_core)
+add_test(NAME tui COMMAND test_tui)

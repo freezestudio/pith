@@ -53,6 +53,10 @@ void test_basic_args() {
 
   result = parse({"-p", "你好", "世界"});
   check(result.options.prompt == "你好 世界", "args: 多段 prompt 拼接");
+  check(result.options.print_forced, "args: -p 标记显式 print");
+
+  result = parse({"你好"});
+  check(!result.options.print_forced, "args: 位置参数不强制 print");
 
   result = parse({"--mode=json", "hi"});
   check(result.options.mode == "json", "args: --mode=json");

@@ -9,8 +9,10 @@ namespace pi::cli {
 
 struct Options {
   std::string prompt;
-  // print：只输出最终文本；json：逐行输出事件。
+  // print：只输出最终文本；json：逐行输出事件；rpc：JSONL 双向协议；tui：交互界面。
   std::string mode = "print";
+  // 显式 -p/--print；无 prompt 的 TTY 默认进 TUI。
+  bool print_forced = false;
   // openai（Chat Completions）或 anthropic（Messages）。
   std::string api = "openai";
 

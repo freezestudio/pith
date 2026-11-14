@@ -25,6 +25,10 @@ struct Decoded {
 // 终端列宽：CJK/emoji 为 2，组合字符为 0，其余为 1。
 [[nodiscard]] std::size_t display_width(std::string_view s) noexcept;
 
+// 以字节索引 i（必须位于码点边界）为基准，向前/向后移动一个码点。
+[[nodiscard]] std::size_t prev_codepoint(std::string_view s, std::size_t i) noexcept;
+[[nodiscard]] std::size_t next_codepoint(std::string_view s, std::size_t i) noexcept;
+
 // 码点本身的列宽（不含上下文）。
 [[nodiscard]] int codepoint_width(char32_t cp) noexcept;
 

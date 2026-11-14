@@ -119,4 +119,24 @@ std::size_t display_width(std::string_view s) noexcept {
   return width;
 }
 
+std::size_t prev_codepoint(std::string_view s, std::size_t i) noexcept {
+  if (i == 0 || i > s.size()) {
+    return 0;
+  }
+  --i;
+  // 跳过 UTF-8 续字节（10xxxxxx）。
+  while (i > 0 && (static_cast<unsigned char>(s[i]) & 0xC0) == 0x80) {
+    --i;
+  }
+  return i;
+}
+
+std::size_t next_codepoint(std::string_view s, std::size_t i) noexcept {
+  if (i >= s.size()) {
+    return s.size();
+  }
+  const std::size_t next = i + decode(s, i).length;
+  return next > s.size() ? s.size() : next;
+}
+
 } // namespace pi::utf8

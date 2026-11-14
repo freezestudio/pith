@@ -16,7 +16,7 @@ pi（https://pi.dev）核心功能的 C++ 移植版。保留上游 MIT 声明，
 - [x] 工具七件套（read/write/edit/bash/grep/find/ls，含单测与真实闭环）
 - [x] CLI（print / json、会话续写、SIGINT 中止）
 - [x] RPC 模式（JSONL stdio，prompt/steer/abort/状态查询，含单测与真实冒烟）
-- [ ] TUI（main-screen 优先）
+- [x] TUI（main-screen：流式输出 + UTF-8 行编辑 + 历史，含单测与真实终端冒烟）
 
 ## 依赖
 
@@ -53,6 +53,7 @@ PI_CPP_LIVE_TESTS=1 DEEPSEEK_API_KEY=... ./build/tests/test_tool
 
 CLI 用法详见 `docs/10-cli模块.md`：`-p`、`--mode json`、`-c`、`--session`。
 RPC 协议详见 `docs/11-rpc模块.md`：`--mode rpc`。
+TUI 详见 `docs/12-tui模块.md`：`--mode tui`（无 prompt 的终端默认进入）。
 
 `cmake/Dependencies.cmake` 默认通过 `PICPP_GITHUB_MIRROR` 走镜像拉取 stdexec。
 置空可直连：`-DPICPP_GITHUB_MIRROR=`。
