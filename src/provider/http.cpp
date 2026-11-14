@@ -118,9 +118,12 @@ int progress_callback(void* userdata, curl_off_t, curl_off_t, curl_off_t, curl_o
 
 } // namespace
 
-HttpResponse post_json_stream(const std::string& url, const std::vector<std::string>& headers,
-                              const std::string& body, const StreamSink& sink,
-                              std::int64_t timeout_ms, const std::atomic_bool* cancel) {
+namespace {
+
+HttpResponse perform_request(const std::string& url, const std::vector<std::string>& headers,
+                             const std::string& body, const StreamSink& sink,
+                             std::int64_t timeout_ms, const std::atomic_bool* cancel,
+                             bool is_post) {
   ensure_curl();
 
   CURL* curl = curl_easy_init();
@@ -138,9 +141,13 @@ HttpResponse post_json_stream(const std::string& url, const std::vector<std::str
   ctx.cancel = cancel;
 
   curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
-  curl_easy_setopt(curl, CURLOPT_POST, 1L);
-  curl_easy_setopt(curl, CURLOPT_POSTFIELDS, body.data());
-  curl_easy_setopt(curl, CURLOPT_POSTFIELDSIZE_LARGE, static_cast<curl_off_t>(body.size()));
+  if (is_post) {
+    curl_easy_setopt(curl, CURLOPT_POST, 1L);
+    curl_easy_setopt(curl, CURLOPT_POSTFIELDS, body.data());
+    curl_easy_setopt(curl, CURLOPT_POSTFIELDSIZE_LARGE, static_cast<curl_off_t>(body.size()));
+  } else {
+    curl_easy_setopt(curl, CURLOPT_HTTPGET, 1L);
+  }
   curl_easy_setopt(curl, CURLOPT_HTTPHEADER, header_list);
   curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, write_callback);
   curl_easy_setopt(curl, CURLOPT_WRITEDATA, &ctx);
@@ -173,6 +180,19 @@ HttpResponse post_json_stream(const std::string& url, const std::vector<std::str
   curl_slist_free_all(header_list);
   curl_easy_cleanup(curl);
   return response;
+}
+
+} // namespace
+
+HttpResponse post_json_stream(const std::string& url, const std::vector<std::string>& headers,
+                              const std::string& body, const StreamSink& sink,
+                              std::int64_t timeout_ms, const std::atomic_bool* cancel) {
+  return perform_request(url, headers, body, sink, timeout_ms, cancel, true);
+}
+
+HttpResponse get_json(const std::string& url, const std::vector<std::string>& headers,
+                      const StreamSink& sink, std::int64_t timeout_ms) {
+  return perform_request(url, headers, {}, sink, timeout_ms, nullptr, false);
 }
 
 std::string HttpResponse::header(std::string_view name) const {

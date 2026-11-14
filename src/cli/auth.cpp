@@ -1,5 +1,6 @@
 #include "cli/auth.hpp"
 
+#include "cli/oauth.hpp"
 #include "context/prompt.hpp"
 #include "provider/types.hpp"
 
@@ -22,7 +23,8 @@ using Json = provider::Json;
 const char* kUsage = "用法:\n"
                      "  pith auth list\n"
                      "  pith auth check [provider]\n"
-                     "  pith auth login <provider>\n"
+                     "  pith auth login <provider>     # github-copilot 使用设备码\n"
+                     "  pith auth refresh <provider>\n"
                      "  pith auth logout <provider>\n";
 
 std::string resolve_secret(std::string value) {
@@ -86,27 +88,10 @@ std::string provider_key(const Json& entry) {
     return {};
   }
   const std::string type = entry.value("type", "api_key");
-  std::string key;
   if (type == "oauth") {
-    key = entry.value("access", "");
-    const auto expires = entry.find("expires");
-    if (key.empty()) {
-      return {};
-    }
-    if (expires != entry.end() && expires->is_number()) {
-      std::int64_t expiry = expires->get<std::int64_t>();
-      if (expiry > 0 && expiry < 10'000'000'000LL) {
-        expiry *= 1000;
-      }
-      const auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
-                           std::chrono::system_clock::now().time_since_epoch())
-                           .count();
-      if (expiry > 0 && expiry <= now) {
-        return {}; // 需要 refresh；当前未实现 OAuth 刷新。
-      }
-    }
-    return key;
+    return entry.value("access", "");
   }
+  std::string key;
   if (const auto it = entry.find("key"); it != entry.end() && it->is_string()) {
     key = it->get<std::string>();
   } else if (const auto api_key_it = entry.find("apiKey");
@@ -118,24 +103,61 @@ std::string provider_key(const Json& entry) {
 
 } // namespace
 
-std::optional<std::string> resolve_auth_key(const std::filesystem::path& agent_dir,
-                                            std::string_view provider) {
+std::optional<AuthCredential> resolve_auth_credential(const std::filesystem::path& agent_dir,
+                                                      std::string_view provider) {
   if (agent_dir.empty() || provider.empty()) {
     return std::nullopt;
   }
+  const std::filesystem::path path = agent_dir / "auth.json";
   Json auth;
-  if (!read_auth(agent_dir / "auth.json", auth)) {
+  if (!read_auth(path, auth)) {
     return std::nullopt;
   }
   const auto it = auth.find(std::string{provider});
   if (it == auth.end()) {
     return std::nullopt;
   }
-  const std::string key = provider_key(*it);
+
+  Json& entry = it.value();
+  const bool oauth = entry.is_object() && entry.value("type", "api_key") == "oauth";
+  if (oauth) {
+    std::string access = entry.value("access", std::string{});
+    const bool refreshable = !entry.value("refresh", std::string{}).empty();
+    if ((access.empty() || credential_expired(entry)) && refreshable) {
+      std::string refresh_error;
+      if (auto refreshed = refresh_oauth_entry(std::string{provider}, entry, refresh_error)) {
+        entry = *refreshed;
+        access = entry.value("access", std::string{});
+        std::string write_error;
+        write_auth(path, auth, write_error);
+      }
+    }
+    if (access.empty() || credential_expired(entry)) {
+      return std::nullopt;
+    }
+    AuthCredential credential;
+    credential.key = std::move(access);
+    credential.base_url = entry.value("baseUrl", std::string{});
+    credential.oauth = true;
+    return credential;
+  }
+
+  const std::string key = provider_key(entry);
   if (key.empty()) {
     return std::nullopt;
   }
-  return key;
+  AuthCredential credential;
+  credential.key = key;
+  return credential;
+}
+
+std::optional<std::string> resolve_auth_key(const std::filesystem::path& agent_dir,
+                                            std::string_view provider) {
+  const auto credential = resolve_auth_credential(agent_dir, provider);
+  if (!credential) {
+    return std::nullopt;
+  }
+  return credential->key;
 }
 
 int run_auth_command(int argc, char** argv) {
@@ -173,7 +195,11 @@ int run_auth_command(int argc, char** argv) {
       } else if (it.value().is_string()) {
         source = "literal";
       }
-      std::cout << provider << "  type=" << type << "  source=" << source << '\n';
+      std::cout << provider << "  type=" << type << "  source=" << source;
+      if (type == "oauth") {
+        std::cout << "  " << (credential_expired(it.value()) ? "expired" : "valid");
+      }
+      std::cout << '\n';
     }
     return 0;
   }
@@ -188,9 +214,39 @@ int run_auth_command(int argc, char** argv) {
       }
     }
     for (const auto& provider : providers) {
-      const auto key = resolve_auth_key(agent_dir, provider);
-      std::cout << provider << ": " << (key ? "OK" : "MISSING") << '\n';
+      const auto credential = resolve_auth_credential(agent_dir, provider);
+      std::cout << provider << ": " << (credential ? "OK" : "MISSING");
+      if (credential && credential->oauth) {
+        std::cout << " (oauth)";
+      }
+      std::cout << '\n';
     }
+    return 0;
+  }
+
+  if (command == "refresh") {
+    if (argc < 3) {
+      std::cerr << kUsage;
+      return 2;
+    }
+    const std::string provider = argv[2];
+    const auto it = auth.find(provider);
+    if (it == auth.end()) {
+      std::cerr << "pith: auth.json 中没有 " << provider << '\n';
+      return 1;
+    }
+    std::string error;
+    auto refreshed = refresh_oauth_entry(provider, it.value(), error);
+    if (!refreshed) {
+      std::cerr << "pith: " << error << '\n';
+      return 1;
+    }
+    it.value() = *refreshed;
+    if (!write_auth(path, auth, error)) {
+      std::cerr << "pith: " << error << '\n';
+      return 1;
+    }
+    std::cout << "refreshed " << provider << '\n';
     return 0;
   }
 
@@ -200,6 +256,30 @@ int run_auth_command(int argc, char** argv) {
       return 2;
     }
     const std::string provider = argv[2];
+    if (provider == "github-copilot" || provider == "copilot") {
+      const char* enterprise_env = std::getenv("PITH_COPILOT_ENTERPRISE");
+      const std::string enterprise = enterprise_env == nullptr ? std::string{} : enterprise_env;
+      std::string error;
+      auto credential = login_github_copilot(
+          github_copilot_endpoints(enterprise), 15 * 60 * 1000,
+          [](const DeviceCode& device) {
+            std::cout << "打开 " << device.verification_uri << " 并输入代码 " << device.user_code
+                      << '\n';
+            std::cout.flush();
+          },
+          true, error);
+      if (!credential) {
+        std::cerr << "pith: " << error << '\n';
+        return 1;
+      }
+      auth[provider] = *credential;
+      if (!write_auth(path, auth, error)) {
+        std::cerr << "pith: " << error << '\n';
+        return 1;
+      }
+      std::cout << "saved " << provider << " (oauth) to " << path.native() << '\n';
+      return 0;
+    }
     const char* from_env = std::getenv("PITH_API_KEY");
     std::string key = from_env == nullptr ? std::string{} : std::string{from_env};
     if (key.empty()) {

@@ -8,7 +8,17 @@
 
 namespace pi::cli {
 
-// 解析 provider 的 API key（支持 $ENV/${ENV}/$$ 字面量）。
+struct AuthCredential {
+  std::string key;
+  std::string base_url;
+  bool oauth = false;
+};
+
+// 解析 provider 凭据；OAuth 过期时尝试刷新并写回 auth.json。
+[[nodiscard]] std::optional<AuthCredential>
+resolve_auth_credential(const std::filesystem::path& agent_dir, std::string_view provider);
+
+// 便捷封装：只取 access token。
 [[nodiscard]] std::optional<std::string> resolve_auth_key(const std::filesystem::path& agent_dir,
                                                           std::string_view provider);
 

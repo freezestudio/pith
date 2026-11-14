@@ -77,6 +77,8 @@ const std::unordered_map<std::string, ProviderDefaults>& provider_defaults() {
        {"https://generativelanguage.googleapis.com", "google-generative-ai", "GOOGLE_API_KEY"}},
       {"azure", {"", "azure-openai-responses", "AZURE_OPENAI_API_KEY"}},
       {"amazon-bedrock", {"", "bedrock-converse-stream", "AWS_ACCESS_KEY_ID"}},
+      {"github-copilot",
+       {"https://api.individual.githubcopilot.com", "openai-completions", "COPILOT_GITHUB_TOKEN"}},
   };
   return defaults;
 }

@@ -123,8 +123,10 @@ pith --list-sessions
 ### auth 凭据
 
 - 优先级：`--api-key` > models.json `apiKey` > `~/.pi/agent/auth.json` > 环境变量。
-- `pith auth list` / `check` / `login <provider>` / `logout <provider>`。
-- auth.json 支持 `api_key` 与未过期的 `oauth` access token；OAuth refresh 未实现。
+- `pith auth list` / `check` / `login <provider>` / `refresh <provider>` / `logout <provider>`。
+- auth.json 支持 `api_key` 与 `oauth`；OAuth 过期前自动刷新（Copilot 或通用 tokenUrl/clientId）。
+- `login github-copilot` 使用设备码；其他 provider 输入 API key。
+- Copilot 的 baseUrl 由 token 推导，并自动附加 Copilot 请求头。
 
 ### `@file` 参数
 

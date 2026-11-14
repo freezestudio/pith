@@ -430,12 +430,14 @@ public:
 
     const Json body = build_anthropic_body(config_, request);
 
-    const std::vector<std::string> headers{
-        "x-api-key: " + config_.api_key,
+    std::vector<std::string> headers{
+        config_.bearer_auth ? "Authorization: Bearer " + config_.api_key
+                            : "x-api-key: " + config_.api_key,
         "anthropic-version: 2023-06-01",
         "Content-Type: application/json",
         "Accept: text/event-stream",
     };
+    headers.insert(headers.end(), config_.headers.begin(), config_.headers.end());
 
     for (int attempt = 0;; ++attempt) {
       AnthropicStreamParser parser(on_event);

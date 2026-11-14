@@ -403,11 +403,12 @@ public:
 
     const Json body = build_openai_body(config_, request);
 
-    const std::vector<std::string> headers{
+    std::vector<std::string> headers{
         "Authorization: Bearer " + config_.api_key,
         "Content-Type: application/json",
         "Accept: text/event-stream",
     };
+    headers.insert(headers.end(), config_.headers.begin(), config_.headers.end());
 
     for (int attempt = 0;; ++attempt) {
       OpenAiStreamParser parser(on_event);

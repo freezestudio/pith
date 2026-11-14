@@ -416,11 +416,12 @@ public:
     const std::string url = base.ends_with("/v1") ? base + "/responses" : base + "/v1/responses";
     const Json body = build_responses_body(config_, request);
 
-    const std::vector<std::string> headers{
+    std::vector<std::string> headers{
         "Authorization: Bearer " + config_.api_key,
         "Content-Type: application/json",
         "Accept: text/event-stream",
     };
+    headers.insert(headers.end(), config_.headers.begin(), config_.headers.end());
 
     for (int attempt = 0;; ++attempt) {
       ResponsesStreamParser parser(on_event);

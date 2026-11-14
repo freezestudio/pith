@@ -109,12 +109,14 @@ bool prepare_provider(const Options& options, const provider::ModelInfo& model,
 
   const bool uses_aws = api == "bedrock-converse-stream";
   std::string api_key;
+  std::optional<AuthCredential> auth_credential;
   if (!uses_aws) {
     api_key = options.api_key_set ? options.api_key : model.api_key;
   }
   if (!uses_aws && api_key.empty()) {
-    if (const auto stored = resolve_auth_key(agent_dir, model.provider)) {
-      api_key = *stored;
+    auth_credential = resolve_auth_credential(agent_dir, model.provider);
+    if (auth_credential) {
+      api_key = auth_credential->key;
     }
   }
   if (!uses_aws && api_key.empty()) {
@@ -139,7 +141,7 @@ bool prepare_provider(const Options& options, const provider::ModelInfo& model,
     }
   }
   if (!uses_aws && api_key.empty()) {
-    error = "缺少 API key（--api-key、models.json 或对应环境变量）";
+    error = "缺少 API key（--api-key、models.json、auth.json 或对应环境变量）";
     return false;
   }
 
@@ -150,6 +152,19 @@ bool prepare_provider(const Options& options, const provider::ModelInfo& model,
                               ? "https://generativelanguage.googleapis.com"
                           : api == "openai-responses" ? "https://api.openai.com/v1"
                                                       : "https://api.deepseek.com";
+  }
+  if (auth_credential && !auth_credential->base_url.empty() && !options.base_url_set) {
+    out.config.base_url = auth_credential->base_url;
+  }
+  if (auth_credential && auth_credential->oauth &&
+      (model.provider == "github-copilot" || model.provider == "copilot")) {
+    out.config.bearer_auth = api == "anthropic-messages";
+    out.config.headers = {
+        "User-Agent: GitHubCopilotChat/0.35.0",       "Editor-Version: vscode/1.107.0",
+        "Editor-Plugin-Version: copilot-chat/0.35.0", "Copilot-Integration-Id: vscode-chat",
+        "X-GitHub-Api-Version: 2026-06-01",           "X-Initiator: user",
+        "Openai-Intent: conversation-edits",
+    };
   }
   out.config.api_key = std::move(api_key);
   out.config.region = model.region;

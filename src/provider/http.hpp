@@ -40,6 +40,10 @@ struct HttpResponse {
                                             std::int64_t timeout_ms,
                                             const std::atomic_bool* cancel = nullptr);
 
+// GET；sink 仅在 2xx 时被调用（用于 OAuth 等需要读取响应体的场景）。
+[[nodiscard]] HttpResponse get_json(const std::string& url, const std::vector<std::string>& headers,
+                                    const StreamSink& sink, std::int64_t timeout_ms);
+
 // 可读的错误描述，包含状态码与响应体摘要。
 [[nodiscard]] std::string describe_http_error(const HttpResponse& response);
 

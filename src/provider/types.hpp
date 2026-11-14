@@ -106,6 +106,10 @@ struct Config {
   std::int64_t max_retry_delay_ms{60'000};
   // Azure OpenAI v1 API 版本（默认 v1）。
   std::string api_version{"v1"};
+  // 额外请求头（"Name: value"），用于 Copilot 等要求特定标识的 provider。
+  std::vector<std::string> headers;
+  // Anthropic Messages：用 Authorization: Bearer 代替 x-api-key（OAuth）。
+  bool bearer_auth = false;
   // AWS Bedrock
   std::string region;
   std::string aws_access_key;

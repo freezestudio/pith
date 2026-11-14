@@ -70,3 +70,7 @@ add_test(NAME extension COMMAND test_extension)
 add_executable(test_auth test_auth.cpp)
 target_link_libraries(test_auth PRIVATE pi_core)
 add_test(NAME auth COMMAND test_auth)
+
+add_executable(test_oauth test_oauth.cpp)
+target_link_libraries(test_oauth PRIVATE pi_core)
+add_test(NAME oauth COMMAND test_oauth)
