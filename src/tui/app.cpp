@@ -535,6 +535,40 @@ void App::apply_model_picker() {
   draw_footer();
 }
 
+void App::cycle_model(int delta) {
+  const auto& cycle = runtime_.model_cycle;
+  if (cycle.empty()) {
+    return;
+  }
+  long long index = -1;
+  for (std::size_t i = 0; i < cycle.size(); ++i) {
+    if (cycle[i]->provider == runtime_.model.provider && cycle[i]->id == runtime_.model.id) {
+      index = static_cast<long long>(i);
+      break;
+    }
+  }
+  const auto size = static_cast<long long>(cycle.size());
+  if (index < 0) {
+    index = delta >= 0 ? -1 : 0;
+  }
+  index = (index + delta) % size;
+  if (index < 0) {
+    index += size;
+  }
+  const provider::ModelInfo* item = cycle[static_cast<std::size_t>(index)];
+  const std::string pattern = item->provider + "/" + item->id;
+  if (item->provider == runtime_.model.provider && item->id == runtime_.model.id) {
+    return;
+  }
+  provider::ModelInfo selected;
+  std::string error;
+  if (runtime_.switch_model(pattern, "", loop_.options(), selected, error)) {
+    model_ = selected.id;
+  } else {
+    emit_line(paint("\u2717 " + error, kRed));
+  }
+}
+
 void App::handle_idle_key(const Key& key) {
   using Kind = Key::Kind;
 
@@ -645,7 +679,7 @@ void App::handle_idle_key(const Key& key) {
     editor_.delete_word_backward();
     break;
   case Kind::CtrlP:
-    redraw = editor_.history_prev();
+    cycle_model(1);
     break;
   case Kind::CtrlN:
     redraw = editor_.history_next();

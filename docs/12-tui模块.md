@@ -101,7 +101,8 @@ pi @README.md "总结这个项目"
 | `Backspace` / `Delete` | 删除前/后一个码点 |
 | `Ctrl-K` / `Ctrl-U` | 删到行尾/行首 |
 | `Ctrl-W` | 删除前一个词 |
-| `↑` / `↓`、`Ctrl-P` / `Ctrl-N` | 无补全菜单时浏览历史 |
+| `↑` / `↓`、`Ctrl-N` | 无补全菜单时浏览历史 |
+| `Ctrl-P` | 循环切换模型（`--models` 限定集合） |
 | `Tab` / `Esc` | 应用补全 / 关闭补全 |
 | 粘贴 | 支持 bracketed paste；换行折叠为空格 |
 | `!<cmd>` | 直接执行 bash，不进入 agent |

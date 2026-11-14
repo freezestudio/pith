@@ -52,6 +52,11 @@ public:
 
   [[nodiscard]] std::vector<const ModelInfo*> search(const std::string& query) const;
 
+  // 按逗号列表模式匹配模型，用于 --models / Ctrl+P 循环。
+  // 支持 provider/id、通配符（* ?）与大小写不敏感子串；忽略 :thinking 后缀。
+  [[nodiscard]] std::vector<const ModelInfo*>
+  match_patterns(const std::vector<std::string>& patterns) const;
+
 private:
   [[nodiscard]] const ModelInfo* find(std::string_view provider, std::string_view id) const;
 

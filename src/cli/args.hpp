@@ -27,6 +27,8 @@ struct Options {
   std::string list_models_search;
 
   std::string model = "deepseek-flash";
+  // Ctrl+P 循环集合的模式（逗号分隔，支持通配/子串）。
+  std::vector<std::string> models;
   std::string base_url = "https://api.deepseek.com";
   std::string api_key; // 空则读 DEEPSEEK_API_KEY
   // `@file` 参数（去掉前导 @）。

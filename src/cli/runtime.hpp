@@ -35,6 +35,8 @@ struct Runtime {
   provider::ModelInfo model;
   std::string api;
   provider::ModelRegistry registry;
+  // Ctrl+P 循环集合；--models 为空时包含注册表全部模型。
+  std::vector<const provider::ModelInfo*> model_cycle;
   Options options;
   context::Resources resources;
   std::vector<std::filesystem::path> context_files;

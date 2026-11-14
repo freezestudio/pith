@@ -18,8 +18,6 @@ struct ToolFilter {
   [[nodiscard]] bool allowed(std::string_view name) const;
 };
 
-[[nodiscard]] bool glob_match(std::string_view pattern, std::string_view text);
-
 // 拆分逗号列表并 trim；忽略空项。
 [[nodiscard]] std::vector<std::string> split_tool_list(std::string_view value);
 

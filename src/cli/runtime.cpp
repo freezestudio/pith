@@ -200,6 +200,12 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
   }
   warnings.clear();
 
+  runtime.model_cycle = runtime.registry.match_patterns(options.models);
+  if (!options.models.empty() && runtime.model_cycle.empty()) {
+    std::fprintf(stderr, "pi: 警告: --models 没有匹配到任何模型，Ctrl+P 将使用全部模型\n");
+    runtime.model_cycle = runtime.registry.match_patterns({});
+  }
+
   provider::ModelResolveResult resolved;
   if (options.provider_set && !options.model_set) {
     for (const auto* candidate : runtime.registry.search(options.provider)) {

@@ -49,6 +49,7 @@ private:
   void open_model_picker();
   void move_model_picker(int delta);
   void apply_model_picker();
+  void cycle_model(int delta);
 
   void render_event(const agent::AgentEvent& event);
   void run_agent(std::string text);

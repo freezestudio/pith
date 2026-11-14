@@ -1,6 +1,7 @@
 #include "provider/models.hpp"
 
 #include "provider/types.hpp"
+#include "util/glob.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -322,6 +323,59 @@ std::vector<const ModelInfo*> ModelRegistry::search(const std::string& query) co
     if (needle.empty() || lowercase(model.provider).find(needle) != std::string::npos ||
         lowercase(model.id).find(needle) != std::string::npos ||
         lowercase(model.name).find(needle) != std::string::npos) {
+      out.push_back(&model);
+    }
+  }
+  return out;
+}
+
+std::vector<const ModelInfo*>
+ModelRegistry::match_patterns(const std::vector<std::string>& patterns) const {
+  std::vector<const ModelInfo*> out;
+  if (patterns.empty()) {
+    out.reserve(models_.size());
+    for (const auto& model : models_) {
+      out.push_back(&model);
+    }
+    return out;
+  }
+
+  const auto strip_level = [](std::string pattern) {
+    const std::size_t colon = pattern.rfind(':');
+    if (colon == std::string::npos) {
+      return pattern;
+    }
+    const std::string level = pattern.substr(colon + 1);
+    if (level == "off" || level == "minimal" || level == "low" || level == "medium" ||
+        level == "high" || level == "xhigh" || level == "max") {
+      pattern.erase(colon);
+    }
+    return pattern;
+  };
+
+  for (const auto& model : models_) {
+    const std::string full = model.provider + "/" + model.id;
+    const std::string full_lower = lowercase(full);
+    const std::string name_lower = lowercase(model.name);
+    bool matched = false;
+    for (const auto& raw : patterns) {
+      const std::string pattern = strip_level(raw);
+      if (pattern.empty()) {
+        continue;
+      }
+      if (pi::util::glob_match(pattern, full) || pi::util::glob_match(pattern, model.id) ||
+          pi::util::glob_match(pattern, model.name)) {
+        matched = true;
+        break;
+      }
+      const std::string needle = lowercase(pattern);
+      if (full_lower.find(needle) != std::string::npos ||
+          name_lower.find(needle) != std::string::npos) {
+        matched = true;
+        break;
+      }
+    }
+    if (matched) {
       out.push_back(&model);
     }
   }

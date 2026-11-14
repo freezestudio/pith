@@ -1,5 +1,7 @@
 #include "cli/tool_filter.hpp"
 
+#include "util/glob.hpp"
+
 #include <algorithm>
 #include <cstddef>
 
@@ -20,31 +22,6 @@ bool builtin_tool(std::string_view name) {
 }
 
 } // namespace
-
-bool glob_match(std::string_view pattern, std::string_view text) {
-  std::size_t p = 0;
-  std::size_t t = 0;
-  std::size_t star = std::string_view::npos;
-  std::size_t mark = 0;
-  while (t < text.size()) {
-    if (p < pattern.size() && (pattern[p] == '?' || pattern[p] == text[t])) {
-      ++p;
-      ++t;
-    } else if (p < pattern.size() && pattern[p] == '*') {
-      star = p++;
-      mark = t;
-    } else if (star != std::string_view::npos) {
-      p = star + 1;
-      t = ++mark;
-    } else {
-      return false;
-    }
-  }
-  while (p < pattern.size() && pattern[p] == '*') {
-    ++p;
-  }
-  return p == pattern.size();
-}
 
 std::vector<std::string> split_tool_list(std::string_view value) {
   std::vector<std::string> out;
@@ -85,7 +62,7 @@ bool ToolFilter::allowed(std::string_view name) const {
         if (!entry.empty() && entry.rfind("mcp__", 0) == 0) {
           keep_mcp = false;
         }
-        if (glob_match(strip_sign(entry), name)) {
+        if (pi::util::glob_match(strip_sign(entry), name)) {
           matched = true;
         }
       }
@@ -95,7 +72,7 @@ bool ToolFilter::allowed(std::string_view name) const {
         if (!signed_entry(entry)) {
           continue;
         }
-        if (glob_match(entry.substr(1), name)) {
+        if (pi::util::glob_match(entry.substr(1), name)) {
           enabled = entry.front() == '+';
         }
       }
@@ -103,7 +80,7 @@ bool ToolFilter::allowed(std::string_view name) const {
   }
 
   for (const auto& entry : exclude) {
-    if (glob_match(entry, name)) {
+    if (pi::util::glob_match(entry, name)) {
       return false;
     }
   }

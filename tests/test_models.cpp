@@ -99,6 +99,20 @@ void test_models() {
   const auto search = registry.search("qwen");
   check(search.size() == 1 && search[0]->id == "qwen2.5-coder:7b", "models: 搜索");
 
+  const auto globbed = registry.match_patterns({"deepseek/*"});
+  check(globbed.size() == 2, "models: --models 通配 provider/*");
+  for (const auto* model : globbed) {
+    check(model->provider == "deepseek", "models: 通配结果 provider");
+  }
+  const auto sonnet = registry.match_patterns({"*sonnet*"});
+  check(sonnet.size() == 1 && sonnet[0]->id == "claude-sonnet-4-5", "models: --models 名称通配");
+  const auto levelled = registry.match_patterns({"deepseek-flash:high"});
+  check(levelled.size() == 1 && levelled[0]->id == "deepseek-flash",
+        "models: --models 忽略 thinking 后缀");
+  check(registry.match_patterns({"no-such-model"}).empty(), "models: --models 无匹配");
+  check(registry.match_patterns({}).size() == registry.all().size(),
+        "models: --models 空列表返回全部");
+
   check(pi::provider::format_token_count(1'000'000) == "1M", "models: token 格式 M");
   check(pi::provider::format_token_count(131'100) == "131.1K", "models: token 格式 K");
 

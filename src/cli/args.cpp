@@ -220,6 +220,16 @@ ParseResult parse_args(int argc, char** argv) {
       options.api_set = true;
       continue;
     }
+    {
+      std::string text;
+      if ((matched = take_value("--models", text)) != 0) {
+        if (matched < 0) {
+          return result;
+        }
+        options.models = split_tool_list(text);
+        continue;
+      }
+    }
     if ((matched = take_value("--provider", options.provider)) != 0) {
       if (matched < 0) {
         return result;
@@ -455,6 +465,7 @@ std::string help_text() {
                           协议，默认由模型决定
   --provider <name>       provider 过滤（models.json / 内置）
   --model <id|provider/id> 模型，支持 :thinking 后缀与模糊匹配
+  --models <patterns>     Ctrl+P 循环的模型（逗号分隔，支持通配/子串）
   --list-models[=search]  列出模型
   --base-url <url>        API 地址（覆盖 models.json）
   --api-key <key>         API key（覆盖 models.json / 环境变量）

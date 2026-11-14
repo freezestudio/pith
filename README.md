@@ -15,7 +15,7 @@ pi（https://pi.dev）核心功能的 C++ 移植版。保留上游 MIT 声明，
 - [x] provider（OpenAI 兼容 + Anthropic + Responses + Gemini + Azure + Bedrock，含重试）
 - [x] 上下文（默认 system prompt、AGENTS.md/CLAUDE.md、system/model/thinking 转录条目）
 - [x] 长会话（token 估算、自动/手动 compaction、溢出/长度恢复、provider 重试）
-- [x] 模型注册表（models.json、`--provider/--model/--list-models`、TUI `/model` / RPC `set_model` 热切换）
+- [x] 模型注册表（models.json、`--provider/--model/--models/--list-models`、TUI `/model` 与 Ctrl+P、RPC `set_model` 热切换）
 - [x] Skills 与 prompt templates（发现、system prompt、`/skill:name` 与模板展开）
 - [x] MCP stdio / streamable HTTP（tools + resources，`mcp__server__tool`）
 - [x] 工具七件套（read/write/edit/bash/grep/find/ls，含单测与真实闭环）

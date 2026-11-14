@@ -47,6 +47,7 @@ pi --list-sessions
 | `--api <openai\|anthropic\|openai-responses\|google\|azure-*\|bedrock>` | 协议；默认由模型元数据决定 |
 | `--provider <name>` | provider 过滤 |
 | `--model <id\|provider/id>` | 模型，支持 `:thinking` 与模糊匹配 |
+| `--models <patterns>` | Ctrl+P 循环集合，逗号分隔，支持 `*`/`?` 与子串 |
 | `--list-models[=search]` | 列出可用模型 |
 | `--base-url <url>` | 默认 `https://api.deepseek.com` |
 | `--api-key <key>` | 默认读环境变量 `DEEPSEEK_API_KEY` |

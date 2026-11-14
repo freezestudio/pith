@@ -3,6 +3,7 @@
 #include "cli/paths.hpp"
 #include "cli/tool_filter.hpp"
 #include "session/store.hpp"
+#include "util/glob.hpp"
 
 #include <cstdio>
 #include <filesystem>
@@ -168,6 +169,10 @@ void test_thinking_and_files() {
   result = parse({"-t", "read", "-xt", "bash", "hi"});
   check(result.options.tool_allow.size() == 1 && result.options.tool_exclude.size() == 1,
         "args: -t/-xt");
+
+  result = parse({"--models", "deepseek/*,*sonnet*", "hi"});
+  check(result.options.models.size() == 2 && result.options.models[0] == "deepseek/*",
+        "args: --models");
 }
 
 void test_file_args_expand() {
@@ -204,9 +209,9 @@ void test_file_args_expand() {
 }
 
 void test_tool_filter() {
-  using pi::cli::glob_match;
   using pi::cli::split_tool_list;
   using pi::cli::ToolFilter;
+  using pi::util::glob_match;
 
   check(glob_match("read", "read"), "filter: 精确匹配");
   check(!glob_match("read", "write"), "filter: 不匹配");
