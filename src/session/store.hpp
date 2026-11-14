@@ -28,6 +28,11 @@
 
 namespace pi::session {
 
+class Session;
+
+// 活跃分支上最后一条有文本的 assistant 消息；没有时返回空字符串。
+[[nodiscard]] std::string last_assistant_text(const Session& session);
+
 // 生成 session header 的 UUID（v4 形态，仅要求唯一）。
 [[nodiscard]] std::string generate_session_id();
 

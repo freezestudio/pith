@@ -166,6 +166,8 @@ void test_append_and_reload(const std::filesystem::path& dir) {
   check(reloaded.find(asst_id) != nullptr, "重载后能找到新 entry");
   const auto branch = reloaded.active_branch();
   check(branch.size() == 3 && branch.back()->id() == asst_id, "重载后活跃分支");
+  check(pi::session::last_assistant_text(reloaded) == "你好", "last assistant text");
+  check(pi::session::last_assistant_text(session) == "你好", "last assistant text 内存");
 }
 
 void test_session_name(const std::filesystem::path& dir) {

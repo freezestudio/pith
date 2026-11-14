@@ -2,6 +2,7 @@
 
 #include "cli/paths.hpp"
 #include "context/compaction.hpp"
+#include "tui/clipboard.hpp"
 #include "tui/external_editor.hpp"
 #include "util/image.hpp"
 #include "util/utf8.hpp"
@@ -1113,6 +1114,9 @@ void App::handle_idle_key(const Key& key) {
   } else if (match("app.editor.external")) {
     open_external_editor();
     return;
+  } else if (match("app.message.copy")) {
+    copy_last_message();
+    return;
   } else if (match("tui.editor.deleteCharBackward")) {
     editor_.backspace();
   } else if (match("tui.editor.deleteCharForward")) {
@@ -1157,6 +1161,30 @@ void App::handle_idle_key(const Key& key) {
     refresh_completion();
     draw_footer();
   }
+}
+
+void App::copy_last_message() {
+  const std::string text = session::last_assistant_text(session_);
+  if (text.empty()) {
+    emit_line(paint("\u2717 没有可复制的 assistant 文本", c_error()));
+    ensure_blank_line();
+    draw_footer();
+    return;
+  }
+
+  std::string error;
+  if (copy_to_clipboard(text, error)) {
+    emit_line(paint("\u2713 已复制 " + std::to_string(text.size()) + " 字符", c_success()));
+  } else {
+    // OSC 52 兜底；部分终端/tmux 需要显式开启。
+    {
+      std::lock_guard lock(io_);
+      std::cout << "\x1b]52;c;" << util::base64_encode(text) << '\a' << std::flush;
+    }
+    emit_line(paint("\u00b7 剪贴板命令不可用，已尝试 OSC 52（" + error + "）", c_warning()));
+  }
+  ensure_blank_line();
+  draw_footer();
 }
 
 void App::open_external_editor() {

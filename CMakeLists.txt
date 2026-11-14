@@ -72,6 +72,7 @@ add_library(pi_core STATIC
   src/tool/walk.cpp
   src/tool/write.cpp
   src/tui/app.cpp
+  src/tui/clipboard.cpp
   src/tui/completion.cpp
   src/tui/external_editor.cpp
   src/tui/format.cpp

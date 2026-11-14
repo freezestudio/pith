@@ -27,21 +27,6 @@ std::string_view role_of(const Json& message) {
                                                 : std::string_view{};
 }
 
-// 提取 message.content 中所有 text 块。
-std::string text_of(const Json& message) {
-  std::string out;
-  const auto content = message.find("content");
-  if (content == message.end() || !content->is_array()) {
-    return out;
-  }
-  for (const auto& block : *content) {
-    if (block.is_object() && block.value("type", "") == "text") {
-      out += block.value("text", "");
-    }
-  }
-  return out;
-}
-
 bool message_has_block(const Json& message, std::string_view type) {
   const auto content = message.find("content");
   if (content == message.end() || !content->is_array()) {
@@ -384,18 +369,9 @@ void Server::cmd_get_messages(const std::string& id) {
 }
 
 void Server::cmd_get_last_assistant_text(const std::string& id) {
-  const auto messages = session_.message_snapshot();
-  for (auto it = messages.rbegin(); it != messages.rend(); ++it) {
-    if (role_of(*it) != "assistant") {
-      continue;
-    }
-    const std::string text = text_of(*it);
-    if (!text.empty()) {
-      respond(id, "get_last_assistant_text", Json{{"text", text}});
-      return;
-    }
-  }
-  respond(id, "get_last_assistant_text", Json{{"text", nullptr}});
+  const std::string text = session::last_assistant_text(session_);
+  respond(id, "get_last_assistant_text",
+          text.empty() ? Json{{"text", nullptr}} : Json{{"text", text}});
 }
 
 void Server::cmd_get_session_stats(const std::string& id) {

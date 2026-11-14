@@ -460,6 +460,25 @@ std::vector<Json> Session::message_snapshot() const {
   return out;
 }
 
+std::string last_assistant_text(const Session& session) {
+  const auto branch = session.active_branch();
+  for (auto it = branch.rbegin(); it != branch.rend(); ++it) {
+    const Entry* entry = *it;
+    if (entry == nullptr || !entry->is_message()) {
+      continue;
+    }
+    const MessageView message = entry->message();
+    if (message.role() != "assistant") {
+      continue;
+    }
+    std::string text = message.text();
+    if (!text.empty()) {
+      return text;
+    }
+  }
+  return {};
+}
+
 std::size_t Session::message_count() const {
   std::lock_guard lock(mutex_);
   std::size_t count = 0;

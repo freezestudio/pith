@@ -20,6 +20,7 @@ const std::unordered_set<std::string>& known_actions() {
       "app.editor.external",
       "app.exit",
       "app.interrupt",
+      "app.message.copy",
       "app.model.cycleForward",
       "tui.editor.cursorDown",
       "tui.editor.cursorLeft",
@@ -70,6 +71,7 @@ Keybindings::Keybindings() {
   set("app.editor.external", {"ctrl+g"});
   set("app.exit", {"ctrl+d"});
   set("app.interrupt", {"escape"});
+  set("app.message.copy", {"ctrl+x"});
   set("app.model.cycleForward", {"ctrl+p"});
 
   set("tui.editor.cursorUp", {"up"});

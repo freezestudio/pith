@@ -1,3 +1,4 @@
+#include "tui/clipboard.hpp"
 #include "tui/completion.hpp"
 #include "tui/external_editor.hpp"
 #include "tui/format.hpp"
@@ -271,6 +272,30 @@ void test_theme() {
   std::filesystem::remove_all(dir, ec);
 }
 
+void test_clipboard() {
+  const auto dir = std::filesystem::temp_directory_path() /
+                   ("pith-clip-test-" +
+                    std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+  std::filesystem::create_directories(dir);
+  const auto target = dir / "clip.txt";
+  const std::string command = "cat > '" + target.string() + "'";
+  setenv("PITH_CLIPBOARD_CMD", command.c_str(), 1);
+
+  std::string error;
+  check(pi::tui::copy_to_clipboard("clip-text", error), "clipboard: 写入成功");
+  std::ifstream in(target, std::ios::binary);
+  const std::string content{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+  check(content == "clip-text", "clipboard: 内容一致");
+
+  setenv("PITH_CLIPBOARD_CMD", "false", 1);
+  error.clear();
+  check(!pi::tui::copy_to_clipboard("x", error) && !error.empty(), "clipboard: 失败报错");
+  unsetenv("PITH_CLIPBOARD_CMD");
+
+  std::error_code ec;
+  std::filesystem::remove_all(dir, ec);
+}
+
 void test_external_editor() {
   const auto dir = std::filesystem::temp_directory_path() /
                    ("pith-editor-test-" +
@@ -523,6 +548,7 @@ int main() {
   test_theme();
   test_keybindings();
   test_external_editor();
+  test_clipboard();
   test_completion();
   test_file_index();
   test_format();

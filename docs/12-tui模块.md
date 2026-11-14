@@ -109,6 +109,7 @@ pith @README.md "总结这个项目"
 | `↑` / `↓`、`Ctrl-N` | 无补全菜单时浏览历史 |
 | `Ctrl-P` | 循环切换模型（`--models` 限定集合） |
 | `Ctrl-G` | 用 `$VISUAL`/`$EDITOR` 编辑当前输入 |
+| `Ctrl-X` | 复制上一条 assistant 文本到剪贴板（失败时 OSC 52） |
 | `/image <path>` | 附加图片到下一轮（视觉模型） |
 | `Tab` / `Esc` | 应用补全 / 关闭补全 |
 | `PgUp` / `PgDn` | fullscreen 模式翻阅 transcript |
@@ -154,7 +155,7 @@ action → 字符串或数组：
 支持的 action：
 
 - `app.clear`、`app.exit`、`app.interrupt`、`app.model.cycleForward`、
-  `app.editor.external`
+  `app.editor.external`、`app.message.copy`
 - `tui.editor.*`：cursorUp/Down/Left/Right、cursorLineStart/End、
   deleteCharBackward/Forward、deleteWordBackward、deleteToLineStart/End、
   historyPrevious/Next、pageUp/pageDown
