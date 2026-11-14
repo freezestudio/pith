@@ -9,6 +9,7 @@
 #include <atomic>
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -21,6 +22,10 @@ struct HttpResponse {
   long status = 0;
   std::string error; // libcurl 错误信息；空表示传输完成
   std::string body;  // 非 2xx 时收集的响应体（最多 64 KiB）
+  // 服务端 Retry-After（毫秒），用于退避重试。
+  std::optional<std::int64_t> retry_after_ms;
+  // 是否已经向 sink 交付过 2xx 数据；已交付的请求不能安全重试。
+  bool delivered = false;
 
   [[nodiscard]] bool ok() const noexcept { return error.empty() && status >= 200 && status < 300; }
 };

@@ -85,6 +85,10 @@ ParseResult parse_args(int argc, char** argv) {
       options.load_context_files = false;
       continue;
     }
+    if (arg == "--no-auto-compact") {
+      options.auto_compaction = false;
+      continue;
+    }
     if (arg == "--") {
       for (++i; i < argc; ++i) {
         positional.emplace_back(argv[i]);
@@ -188,6 +192,46 @@ ParseResult parse_args(int argc, char** argv) {
         }
         continue;
       }
+      if ((matched = take_value("--context-window", text)) != 0) {
+        if (matched < 0) {
+          return result;
+        }
+        if (!parse_int(text, options.context_window)) {
+          result.error = "--context-window 必须是整数";
+          return result;
+        }
+        continue;
+      }
+      if ((matched = take_value("--reserve-tokens", text)) != 0) {
+        if (matched < 0) {
+          return result;
+        }
+        if (!parse_int(text, options.reserve_tokens)) {
+          result.error = "--reserve-tokens 必须是整数";
+          return result;
+        }
+        continue;
+      }
+      if ((matched = take_value("--keep-recent-tokens", text)) != 0) {
+        if (matched < 0) {
+          return result;
+        }
+        if (!parse_int(text, options.keep_recent_tokens)) {
+          result.error = "--keep-recent-tokens 必须是整数";
+          return result;
+        }
+        continue;
+      }
+      if ((matched = take_value("--max-retries", text)) != 0) {
+        if (matched < 0) {
+          return result;
+        }
+        if (!parse_int(text, options.max_retries)) {
+          result.error = "--max-retries 必须是整数";
+          return result;
+        }
+        continue;
+      }
     }
 
     if (!arg.empty() && arg[0] == '-') {
@@ -211,6 +255,14 @@ ParseResult parse_args(int argc, char** argv) {
     result.error = "--api 只支持 openai 或 anthropic";
   } else if (options.max_turns <= 0) {
     result.error = "--max-turns 必须是正整数";
+  } else if (options.context_window <= 0) {
+    result.error = "--context-window 必须是正整数";
+  } else if (options.reserve_tokens < 0) {
+    result.error = "--reserve-tokens 不能为负数";
+  } else if (options.keep_recent_tokens <= 0) {
+    result.error = "--keep-recent-tokens 必须是正整数";
+  } else if (options.max_retries < 0) {
+    result.error = "--max-retries 不能为负数";
   } else if (options.continue_latest && !options.session_path.empty()) {
     result.error = "--continue 与 --session 不能同时使用";
   }
@@ -242,6 +294,12 @@ std::string help_text() {
   --no-thinking           关闭思考模式
   --effort <low|high|max> 思考强度，默认 high
   --max-turns <n>         最大轮数，默认 50
+  --context-window <n>    上下文窗口 token 数，默认 1000000
+  --reserve-tokens <n>    压缩触发预留，默认 16384
+  --keep-recent-tokens <n>
+                          压缩后保留的近期 token，默认 20000
+  --no-auto-compact       关闭自动上下文压缩
+  --max-retries <n>       provider 重试次数，默认 3
   --cwd <dir>             工具与相对路径的基准目录
   --session <path>        指定会话文件（不存在则创建）
   -c, --continue          继续当前目录最近的会话

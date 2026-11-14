@@ -101,6 +101,9 @@ struct Config {
   std::string model{"deepseek-flash"};
   std::string provider{"deepseek"};
   std::int64_t timeout_ms{180000};
+  // 可重试错误（408/409/429/5xx/网络）的最大重试次数。
+  int max_retries{3};
+  std::int64_t max_retry_delay_ms{60'000};
 };
 
 enum class Api { OpenAiCompletions, AnthropicMessages };

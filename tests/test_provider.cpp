@@ -2,11 +2,22 @@
 #include "provider/openai.hpp"
 #include "provider/types.hpp"
 
+#include "provider/http.hpp"
+#include "provider/retry.hpp"
+
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <unistd.h>
+
+#include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <vector>
 
 namespace {
@@ -109,6 +120,113 @@ constexpr const char* kAnthropicStream =
     "event: message_stop\n"
     R"(data: {"type":"message_stop"})"
     "\n\n";
+
+struct HttpReply {
+  int status = 200;
+  std::string body;
+  std::string headers;
+};
+
+std::string read_http_request(int client) {
+  std::string data;
+  char buffer[4096];
+  while (data.find("\r\n\r\n") == std::string::npos) {
+    const ssize_t n = ::read(client, buffer, sizeof(buffer));
+    if (n <= 0) {
+      return data;
+    }
+    data.append(buffer, static_cast<std::size_t>(n));
+    if (data.size() > 4 * 1024 * 1024) {
+      return data;
+    }
+  }
+  const std::size_t header_end = data.find("\r\n\r\n") + 4;
+  std::size_t content_length = 0;
+  std::string lower = data.substr(0, header_end);
+  for (char& c : lower) {
+    c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+  }
+  const std::size_t key = lower.find("content-length:");
+  if (key != std::string::npos) {
+    content_length = static_cast<std::size_t>(std::strtoul(data.c_str() + key + 15, nullptr, 10));
+  }
+  while (data.size() < header_end + content_length) {
+    const ssize_t n = ::read(client, buffer, sizeof(buffer));
+    if (n <= 0) {
+      break;
+    }
+    data.append(buffer, static_cast<std::size_t>(n));
+  }
+  return data;
+}
+
+class LocalHttpServer {
+public:
+  explicit LocalHttpServer(std::vector<HttpReply> replies) : replies_(std::move(replies)) {
+    fd_ = ::socket(AF_INET, SOCK_STREAM, 0);
+    int one = 1;
+    ::setsockopt(fd_, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
+    sockaddr_in address{};
+    address.sin_family = AF_INET;
+    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    address.sin_port = 0;
+    if (::bind(fd_, reinterpret_cast<sockaddr*>(&address), sizeof(address)) != 0 ||
+        ::listen(fd_, 8) != 0) {
+      return;
+    }
+    socklen_t length = sizeof(address);
+    ::getsockname(fd_, reinterpret_cast<sockaddr*>(&address), &length);
+    port_ = ntohs(address.sin_port);
+    thread_ = std::thread([this] { run(); });
+  }
+
+  ~LocalHttpServer() {
+    if (fd_ >= 0) {
+      ::shutdown(fd_, SHUT_RDWR);
+      ::close(fd_);
+    }
+    if (thread_.joinable()) {
+      thread_.join();
+    }
+  }
+
+  [[nodiscard]] int port() const { return port_; }
+  [[nodiscard]] std::size_t request_count() const { return request_count_; }
+
+private:
+  void run() {
+    for (const auto& reply : replies_) {
+      const int client = ::accept(fd_, nullptr, nullptr);
+      if (client < 0) {
+        return;
+      }
+      (void)read_http_request(client);
+      ++request_count_;
+      std::string response = "HTTP/1.1 " + std::to_string(reply.status) + " X\r\n";
+      response += "Content-Type: text/event-stream\r\n";
+      response += "Content-Length: " + std::to_string(reply.body.size()) + "\r\n";
+      response += "Connection: close\r\n";
+      response += reply.headers;
+      response += "\r\n";
+      response += reply.body;
+      std::size_t sent = 0;
+      while (sent < response.size()) {
+        const ssize_t n = ::write(client, response.data() + sent, response.size() - sent);
+        if (n <= 0) {
+          break;
+        }
+        sent += static_cast<std::size_t>(n);
+      }
+      ::close(client);
+    }
+  }
+
+  int fd_ = -1;
+  int port_ = 0;
+  std::vector<HttpReply> replies_;
+  std::thread thread_;
+  std::atomic_size_t request_count_{0};
+};
 
 void test_openai_parser() {
   std::vector<StreamEvent> events;
@@ -318,6 +436,71 @@ void test_session_message() {
   check(broken.parsed_arguments().contains("__raw"), "session msg: 坏参数保留原文");
 }
 
+void test_retry_helpers() {
+  using pi::provider::HttpResponse;
+  using pi::provider::is_retryable_response;
+  using pi::provider::retry_delay_ms;
+
+  HttpResponse response;
+  response.status = 429;
+  response.retry_after_ms = 123;
+  check(is_retryable_response(response), "retry: 429 可重试");
+  check(retry_delay_ms(response, 0, 60000) == 123, "retry: 尊重 Retry-After");
+
+  response.delivered = true;
+  check(!is_retryable_response(response), "retry: 已交付不重试");
+
+  response.delivered = false;
+  response.status = 400;
+  check(!is_retryable_response(response), "retry: 400 不重试");
+
+  response.status = 0;
+  response.error = "timeout";
+  check(is_retryable_response(response), "retry: 网络错误可重试");
+}
+
+void test_provider_retry() {
+  Config config;
+  config.api_key = "k";
+  config.model = "m";
+  config.timeout_ms = 5000;
+  config.max_retries = 2;
+  config.max_retry_delay_ms = 1000;
+
+  {
+    LocalHttpServer server(
+        {HttpReply{429, "", "Retry-After: 0\r\n"}, HttpReply{200, kOpenAiStream, ""}});
+    config.base_url = "http://127.0.0.1:" + std::to_string(server.port());
+    auto provider = pi::provider::make_openai_provider(config);
+
+    ChatRequest request;
+    request.messages.push_back(user_text("hi"));
+    request.thinking = false;
+    request.effort.clear();
+
+    const auto result = provider->chat(request);
+    check(result.text == "你好", "retry: 429 后成功");
+    check(server.request_count() == 2, "retry: 共请求两次");
+  }
+
+  {
+    LocalHttpServer server({HttpReply{400, "bad request", ""}});
+    config.base_url = "http://127.0.0.1:" + std::to_string(server.port());
+    auto provider = pi::provider::make_openai_provider(config);
+
+    ChatRequest request;
+    request.messages.push_back(user_text("hi"));
+    bool threw = false;
+    try {
+      (void)provider->chat(request);
+    } catch (const std::exception&) {
+      threw = true;
+    }
+    check(threw, "retry: 400 直接失败");
+    check(server.request_count() == 1, "retry: 400 只请求一次");
+  }
+}
+
 void test_live() {
   const char* key = std::getenv("DEEPSEEK_API_KEY");
   const char* enabled = std::getenv("PI_CPP_LIVE_TESTS");
@@ -415,6 +598,8 @@ int main() {
   test_openai_request();
   test_anthropic_request();
   test_session_message();
+  test_retry_helpers();
+  test_provider_retry();
   test_live();
 
   if (g_failures != 0) {

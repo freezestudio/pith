@@ -41,6 +41,11 @@ pi --list-sessions
 | `--no-thinking` | 关闭思考模式 |
 | `--effort <low\|high\|max>` | 思考强度，默认 `high` |
 | `--max-turns <n>` | agent 最大轮数，默认 50 |
+| `--context-window <n>` | 上下文窗口 token，默认 1000000 |
+| `--reserve-tokens <n>` | 压缩触发预留，默认 16384 |
+| `--keep-recent-tokens <n>` | 压缩保留近期 token，默认 20000 |
+| `--no-auto-compact` | 关闭自动压缩 |
+| `--max-retries <n>` | provider 重试次数，默认 3 |
 | `--cwd <dir>` | 工具与相对路径基准目录 |
 | `--session <path>` | 指定会话；不存在则创建 |
 | `-c, --continue` | 继续当前目录最近的会话 |

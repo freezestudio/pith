@@ -66,6 +66,7 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
   config.base_url = options.base_url;
   config.api_key = std::move(api_key);
   config.model = options.model;
+  config.max_retries = options.max_retries;
 
   runtime.provider = options.api == "anthropic"
                          ? provider::make_anthropic_provider(std::move(config))
@@ -98,6 +99,10 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
   agent_options.effort = options.effort;
   agent_options.max_turns = options.max_turns;
   agent_options.cwd = runtime.cwd;
+  agent_options.compaction.enabled = options.auto_compaction;
+  agent_options.compaction.context_window = options.context_window;
+  agent_options.compaction.reserve_tokens = options.reserve_tokens;
+  agent_options.compaction.keep_recent_tokens = options.keep_recent_tokens;
   runtime.agent_options = std::move(agent_options);
 
   return runtime;

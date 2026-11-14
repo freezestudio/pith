@@ -13,6 +13,7 @@
 // steer()/follow_up()/abort() 可从其他线程调用。
 
 #include "agent/tool.hpp"
+#include "context/compaction.hpp"
 #include "provider/provider.hpp"
 #include "session/store.hpp"
 
@@ -34,6 +35,8 @@ struct AgentEvent {
     MessageEnd,
     ToolStart,
     ToolEnd,
+    CompactionStart,
+    CompactionEnd,
     AgentEnd,
   };
 
@@ -52,6 +55,13 @@ struct AgentEvent {
   // AgentEnd
   std::string reason;
   std::string error;
+  // CompactionStart / CompactionEnd
+  std::string summary;
+  std::string first_kept_entry_id;
+  std::int64_t tokens_before = 0;
+  std::int64_t tokens_after = 0;
+  Json usage = Json::object();
+  bool aborted = false;
 };
 
 using AgentEventCallback = std::function<void(const AgentEvent&)>;
@@ -64,6 +74,18 @@ struct AgentOptions {
   int max_turns = 50;
   // 工具的工作目录；空表示进程当前目录。
   std::filesystem::path cwd;
+  context::CompactionSettings compaction;
+};
+
+struct CompactionOutcome {
+  bool compacted = false;
+  bool aborted = false;
+  std::string error;
+  std::string summary;
+  std::string first_kept_entry_id;
+  std::int64_t tokens_before = 0;
+  std::int64_t tokens_after = 0;
+  Json usage = Json::object();
 };
 
 struct RunResult {
@@ -102,6 +124,12 @@ public:
   // abort 后再次运行前调用。
   void clear_abort();
 
+  // 压缩上下文（可选自定义重点）。阻塞调用，供 TUI/RPC 手动触发。
+  CompactionOutcome compact(std::string custom_instructions = "", AgentEventCallback on_event = {});
+
+  // 当前上下文的 token 估算（含 system/tools）。
+  [[nodiscard]] std::int64_t estimated_context_tokens() const;
+
   // 清空排队消息并返回（RPC clear_queue）。
   [[nodiscard]] QueuedMessages clear_queue();
   [[nodiscard]] std::size_t queued_count() const;
@@ -122,6 +150,11 @@ private:
   [[nodiscard]] std::vector<std::string> take_follow_up();
   [[nodiscard]] bool has_steering();
 
+  [[nodiscard]] CompactionOutcome compact_internal(const std::string& reason,
+                                                   const std::string& custom_instructions,
+                                                   const AgentEventCallback& on_event);
+  [[nodiscard]] bool maybe_compact_threshold(const AgentEventCallback& on_event);
+
   provider::Provider& provider_;
   session::Session& session_;
   ToolRegistry& tools_;
@@ -131,6 +164,8 @@ private:
   std::vector<std::string> steering_;
   std::vector<std::string> follow_up_;
   std::atomic_bool abort_{false};
+  std::atomic_bool running_{false};
+  mutable std::atomic<std::int64_t> cached_context_tokens_{0};
 };
 
 } // namespace pi::agent

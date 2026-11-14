@@ -76,6 +76,11 @@ public:
 
   [[nodiscard]] std::vector<const Entry*> active_branch() const;
 
+  // 应用最新 compaction 后的有效上下文路径：
+  // compaction entry → firstKeptEntryId 起的保留项 → compaction 之后的项。
+  // 没有 compaction 时等价于 active_branch()。system message 保留给调用方过滤。
+  [[nodiscard]] std::vector<const Entry*> context_path() const;
+
   // 线程安全快照：复制全部 message entry 的原始 message 对象。
   // 供 RPC 等跨线程读取；普通访问器仍假设单线程。
   [[nodiscard]] std::vector<Json> message_snapshot() const;

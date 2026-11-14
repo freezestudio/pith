@@ -132,9 +132,15 @@ void test_rpc_protocol() {
       "\n"
       R"({"id":"c1","type":"clear_queue"})"
       "\n"
+      R"({"id":"ac1","type":"set_auto_compaction","enabled":false})"
+      "\n"
+      R"({"id":"ac2","type":"set_auto_compaction","enabled":true})"
+      "\n"
       R"({"id":"p1","type":"prompt","message":"hello"})"
       "\n"
       R"({"id":"p2","type":"prompt","message":"queued steer","streamingBehavior":"steer"})"
+      "\n"
+      R"({"id":"sb","type":"get_state"})"
       "\n"
       R"({"id":"a1","type":"abort"})"
       "\n"
@@ -181,6 +187,11 @@ void test_rpc_protocol() {
     check(data["followUp"].empty(), "rpc: clear_queue 返回 followUp");
   }
 
+  const Json* auto_off = find_response(records, "ac1");
+  check(auto_off != nullptr && (*auto_off).value("success", false), "rpc: 关闭自动压缩");
+  const Json* auto_on = find_response(records, "ac2");
+  check(auto_on != nullptr && (*auto_on).value("success", false), "rpc: 开启自动压缩");
+
   const Json* prompt = find_response(records, "p1");
   check(prompt != nullptr && (*prompt)["data"].value("disposition", "") == "started",
         "rpc: prompt 启动");
@@ -188,6 +199,11 @@ void test_rpc_protocol() {
   const Json* queued = find_response(records, "p2");
   check(queued != nullptr && (*queued)["data"].value("disposition", "") == "queued",
         "rpc: 运行中 prompt 可 steer 入队");
+
+  const Json* busy_state = find_response(records, "sb");
+  check(busy_state != nullptr && (*busy_state).value("success", false), "rpc: 运行中 get_state");
+  check(busy_state != nullptr && (*busy_state)["data"].value("isStreaming", false),
+        "rpc: 运行中 isStreaming");
 
   const Json* abort = find_response(records, "a1");
   check(abort != nullptr && (*abort).value("success", false), "rpc: abort 成功");

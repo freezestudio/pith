@@ -32,6 +32,12 @@ struct Options {
   bool thinking = true;
   std::string effort = "high";
   int max_turns = 50;
+  // 上下文压缩与 provider 重试。
+  bool auto_compaction = true;
+  int context_window = 1'000'000;
+  int reserve_tokens = 16'384;
+  int keep_recent_tokens = 20'000;
+  int max_retries = 3;
 
   std::filesystem::path cwd;
   std::filesystem::path session_dir;

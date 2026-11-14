@@ -39,10 +39,12 @@ pi --mode rpc --session /tmp/demo.jsonl --cwd ./repo
 | `follow_up` | `message` 必填，加入 follow-up 队列 |
 | `abort` | 中止当前任务，等待空闲后返回 |
 | `clear_queue` | 清空两个队列并返回文本 |
-| `get_state` | 模型、thinking、isStreaming、会话路径/ID、消息数、待处理数 |
+| `get_state` | 模型、thinking、isStreaming、会话路径/ID、消息数、待处理数、contextTokens/contextWindow、自动压缩开关 |
 | `get_messages` | 当前会话全部 message |
 | `get_last_assistant_text` | 最后一条有文本的 assistant 消息，无则 `null` |
-| `get_session_stats` | 消息计数、tool 调用数、token 与 cost 汇总 |
+| `get_session_stats` | 消息计数、tool 调用数、token 与 cost、contextUsage 百分比 |
+| `compact` | `customInstructions` 可选，同步压缩上下文 |
+| `set_auto_compaction` | `{"enabled": true\|false}` 开关自动压缩 |
 
 `prompt` 的响应：
 
@@ -74,6 +76,7 @@ pi --mode rpc --session /tmp/demo.jsonl --cwd ./repo
 ```
 
 - `agent_end.reason`：`completed` / `aborted` / `error`。
+- `compaction_start` / `compaction_end` 表示自动或手动压缩；失败时带 `errorMessage`。
 - `agent_settled` 在 agent 不再自动继续（重试/compaction/队列均为空）后发出；
   `aborted=true` 表示本轮被中止。
 - 会话中断/恢复以 JSONL 为准，`get_messages` 可随时拉取已落盘消息。

@@ -1,7 +1,10 @@
 #include "agent/loop.hpp"
 
+#include <algorithm>
+#include <cctype>
 #include <filesystem>
 #include <stdexcept>
+#include <string_view>
 #include <utility>
 
 namespace pi::agent {
@@ -108,6 +111,103 @@ bool AgentLoop::has_steering() {
   return !steering_.empty();
 }
 
+namespace {
+
+constexpr std::string_view kCompactionPrefix =
+    "The conversation history before this point was compacted into the following summary:\n\n"
+    "<summary>\n";
+constexpr std::string_view kCompactionSuffix = "\n</summary>";
+
+bool looks_like_context_overflow(std::string_view message) {
+  std::string text{message};
+  std::transform(text.begin(), text.end(), text.begin(),
+                 [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+  for (const std::string_view needle :
+       {"maximum context", "context length", "context window", "context_length_exceeded",
+        "too many tokens", "reduce the length", "prompt is too long", "input is too long"}) {
+    if (text.find(needle) != std::string::npos) {
+      return true;
+    }
+  }
+  return false;
+}
+
+} // namespace
+
+CompactionOutcome AgentLoop::compact(std::string custom_instructions, AgentEventCallback on_event) {
+  const CompactionOutcome outcome = compact_internal("manual", custom_instructions, on_event);
+  return outcome;
+}
+
+std::int64_t AgentLoop::estimated_context_tokens() const {
+  if (running_.load(std::memory_order_relaxed)) {
+    return cached_context_tokens_.load(std::memory_order_relaxed);
+  }
+  const provider::ChatRequest request = build_request();
+  const std::int64_t tokens =
+      context::estimate_context_tokens(request.messages, request.system, request.tools).tokens;
+  cached_context_tokens_.store(tokens, std::memory_order_relaxed);
+  return tokens;
+}
+
+CompactionOutcome AgentLoop::compact_internal(const std::string& reason,
+                                              const std::string& custom_instructions,
+                                              const AgentEventCallback& on_event) {
+  CompactionOutcome outcome;
+
+  {
+    AgentEvent event;
+    event.kind = AgentEvent::Kind::CompactionStart;
+    event.reason = reason;
+    emit(on_event, event);
+  }
+
+  const provider::ChatRequest request = build_request();
+  const context::ContextEstimate estimate =
+      context::estimate_context_tokens(request.messages, request.system, request.tools);
+  outcome.tokens_before = estimate.tokens;
+
+  const context::CompactionResult result = context::compact_session(
+      session_, provider_, options_.compaction, custom_instructions, estimate.tokens, &abort_);
+
+  outcome.compacted = result.compacted;
+  outcome.aborted = result.aborted;
+  outcome.error = result.error;
+  outcome.summary = result.summary;
+  outcome.first_kept_entry_id = result.first_kept_entry_id;
+  outcome.tokens_before = result.tokens_before;
+  outcome.tokens_after = result.estimated_tokens_after;
+  outcome.usage = result.usage;
+
+  {
+    AgentEvent event;
+    event.kind = AgentEvent::Kind::CompactionEnd;
+    event.reason = reason;
+    event.aborted = result.aborted;
+    event.error = result.error;
+    event.summary = result.summary;
+    event.first_kept_entry_id = result.first_kept_entry_id;
+    event.tokens_before = result.tokens_before;
+    event.tokens_after = result.estimated_tokens_after;
+    event.usage = result.usage;
+    emit(on_event, event);
+  }
+  return outcome;
+}
+
+bool AgentLoop::maybe_compact_threshold(const AgentEventCallback& on_event) {
+  if (!options_.compaction.enabled) {
+    return false;
+  }
+  const provider::ChatRequest request = build_request();
+  const context::ContextEstimate estimate =
+      context::estimate_context_tokens(request.messages, request.system, request.tools);
+  if (!context::should_compact(options_.compaction, estimate.tokens)) {
+    return false;
+  }
+  return compact_internal("threshold", "", on_event).compacted;
+}
+
 provider::ChatRequest AgentLoop::build_request() const {
   provider::ChatRequest request;
   request.system = options_.system;
@@ -115,7 +215,21 @@ provider::ChatRequest AgentLoop::build_request() const {
   request.effort = options_.effort;
   request.max_tokens = options_.max_tokens;
 
-  for (const auto* entry : session_.active_branch()) {
+  for (const auto* entry : session_.context_path()) {
+    if (entry->is("compaction")) {
+      const std::string summary = entry->raw().value("summary", "");
+      if (summary.empty()) {
+        continue;
+      }
+      Json message = Json::object();
+      message["role"] = "user";
+      message["content"] = Json::array({Json{
+          {"type", "text"},
+          {"text", std::string{kCompactionPrefix} + summary + std::string{kCompactionSuffix}}}});
+      message["timestamp"] = session::epoch_millis_now();
+      request.messages.push_back(std::move(message));
+      continue;
+    }
     if (!entry->is_message()) {
       continue;
     }
@@ -177,7 +291,10 @@ RunResult AgentLoop::run(std::string user_text, AgentEventCallback on_event) {
     emit(on_event, event);
   }
   append_user_message(user_text, on_event);
-  return run_loop(on_event);
+  running_.store(true, std::memory_order_relaxed);
+  RunResult result = run_loop(on_event);
+  running_.store(false, std::memory_order_relaxed);
+  return result;
 }
 
 RunResult AgentLoop::continue_run(AgentEventCallback on_event) {
@@ -186,7 +303,10 @@ RunResult AgentLoop::continue_run(AgentEventCallback on_event) {
     event.kind = AgentEvent::Kind::AgentStart;
     emit(on_event, event);
   }
-  return run_loop(on_event);
+  running_.store(true, std::memory_order_relaxed);
+  RunResult result = run_loop(on_event);
+  running_.store(false, std::memory_order_relaxed);
+  return result;
 }
 
 RunResult AgentLoop::run_loop(const AgentEventCallback& on_event) {
@@ -204,6 +324,8 @@ RunResult AgentLoop::run_loop(const AgentEventCallback& on_event) {
   context.cwd = options_.cwd.empty() ? std::filesystem::current_path() : options_.cwd;
   context.abort = &abort_;
 
+  bool overflow_recovered = false;
+
   for (int turn = 0; turn < options_.max_turns; ++turn) {
     result.turns = turn + 1;
 
@@ -217,6 +339,12 @@ RunResult AgentLoop::run_loop(const AgentEventCallback& on_event) {
       append_user_message(text, on_event);
     }
 
+    // 上下文接近阈值时先压缩，再发起请求。
+    if (maybe_compact_threshold(on_event) && abort_.load()) {
+      result.aborted = true;
+      break;
+    }
+
     {
       AgentEvent event;
       event.kind = AgentEvent::Kind::TurnStart;
@@ -225,6 +353,9 @@ RunResult AgentLoop::run_loop(const AgentEventCallback& on_event) {
     }
 
     const provider::ChatRequest request = build_request();
+    cached_context_tokens_.store(
+        context::estimate_context_tokens(request.messages, request.system, request.tools).tokens,
+        std::memory_order_relaxed);
 
     {
       AgentEvent event;
@@ -265,6 +396,22 @@ RunResult AgentLoop::run_loop(const AgentEventCallback& on_event) {
           },
           &abort_);
     } catch (const std::exception& e) {
+      if (abort_.load(std::memory_order_relaxed)) {
+        result.aborted = true;
+        result.pending_steering = take_steering();
+        result.pending_follow_up = take_follow_up();
+        emit(on_event, agent_end_event("aborted", ""));
+        return result;
+      }
+      // 上下文溢出：压缩后重试同一轮一次。
+      if (!overflow_recovered && options_.compaction.enabled &&
+          looks_like_context_overflow(e.what())) {
+        overflow_recovered = true;
+        if (compact_internal("overflow", "", on_event).compacted) {
+          --turn;
+          continue;
+        }
+      }
       result.error = e.what();
       result.pending_steering = take_steering();
       result.pending_follow_up = take_follow_up();
@@ -281,6 +428,16 @@ RunResult AgentLoop::run_loop(const AgentEventCallback& on_event) {
       event.turn = turn;
       event.message = assistant_message;
       emit(on_event, event);
+    }
+
+    // 输出被截断且没有工具调用：压缩后重试一次。
+    if (reply.stop_reason == "length" && reply.tool_calls.empty() && !overflow_recovered &&
+        options_.compaction.enabled) {
+      overflow_recovered = true;
+      if (compact_internal("overflow", "", on_event).compacted) {
+        --turn;
+        continue;
+      }
     }
 
     if (abort_.load(std::memory_order_relaxed) || reply.stop_reason == "aborted") {

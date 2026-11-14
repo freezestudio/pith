@@ -54,6 +54,8 @@ Ctrl-C 中止  ·  Ctrl-D 退出  ·  /exit 退出
 | `Ctrl-W` | 删除前一个词 |
 | `↑` / `↓`、`Ctrl-P` / `Ctrl-N` | 历史记录 |
 | 粘贴 | 支持 bracketed paste；换行折叠为空格 |
+| `/compact [instructions]` | 手动压缩上下文 |
+| `/session` | 查看消息数、上下文占用与自动压缩状态 |
 
 输入框按显示宽度水平滚动，CJK/emoji 不会被截断或错位。
 
@@ -107,6 +109,6 @@ Ctrl-D 正常退出。
 - 运行中除 Ctrl-C 外不接收输入（暂不支持边跑边 steer；该能力在 RPC 模式可用）。
 - 不支持多行编辑；粘贴内容折叠为单行。
 - 不做 markdown 渲染与语法高亮。
-- 会话切换/选择器、`/model`、`/compact` 等斜杠命令尚未实现（只有 `/exit`）。
+- 斜杠命令只实现 `/exit`、`/compact`、`/session`；会话切换、`/model` 等尚未实现。
 - 历史输出无法在 resize 后重排（main-screen 的固有取舍）。
 - 暂不支持 Windows ConPTY；目标平台为 Linux/macOS 终端与 tmux。

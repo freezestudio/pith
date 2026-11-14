@@ -1,0 +1,316 @@
+#include "agent/loop.hpp"
+#include "context/compaction.hpp"
+#include "context/tokens.hpp"
+#include "provider/types.hpp"
+#include "session/store.hpp"
+
+#include <cstdio>
+#include <filesystem>
+#include <functional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace {
+
+int g_failures = 0;
+
+void check(bool cond, const char* what) {
+  if (!cond) {
+    std::fprintf(stderr, "FAIL: %s\n", what);
+    ++g_failures;
+  }
+}
+
+using pi::agent::AgentEvent;
+using pi::agent::AgentLoop;
+using pi::agent::AgentOptions;
+using pi::agent::Json;
+using pi::context::CompactionSettings;
+using pi::provider::ChatRequest;
+using pi::provider::ChatResult;
+using pi::provider::StreamEvent;
+
+struct TempDir {
+  std::filesystem::path path;
+
+  TempDir() {
+    path = std::filesystem::temp_directory_path() /
+           ("pi-compaction-test-" + pi::session::generate_entry_id());
+    std::filesystem::create_directories(path);
+  }
+  ~TempDir() {
+    std::error_code ec;
+    std::filesystem::remove_all(path, ec);
+  }
+};
+
+Json user_message(std::string text) {
+  return Json{{"role", "user"},
+              {"content", Json::array({Json{{"type", "text"}, {"text", std::move(text)}}})},
+              {"timestamp", 1}};
+}
+
+Json assistant_message(std::string text, std::string stop_reason = "stop") {
+  return Json{{"role", "assistant"},
+              {"content", Json::array({Json{{"type", "text"}, {"text", std::move(text)}}})},
+              {"stopReason", stop_reason},
+              {"timestamp", 1}};
+}
+
+class ScriptedProvider final : public pi::provider::Provider {
+public:
+  using Handler = std::function<ChatResult(const ChatRequest&)>;
+  Handler handler;
+
+  [[nodiscard]] pi::provider::Api api() const noexcept override {
+    return pi::provider::Api::OpenAiCompletions;
+  }
+
+  ChatResult chat(const ChatRequest& request, const pi::provider::EventCallback& on_event,
+                  const std::atomic_bool*) override {
+    requests.push_back(request);
+    ChatResult result = handler(request);
+    if (on_event && !result.text.empty()) {
+      StreamEvent delta;
+      delta.kind = StreamEvent::Kind::TextDelta;
+      delta.text = result.text;
+      on_event(delta);
+    }
+    if (on_event) {
+      StreamEvent stop;
+      stop.kind = StreamEvent::Kind::Stop;
+      stop.stop_reason = result.stop_reason;
+      on_event(stop);
+    }
+    return result;
+  }
+
+  std::vector<ChatRequest> requests;
+};
+
+bool is_summary_request(const ChatRequest& request) {
+  return request.system.find("context summarization assistant") != std::string::npos;
+}
+
+ChatResult summary_result() {
+  ChatResult result;
+  result.text = "## Goal\n完成测试";
+  result.stop_reason = "stop";
+  result.usage.input_tokens = 30;
+  result.usage.output_tokens = 10;
+  result.usage.total_tokens = 40;
+  return result;
+}
+
+void test_estimate() {
+  std::vector<Json> messages;
+  messages.push_back(user_message("hello"));
+  const auto estimate = pi::context::estimate_context_tokens(messages, "system", {});
+  check(estimate.tokens > 0 && estimate.usage_tokens == 0, "estimate: 无 usage 时走字符估算");
+  check(estimate.tokens == estimate.trailing_tokens, "estimate: trailing 等于总量");
+
+  Json assistant = assistant_message("world");
+  assistant["usage"] = Json{{"input", 100}, {"output", 20}, {"totalTokens", 120}};
+  messages.push_back(assistant);
+  messages.push_back(user_message("next"));
+  const auto with_usage = pi::context::estimate_context_tokens(messages, "", {});
+  check(with_usage.usage_tokens == 120, "estimate: 使用最近 usage");
+  check(with_usage.tokens > 120, "estimate: 加上 trailing");
+}
+
+void test_compact_session() {
+  TempDir dir;
+  auto session = pi::session::Session::create(dir.path / "s.jsonl", dir.path.native());
+
+  std::vector<std::string> user_ids;
+  for (int i = 0; i < 6; ++i) {
+    user_ids.push_back(session.append_message(user_message("user message " + std::to_string(i))));
+    session.append_message(assistant_message("assistant reply " + std::to_string(i)));
+  }
+
+  ScriptedProvider provider;
+  provider.handler = [](const ChatRequest&) { return summary_result(); };
+
+  CompactionSettings settings;
+  settings.enabled = true;
+  settings.context_window = 10000;
+  settings.keep_recent_tokens = 8;
+
+  const auto result = pi::context::compact_session(session, provider, settings, "", 500);
+  check(result.compacted, "compact: 成功");
+  check(!result.summary.empty(), "compact: 有摘要");
+  check(result.tokens_before == 500, "compact: tokensBefore");
+  check(provider.requests.size() == 1 && is_summary_request(provider.requests[0]),
+        "compact: 摘要请求 system");
+  check(result.first_kept_entry_id == user_ids[4] || result.first_kept_entry_id == user_ids[5],
+        "compact: 切在 user message");
+
+  const auto path = session.context_path();
+  check(!path.empty() && path.front()->is("compaction"),
+        "compact: context_path 以 compaction 开头");
+  check(path.size() > 1 && path[1]->id() == result.first_kept_entry_id,
+        "compact: 保留从 firstKept 开始");
+  check(session.entries().back().is("compaction"), "compact: entry 已落盘");
+}
+
+void test_auto_compaction_and_projection() {
+  TempDir dir;
+  auto session = pi::session::Session::create(dir.path / "s.jsonl", dir.path.native());
+  for (int i = 0; i < 8; ++i) {
+    session.append_message(
+        user_message("前文用户消息 " + std::to_string(i) + " " + std::string(80, 'x')));
+    session.append_message(
+        assistant_message("前文助手回复 " + std::to_string(i) + " " + std::string(80, 'y')));
+  }
+
+  ScriptedProvider provider;
+  provider.handler = [](const ChatRequest& request) {
+    if (is_summary_request(request)) {
+      return summary_result();
+    }
+    ChatResult result;
+    result.text = "done";
+    result.stop_reason = "stop";
+    result.usage.total_tokens = 10;
+    return result;
+  };
+
+  AgentOptions options;
+  options.cwd = dir.path;
+  options.compaction.enabled = true;
+  options.compaction.context_window = 200;
+  options.compaction.reserve_tokens = 10;
+  options.compaction.keep_recent_tokens = 20;
+
+  pi::agent::ToolRegistry tools;
+  AgentLoop loop(provider, session, tools, options);
+  std::vector<AgentEvent> events;
+  const auto result =
+      loop.run("新的问题", [&](const AgentEvent& event) { events.push_back(event); });
+  check(result.completed, "auto: 完成");
+
+  bool compacted = false;
+  for (const auto& event : events) {
+    if (event.kind == AgentEvent::Kind::CompactionEnd && !event.error.empty() &&
+        event.summary.empty()) {
+      check(false, "auto: compaction 不应失败");
+    }
+    if (event.kind == AgentEvent::Kind::CompactionEnd && !event.summary.empty()) {
+      compacted = true;
+    }
+  }
+  check(compacted, "auto: 触发压缩");
+
+  const auto& requests = provider.requests;
+  check(requests.size() >= 2, "auto: 摘要 + 正式请求");
+  if (!requests.empty()) {
+    const auto& last = requests.back();
+    check(!last.messages.empty() && last.messages.front().value("role", "") == "user",
+          "auto: 首个消息是 user");
+    const std::string text = last.messages.front()["content"][0].value("text", "");
+    check(text.find("compacted into the following summary") != std::string::npos,
+          "auto: 请求包含压缩摘要");
+  }
+}
+
+void test_length_recovery() {
+  TempDir dir;
+  auto session = pi::session::Session::create(dir.path / "s.jsonl", dir.path.native());
+  for (int i = 0; i < 4; ++i) {
+    session.append_message(
+        user_message("旧消息 " + std::to_string(i) + " " + std::string(60, 'a')));
+    session.append_message(
+        assistant_message("旧回复 " + std::to_string(i) + " " + std::string(60, 'b')));
+  }
+
+  ScriptedProvider provider;
+  int normal_calls = 0;
+  provider.handler = [&](const ChatRequest& request) {
+    if (is_summary_request(request)) {
+      return summary_result();
+    }
+    ++normal_calls;
+    ChatResult result;
+    if (normal_calls == 1) {
+      result.text = "被截断";
+      result.stop_reason = "length";
+    } else {
+      result.text = "恢复后完成";
+      result.stop_reason = "stop";
+    }
+    result.usage.total_tokens = 10;
+    return result;
+  };
+
+  AgentOptions options;
+  options.cwd = dir.path;
+  options.compaction.enabled = true;
+  options.compaction.context_window = 5000;
+  options.compaction.reserve_tokens = 100;
+  options.compaction.keep_recent_tokens = 10;
+
+  pi::agent::ToolRegistry tools;
+  AgentLoop loop(provider, session, tools, options);
+  const auto result = loop.run("触发 length", [](const AgentEvent&) {});
+  check(result.completed, "length: 完成");
+  check(normal_calls == 2, "length: 重试一次正式请求");
+}
+
+void test_overflow_recovery() {
+  TempDir dir;
+  auto session = pi::session::Session::create(dir.path / "s.jsonl", dir.path.native());
+  for (int i = 0; i < 4; ++i) {
+    session.append_message(
+        user_message("旧消息 " + std::to_string(i) + " " + std::string(60, 'a')));
+    session.append_message(
+        assistant_message("旧回复 " + std::to_string(i) + " " + std::string(60, 'b')));
+  }
+
+  ScriptedProvider provider;
+  int normal_calls = 0;
+  provider.handler = [&](const ChatRequest& request) {
+    if (is_summary_request(request)) {
+      return summary_result();
+    }
+    ++normal_calls;
+    if (normal_calls == 1) {
+      throw std::runtime_error("HTTP 请求失败，状态码 400，响应: maximum context length exceeded");
+    }
+    ChatResult result;
+    result.text = "恢复后完成";
+    result.stop_reason = "stop";
+    result.usage.total_tokens = 10;
+    return result;
+  };
+
+  AgentOptions options;
+  options.cwd = dir.path;
+  options.compaction.enabled = true;
+  options.compaction.context_window = 5000;
+  options.compaction.reserve_tokens = 100;
+  options.compaction.keep_recent_tokens = 10;
+
+  pi::agent::ToolRegistry tools;
+  AgentLoop loop(provider, session, tools, options);
+  const auto result = loop.run("触发溢出", [](const AgentEvent&) {});
+  check(result.completed, "overflow: 完成");
+  check(normal_calls == 2, "overflow: 压缩后重试");
+}
+
+} // namespace
+
+int main() {
+  test_estimate();
+  test_compact_session();
+  test_auto_compaction_and_projection();
+  test_length_recovery();
+  test_overflow_recovery();
+
+  if (g_failures != 0) {
+    std::fprintf(stderr, "%d 项失败\n", g_failures);
+    return 1;
+  }
+  std::puts("compaction: all checks passed");
+  return 0;
+}

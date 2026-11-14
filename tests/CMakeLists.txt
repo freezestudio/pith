@@ -37,3 +37,7 @@ add_test(NAME tui COMMAND test_tui)
 add_executable(test_context test_context.cpp)
 target_link_libraries(test_context PRIVATE pi_core)
 add_test(NAME context COMMAND test_context)
+
+add_executable(test_compaction test_compaction.cpp)
+target_link_libraries(test_compaction PRIVATE pi_core)
+add_test(NAME compaction COMMAND test_compaction)

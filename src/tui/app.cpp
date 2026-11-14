@@ -128,8 +128,9 @@ std::string tool_preview(const agent::Json& message) {
 
 } // namespace
 
-App::App(agent::AgentLoop& loop, std::string model, std::filesystem::path cwd)
-    : loop_(loop), model_(std::move(model)), cwd_(std::move(cwd)) {
+App::App(agent::AgentLoop& loop, session::Session& session, std::string model,
+         std::filesystem::path cwd)
+    : loop_(loop), session_(session), model_(std::move(model)), cwd_(std::move(cwd)) {
   color_ = std::getenv("NO_COLOR") == nullptr;
 }
 
@@ -161,7 +162,10 @@ void App::print_banner() {
   std::lock_guard lock(io_);
   std::cout << paint("pi_cpp", kCyan) << paint("  \u00b7  ", kDim) << model_
             << paint("  \u00b7  ", kDim) << cwd_.native() << '\n';
-  std::cout << paint("Ctrl-C 中止  \u00b7  Ctrl-D 退出  \u00b7  /exit 退出", kDim) << '\n';
+  std::cout << paint("Ctrl-C 中止  \u00b7  Ctrl-D 退出  \u00b7  /exit 退出  \u00b7  /compact "
+                     "压缩上下文  \u00b7  /session 状态",
+                     kDim)
+            << '\n';
   std::cout.flush();
   at_line_start_ = true;
 }
@@ -354,6 +358,31 @@ void App::submit() {
     at_line_start_ = true;
   }
 
+  if (text == "/session") {
+    const std::int64_t tokens = loop_.estimated_context_tokens();
+    const std::int64_t window = loop_.options().compaction.context_window;
+    const int percent = window > 0 ? static_cast<int>(tokens * 100 / window) : 0;
+    emit_line(paint(
+        "messages=" + std::to_string(session_.message_count()) + "  \u00b7  context\u2248" +
+            std::to_string(tokens) + "/" + std::to_string(window) + " (" + std::to_string(percent) +
+            "%)  \u00b7  auto-compact=" + (loop_.options().compaction.enabled ? "on" : "off"),
+        kDim));
+    redraw_prompt();
+    return;
+  }
+
+  if (text == "/compact" || text.rfind("/compact ", 0) == 0) {
+    std::string instructions;
+    if (text.size() > 9) {
+      instructions = text.substr(9);
+    }
+    const auto outcome = loop_.compact(
+        instructions, [this](const agent::AgentEvent& event) { render_event(event); });
+    (void)outcome;
+    redraw_prompt();
+    return;
+  }
+
   running_ = true;
   abort_notified_ = false;
   if (worker_.joinable()) {
@@ -414,6 +443,29 @@ void App::render_event(const agent::AgentEvent& event) {
       start = end + 1;
     }
     emit_line(block);
+    break;
+  }
+  case Kind::CompactionStart: {
+    ensure_newline();
+    emit_line(
+        paint("\u2026 \u6b63\u5728\u538b\u7f29\u4e0a\u4e0b\u6587 (" + event.reason + ")", kDim));
+    break;
+  }
+  case Kind::CompactionEnd: {
+    ensure_newline();
+    if (event.aborted) {
+      emit_line(paint("\u25a0 \u538b\u7f29\u5df2\u4e2d\u6b62", kYellow));
+    } else if (!event.error.empty()) {
+      const bool nothing_to_do = event.error.find("无需操作") != std::string::npos;
+      emit_line(paint(nothing_to_do ? "\u00b7 " + event.error
+                                    : "\u2717 \u538b\u7f29\u5931\u8d25: " + event.error,
+                      nothing_to_do ? kDim : kRed));
+    } else {
+      emit_line(paint(
+          "\u2713 \u4e0a\u4e0b\u6587\u5df2\u538b\u7f29: " + std::to_string(event.tokens_before) +
+              " \u2192 " + std::to_string(event.tokens_after),
+          kGreen));
+    }
     break;
   }
   case Kind::AgentEnd: {

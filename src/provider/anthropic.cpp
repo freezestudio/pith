@@ -1,5 +1,7 @@
 #include "provider/anthropic.hpp"
 
+#include "provider/retry.hpp"
+
 #include "provider/http.hpp"
 
 #include <stdexcept>
@@ -417,24 +419,32 @@ public:
         "Accept: text/event-stream",
     };
 
-    AnthropicStreamParser parser(on_event);
-    const HttpResponse response = post_json_stream(
-        url, headers, body.dump(), [&parser](std::string_view bytes) { parser.feed(bytes); },
-        config_.timeout_ms, cancel);
+    for (int attempt = 0;; ++attempt) {
+      AnthropicStreamParser parser(on_event);
+      const HttpResponse response = post_json_stream(
+          url, headers, body.dump(), [&parser](std::string_view bytes) { parser.feed(bytes); },
+          config_.timeout_ms, cancel);
 
-    if (!response.ok()) {
+      if (response.ok()) {
+        parser.finish();
+        ChatResult result = parser.result();
+        result.provider = config_.provider;
+        result.api = "anthropic-messages";
+        if (result.model.empty()) {
+          result.model = config_.model;
+        }
+        return result;
+      }
+
+      if (attempt < config_.max_retries && is_retryable_response(response)) {
+        if (!sleep_with_cancel(retry_delay_ms(response, attempt, config_.max_retry_delay_ms),
+                               cancel)) {
+          throw std::runtime_error("aborted");
+        }
+        continue;
+      }
       throw std::runtime_error(describe_http_error(response));
     }
-
-    parser.finish();
-
-    ChatResult result = parser.result();
-    result.provider = config_.provider;
-    result.api = "anthropic-messages";
-    if (result.model.empty()) {
-      result.model = config_.model;
-    }
-    return result;
   }
 
 private:

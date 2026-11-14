@@ -1,0 +1,284 @@
+#include "context/compaction.hpp"
+
+#include <algorithm>
+#include <cstddef>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace pi::context {
+
+namespace {
+
+using Json = provider::Json;
+
+constexpr std::string_view kSummarizationSystemPrompt =
+    "You are a context summarization assistant. Your task is to read a conversation between a "
+    "user and an AI assistant, then produce a structured summary following the exact format "
+    "specified.\n\nDo NOT continue the conversation. Do NOT respond to any questions in the "
+    "conversation. ONLY output the structured summary.";
+
+constexpr std::string_view kSummarizationPrompt =
+    R"PROMPT(The messages above are a conversation to summarize. Create a structured context checkpoint summary that another LLM will use to continue the work.
+
+Use this EXACT format:
+
+## Goal
+[What is the user trying to accomplish? Can be multiple items if the session covers different tasks.]
+
+## Constraints & Preferences
+- [Any constraints, preferences, or requirements mentioned by user]
+- [Or "(none)" if none were mentioned]
+
+## Progress
+### Done
+- [x] [Completed tasks/changes]
+
+### In Progress
+- [ ] [Current work]
+
+### Blocked
+- [Issues preventing progress, if any]
+
+## Key Decisions
+- **[Decision]**: [Brief rationale]
+
+## Next Steps
+1. [Ordered list of what should happen next]
+
+## Critical Context
+- [Any data, examples, or references needed to continue]
+- [Or "(none)" if not applicable]
+
+Keep each section concise. Preserve exact file paths, function names, and error messages.)PROMPT";
+
+std::string clip_for_summary(std::string_view text, std::size_t max_chars) {
+  if (text.size() <= max_chars) {
+    return std::string{text};
+  }
+  return std::string{text.substr(0, max_chars)} + "\n\n[... " +
+         std::to_string(text.size() - max_chars) + " more characters truncated]";
+}
+
+std::string message_text(const Json& message) {
+  const auto content = message.find("content");
+  if (content == message.end()) {
+    return {};
+  }
+  if (content->is_string()) {
+    return content->get<std::string>();
+  }
+  if (!content->is_array()) {
+    return {};
+  }
+  std::string out;
+  for (const auto& block : *content) {
+    if (!block.is_object()) {
+      continue;
+    }
+    const std::string type = block.value("type", "");
+    if (type == "text") {
+      out += block.value("text", "");
+    } else if (type == "toolCall") {
+      out += "\n[tool call] " + block.value("name", "") + " ";
+      const auto args = block.find("arguments");
+      if (args != block.end()) {
+        out += args->dump();
+      }
+    }
+  }
+  return out;
+}
+
+std::string serialize_conversation(const std::vector<const session::Entry*>& entries,
+                                   std::size_t end_index) {
+  std::string out;
+  for (std::size_t i = 0; i < end_index; ++i) {
+    const session::Entry* entry = entries[i];
+    if (!entry->is_message()) {
+      continue;
+    }
+    const auto& message = entry->message().raw();
+    const std::string role = message.value("role", "");
+    if (role == "system") {
+      continue;
+    }
+    if (!out.empty()) {
+      out += "\n\n";
+    }
+    if (role == "toolResult") {
+      out += "Tool result (" + message.value("toolName", std::string{"unknown"}) + "):\n";
+      out += clip_for_summary(message_text(message), 2000);
+    } else if (role == "assistant") {
+      out += "Assistant:\n";
+      out += clip_for_summary(message_text(message), 8000);
+    } else {
+      out += "User:\n";
+      out += clip_for_summary(message_text(message), 8000);
+    }
+  }
+  return out;
+}
+
+std::int64_t message_tokens(const session::Entry* entry) {
+  if (!entry->is_message()) {
+    return 0;
+  }
+  const std::string role = entry->message().raw().value("role", "");
+  if (role == "system") {
+    return 0;
+  }
+  return estimate_message_tokens(entry->message().raw());
+}
+
+Json usage_json(const provider::Usage& usage) {
+  Json out = Json::object();
+  out["input"] = usage.input_tokens;
+  out["output"] = usage.output_tokens;
+  out["cacheRead"] = usage.cache_read_tokens;
+  out["cacheWrite"] = usage.cache_write_tokens;
+  out["reasoning"] = usage.reasoning_tokens;
+  out["totalTokens"] = usage.total_tokens;
+  out["cost"] = Json{{"total", usage.cost}};
+  return out;
+}
+
+} // namespace
+
+bool should_compact(const CompactionSettings& settings, std::int64_t context_tokens) {
+  if (!settings.enabled || settings.context_window <= 0) {
+    return false;
+  }
+  return context_tokens > settings.context_window - settings.reserve_tokens;
+}
+
+CompactionResult compact_session(session::Session& session, provider::Provider& provider,
+                                 const CompactionSettings& settings,
+                                 const std::string& custom_instructions, std::int64_t tokens_before,
+                                 const std::atomic_bool* cancel) {
+  CompactionResult result;
+  result.tokens_before = tokens_before;
+
+  if (cancel != nullptr && cancel->load()) {
+    result.aborted = true;
+    return result;
+  }
+  if (!settings.enabled) {
+    result.error = "自动压缩已关闭";
+    return result;
+  }
+
+  const std::vector<const session::Entry*> entries = session.context_path();
+
+  std::string previous_summary;
+  if (!entries.empty() && entries.front()->is("compaction")) {
+    previous_summary = entries.front()->raw().value("summary", "");
+  }
+
+  // 从末尾累计 token，找到第一个满足 keepRecentTokens 的 user message 切点。
+  std::int64_t accumulated = 0;
+  std::size_t cut = entries.size();
+  for (std::size_t i = entries.size(); i > 0; --i) {
+    const session::Entry* entry = entries[i - 1];
+    if (!entry->is_message()) {
+      continue;
+    }
+    const std::string role = entry->message().raw().value("role", "");
+    if (role == "system") {
+      continue;
+    }
+    accumulated += message_tokens(entry);
+    if (accumulated >= settings.keep_recent_tokens && role == "user") {
+      cut = i - 1;
+      break;
+    }
+  }
+
+  if (cut == 0 || cut >= entries.size()) {
+    result.error = "上下文不足以压缩（无需操作）";
+    return result;
+  }
+
+  std::size_t messages_before = 0;
+  for (std::size_t i = 0; i < cut; ++i) {
+    const session::Entry* entry = entries[i];
+    if (entry->is_message() && entry->message().raw().value("role", "") != "system") {
+      ++messages_before;
+    }
+  }
+  if (messages_before == 0) {
+    result.error = "没有可摘要的消息";
+    return result;
+  }
+
+  std::string conversation = serialize_conversation(entries, cut);
+  if (conversation.empty()) {
+    result.error = "没有可摘要的消息";
+    return result;
+  }
+
+  std::string prompt = "# Conversation\n" + conversation + "\n\n# Instructions\n" +
+                       std::string{kSummarizationPrompt};
+  if (!previous_summary.empty()) {
+    prompt = "<previous-summary>\n" + previous_summary + "\n</previous-summary>\n\n" + prompt;
+  }
+  if (!custom_instructions.empty()) {
+    prompt += "\n\nAdditional focus: " + custom_instructions;
+  }
+
+  provider::ChatRequest request;
+  request.system = std::string{kSummarizationSystemPrompt};
+  request.thinking = false;
+  request.effort.clear();
+  request.max_tokens = 4096;
+
+  Json user = Json::object();
+  user["role"] = "user";
+  user["content"] = Json::array({Json{{"type", "text"}, {"text", prompt}}});
+  user["timestamp"] = session::epoch_millis_now();
+  request.messages.push_back(std::move(user));
+
+  try {
+    const provider::ChatResult reply = provider.chat(request, {}, cancel);
+    if (cancel != nullptr && cancel->load()) {
+      result.aborted = true;
+      return result;
+    }
+    if (reply.stop_reason == "error") {
+      result.error = "摘要请求失败";
+      return result;
+    }
+    if (reply.stop_reason == "length") {
+      result.error = "摘要请求达到输出上限，结果不完整";
+      return result;
+    }
+    if (reply.text.empty()) {
+      result.error = "摘要为空";
+      return result;
+    }
+
+    result.summary = reply.text;
+    result.usage = usage_json(reply.usage);
+
+    const std::string first_kept = std::string{entries[cut]->id()};
+    result.first_kept_entry_id = first_kept;
+    session.append_compaction(result.summary, first_kept, tokens_before, result.usage);
+
+    std::int64_t kept_tokens = 0;
+    for (std::size_t i = cut; i < entries.size(); ++i) {
+      kept_tokens += message_tokens(entries[i]);
+    }
+    result.estimated_tokens_after = estimate_text_tokens(result.summary) + kept_tokens;
+    result.compacted = true;
+    return result;
+  } catch (const std::exception& e) {
+    if (cancel != nullptr && cancel->load()) {
+      result.aborted = true;
+      return result;
+    }
+    result.error = std::string{"摘要请求异常: "} + e.what();
+    return result;
+  }
+}
+
+} // namespace pi::context

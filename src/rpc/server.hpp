@@ -58,6 +58,8 @@ private:
   void cmd_get_messages(const std::string& id);
   void cmd_get_last_assistant_text(const std::string& id);
   void cmd_get_session_stats(const std::string& id);
+  void cmd_compact(const agent::Json& command, const std::string& id);
+  void cmd_set_auto_compaction(const agent::Json& command, const std::string& id);
 
   void start_worker(std::string message);
   void run_worker(std::string message);

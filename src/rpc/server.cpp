@@ -195,6 +195,10 @@ void Server::handle_command(const Json& command, const std::string& id, const st
     cmd_get_last_assistant_text(id);
   } else if (type == "get_session_stats") {
     cmd_get_session_stats(id);
+  } else if (type == "compact") {
+    cmd_compact(command, id);
+  } else if (type == "set_auto_compaction") {
+    cmd_set_auto_compaction(command, id);
   } else {
     respond_error(id, type, "Unsupported command: " + type);
   }
@@ -297,6 +301,9 @@ void Server::cmd_get_state(const std::string& id) {
   data["cwd"] = meta_.cwd;
   data["messageCount"] = session_.message_count();
   data["pendingMessageCount"] = loop_.queued_count();
+  data["autoCompactionEnabled"] = loop_.options().compaction.enabled;
+  data["contextTokens"] = loop_.estimated_context_tokens();
+  data["contextWindow"] = loop_.options().compaction.context_window;
   respond(id, "get_state", std::move(data));
 }
 
@@ -365,6 +372,11 @@ void Server::cmd_get_session_stats(const std::string& id) {
                      {"cacheWrite", cache_write},
                      {"total", input + output + cache_read + cache_write}};
 
+  const std::int64_t context_tokens = loop_.estimated_context_tokens();
+  const std::int64_t context_window = loop_.options().compaction.context_window;
+  const int percent =
+      context_window > 0 ? static_cast<int>(context_tokens * 100 / context_window) : 0;
+
   respond(id, "get_session_stats",
           Json{{"sessionFile", meta_.session_file},
                {"sessionId", meta_.session_id},
@@ -374,7 +386,52 @@ void Server::cmd_get_session_stats(const std::string& id) {
                {"toolResults", tool_results},
                {"totalMessages", messages.size()},
                {"tokens", std::move(tokens)},
-               {"cost", cost}});
+               {"cost", cost},
+               {"contextUsage", Json{{"tokens", context_tokens},
+                                     {"contextWindow", context_window},
+                                     {"percent", percent}}}});
+}
+
+void Server::cmd_compact(const Json& command, const std::string& id) {
+  if (busy_.load(std::memory_order_relaxed)) {
+    respond_error(id, "compact", "Agent is running. Abort or wait before compacting.");
+    return;
+  }
+
+  std::string instructions;
+  if (const auto it = command.find("customInstructions"); it != command.end() && it->is_string()) {
+    instructions = it->get<std::string>();
+  }
+
+  const auto outcome = loop_.compact(instructions, [this](const agent::AgentEvent& event) {
+    write(agent::agent_event_to_json(event));
+  });
+
+  if (outcome.aborted) {
+    respond_error(id, "compact", "Operation aborted");
+    return;
+  }
+  if (!outcome.compacted) {
+    respond_error(id, "compact", outcome.error.empty() ? "Compaction failed" : outcome.error);
+    return;
+  }
+
+  respond(id, "compact",
+          Json{{"summary", outcome.summary},
+               {"firstKeptEntryId", outcome.first_kept_entry_id},
+               {"tokensBefore", outcome.tokens_before},
+               {"estimatedTokensAfter", outcome.tokens_after},
+               {"usage", outcome.usage}});
+}
+
+void Server::cmd_set_auto_compaction(const Json& command, const std::string& id) {
+  const auto it = command.find("enabled");
+  if (it == command.end() || !it->is_boolean()) {
+    respond_error(id, "set_auto_compaction", "缺少布尔参数 enabled");
+    return;
+  }
+  loop_.options().compaction.enabled = it->get<bool>();
+  respond(id, "set_auto_compaction", Json(nullptr));
 }
 
 void Server::start_worker(std::string message) {

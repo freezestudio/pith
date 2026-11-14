@@ -306,6 +306,51 @@ std::vector<const Entry*> Session::active_branch() const {
   return branch(*leaf);
 }
 
+std::vector<const Entry*> Session::context_path() const {
+  const std::vector<const Entry*> branch = active_branch();
+  std::size_t compaction_index = branch.size();
+  for (std::size_t i = 0; i < branch.size(); ++i) {
+    if (branch[i]->is("compaction")) {
+      compaction_index = i;
+    }
+  }
+  if (compaction_index >= branch.size()) {
+    return branch;
+  }
+
+  const auto& compaction = branch[compaction_index];
+  const auto first_kept = compaction->raw().find("firstKeptEntryId");
+  if (first_kept == compaction->raw().end() || !first_kept->is_string()) {
+    return branch;
+  }
+  const std::string first_kept_id = first_kept->get<std::string>();
+
+  std::vector<const Entry*> out;
+  out.push_back(compaction);
+
+  bool found = false;
+  for (std::size_t i = 0; i < compaction_index; ++i) {
+    const Entry* entry = branch[i];
+    if (!found && entry->id() == first_kept_id) {
+      found = true;
+    }
+    if (found && !(entry->is_message() && entry->message().role() == "system")) {
+      out.push_back(entry);
+    }
+  }
+  if (!found) {
+    return branch;
+  }
+
+  for (std::size_t i = compaction_index + 1; i < branch.size(); ++i) {
+    const Entry* entry = branch[i];
+    if (!(entry->is_message() && entry->message().role() == "system")) {
+      out.push_back(entry);
+    }
+  }
+  return out;
+}
+
 std::vector<Json> Session::message_snapshot() const {
   std::lock_guard lock(mutex_);
   std::vector<Json> out;

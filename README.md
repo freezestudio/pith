@@ -14,6 +14,7 @@ pi（https://pi.dev）核心功能的 C++ 移植版。保留上游 MIT 声明，
 - [x] agent loop（多轮工具闭环、steering/follow-up/abort，含单测与真实端到端）
 - [x] provider（OpenAI 兼容 + Anthropic 兼容，DeepSeek 实测；llama.cpp 走兼容端点）
 - [x] 上下文（默认 system prompt、AGENTS.md/CLAUDE.md、system/model/thinking 转录条目）
+- [x] 长会话（token 估算、自动/手动 compaction、溢出/长度恢复、provider 重试）
 - [x] 工具七件套（read/write/edit/bash/grep/find/ls，含单测与真实闭环）
 - [x] CLI（print / json、会话续写、SIGINT 中止）
 - [x] RPC 模式（JSONL stdio，prompt/steer/abort/状态查询，含单测与真实冒烟）
@@ -56,6 +57,7 @@ CLI 用法详见 `docs/10-cli模块.md`：`-p`、`--mode json`、`-c`、`--sessi
 RPC 协议详见 `docs/11-rpc模块.md`：`--mode rpc`。
 TUI 详见 `docs/12-tui模块.md`：`--mode tui`（无 prompt 的终端默认进入）。
 上下文与提示词详见 `docs/14-context模块.md`。
+长会话与重试详见 `docs/15-compaction模块.md`。
 与 pi 1.5.2 的功能对照与后续路线见 `docs/13-与pi对照与开发路线图.md`。
 
 `cmake/Dependencies.cmake` 默认通过 `PICPP_GITHUB_MIRROR` 走镜像拉取 stdexec。

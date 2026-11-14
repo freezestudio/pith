@@ -53,6 +53,31 @@ Json agent_event_to_json(const AgentEvent& event) {
     out["result"] = event.tool_message;
     out["isError"] = event.tool_message.value("isError", false);
     break;
+  case Kind::CompactionStart:
+    out["type"] = "compaction_start";
+    out["reason"] = event.reason;
+    break;
+  case Kind::CompactionEnd: {
+    out["type"] = "compaction_end";
+    out["reason"] = event.reason;
+    out["aborted"] = event.aborted;
+    out["willRetry"] = event.reason == "overflow";
+    if (!event.error.empty()) {
+      out["errorMessage"] = event.error;
+      break;
+    }
+    if (event.summary.empty()) {
+      break;
+    }
+    Json result = Json::object();
+    result["summary"] = event.summary;
+    result["firstKeptEntryId"] = event.first_kept_entry_id;
+    result["tokensBefore"] = event.tokens_before;
+    result["estimatedTokensAfter"] = event.tokens_after;
+    result["usage"] = event.usage;
+    out["result"] = std::move(result);
+    break;
+  }
   case Kind::AgentEnd:
     out["type"] = "agent_end";
     out["reason"] = event.reason;

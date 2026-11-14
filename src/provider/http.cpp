@@ -3,7 +3,9 @@
 #include <curl/curl.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cstdlib>
+#include <cstring>
 #include <mutex>
 #include <stdexcept>
 
@@ -23,6 +25,8 @@ struct TransferContext {
   long status = 0;
   std::string error_body;
   std::string curl_error;
+  std::optional<std::int64_t> retry_after_ms;
+  bool delivered = false;
   bool aborted = false;
 
   static constexpr std::size_t kMaxErrorBody = 64 * 1024;
@@ -30,6 +34,16 @@ struct TransferContext {
 
 bool cancelled(const TransferContext& ctx) {
   return ctx.cancel != nullptr && ctx.cancel->load(std::memory_order_relaxed);
+}
+
+std::string_view trim(std::string_view text) {
+  while (!text.empty() && (text.front() == ' ' || text.front() == '\t')) {
+    text.remove_prefix(1);
+  }
+  while (!text.empty() && (text.back() == ' ' || text.back() == '\t' || text.back() == '\r')) {
+    text.remove_suffix(1);
+  }
+  return text;
 }
 
 std::size_t header_callback(char* buffer, std::size_t size, std::size_t nitems, void* userdata) {
@@ -42,6 +56,27 @@ std::size_t header_callback(char* buffer, std::size_t size, std::size_t nitems, 
     if (first_space != std::string_view::npos) {
       const auto rest = line.substr(first_space + 1);
       ctx->status = std::strtol(std::string{rest.substr(0, rest.find(' '))}.c_str(), nullptr, 10);
+    }
+    return size * nitems;
+  }
+
+  const auto colon = line.find(':');
+  if (colon == std::string_view::npos) {
+    return size * nitems;
+  }
+  std::string name = std::string{trim(line.substr(0, colon))};
+  std::transform(name.begin(), name.end(), name.begin(),
+                 [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+  const std::string_view value = trim(line.substr(colon + 1));
+
+  if (name == "retry-after-ms" || name == "retry-after") {
+    const std::string text{value};
+    char* end = nullptr;
+    const double parsed = std::strtod(text.c_str(), &end);
+    if (end != text.c_str() && parsed >= 0) {
+      const std::int64_t ms = name == "retry-after-ms" ? static_cast<std::int64_t>(parsed)
+                                                       : static_cast<std::int64_t>(parsed * 1000.0);
+      ctx->retry_after_ms = ms;
     }
   }
   return size * nitems;
@@ -56,6 +91,7 @@ std::size_t write_callback(char* ptr, std::size_t size, std::size_t nmemb, void*
 
   const std::size_t total = size * nmemb;
   if (ctx->status >= 200 && ctx->status < 300) {
+    ctx->delivered = true;
     (*ctx->sink)(std::string_view{ptr, total});
     return total;
   }
@@ -121,6 +157,8 @@ HttpResponse post_json_stream(const std::string& url, const std::vector<std::str
 
   HttpResponse response;
   response.status = ctx.status;
+  response.retry_after_ms = ctx.retry_after_ms;
+  response.delivered = ctx.delivered;
   if (code != CURLE_OK) {
     response.error = ctx.aborted ? "aborted" : curl_easy_strerror(code);
   }
