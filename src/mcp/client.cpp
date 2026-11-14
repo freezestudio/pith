@@ -114,35 +114,54 @@ std::string mcp_tool_name(const std::string& server, const std::string& tool) {
 
 } // namespace
 
-std::vector<ServerConfig> load_configs(const std::filesystem::path& agent_dir,
-                                       const std::filesystem::path& cwd,
-                                       std::vector<std::string>& warnings, bool load_project) {
+std::vector<ServerConfig> load_all_configs(const std::filesystem::path& agent_dir,
+                                           const std::filesystem::path& cwd,
+                                           std::vector<std::string>& warnings, bool load_project) {
   std::map<std::string, ServerConfig> merged;
-  if (!agent_dir.empty()) {
-    for (auto& config : load_file(agent_dir / "mcp.json", warnings)) {
+
+  const auto load_into = [&](const std::filesystem::path& path, bool project) {
+    std::vector<std::string> local_warnings;
+    auto configs = load_file(path, local_warnings);
+    warnings.insert(warnings.end(), local_warnings.begin(), local_warnings.end());
+    for (auto& config : configs) {
+      config.source = path.generic_string();
       if (config.command.empty() && config.url.empty()) {
-        continue;
-      }
-      merged[config.name] = std::move(config);
-    }
-  }
-  if (load_project && !cwd.empty()) {
-    for (auto& config : load_file(cwd / ".pi" / "mcp.json", warnings)) {
-      // 项目条目整体覆盖同名 server；没有 command 的条目只覆盖 enabled。
-      const auto existing = merged.find(config.name);
-      if (config.command.empty() && config.url.empty()) {
-        if (existing != merged.end()) {
-          existing->second.enabled = config.enabled;
+        // 项目条目可以只覆盖 enabled。
+        if (project) {
+          const auto existing = merged.find(config.name);
+          if (existing != merged.end()) {
+            existing->second.enabled = config.enabled;
+          }
         }
         continue;
       }
       merged[config.name] = std::move(config);
     }
+  };
+
+  if (!agent_dir.empty()) {
+    load_into(agent_dir / "mcp.json", false);
+  }
+  if (load_project && !cwd.empty()) {
+    load_into(cwd / ".pi" / "mcp.json", true);
   }
 
   std::vector<ServerConfig> out;
+  out.reserve(merged.size());
   for (auto& [name, config] : merged) {
     (void)name;
+    out.push_back(std::move(config));
+  }
+  return out;
+}
+
+std::vector<ServerConfig> load_configs(const std::filesystem::path& agent_dir,
+                                       const std::filesystem::path& cwd,
+                                       std::vector<std::string>& warnings, bool load_project) {
+  std::vector<ServerConfig> all = load_all_configs(agent_dir, cwd, warnings, load_project);
+  std::vector<ServerConfig> out;
+  out.reserve(all.size());
+  for (auto& config : all) {
     if (config.enabled && (!config.command.empty() || !config.url.empty())) {
       out.push_back(std::move(config));
     }

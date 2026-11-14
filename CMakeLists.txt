@@ -29,6 +29,7 @@ add_library(pi_core STATIC
   src/cli/args.cpp
   src/cli/auth.cpp
   src/cli/file_args.cpp
+  src/cli/mcp_cli.cpp
   src/cli/oauth.cpp
   src/cli/paths.cpp
   src/cli/run.cpp

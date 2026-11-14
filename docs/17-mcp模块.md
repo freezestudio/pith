@@ -104,6 +104,26 @@ pith -p "用 mcp__filesystem__read_file 读取 README.md"
 - RPC `get_state` 不单独列 MCP；工具通过 system prompt 与模型请求声明。
 - TUI 中 MCP 工具与内置工具一样出现在 `⏺` 工具调用行。
 
+### `pith mcp` 子命令
+
+```bash
+pith mcp list [--json] [--tools]          # 查看配置；--tools 会实际连接
+pith mcp tools [server] [--json]          # 列出工具
+pith mcp resources [server]               # 列出 resources / templates
+pith mcp call <server> <tool> [json-args] # 直接调用工具
+pith mcp add <server> -- <command> [args...]
+pith mcp add <server> --url <url> [--header K=V]
+pith mcp remove <server>                  # [-l] 操作 ./.pi/mcp.json
+```
+
+- 默认读写 `~/.pi/agent/mcp.json`；`-l/--local` 使用 `./.pi/mcp.json`。
+- `add` 支持 `--env K=V`、`--header K=V`、`--arg value`、`--command`；
+  未识别的尾部参数会作为命令参数，便于 `pith mcp add x npx -y pkg`。
+- `add` 保留已有条目的 `enabled` 与自定义字段；写入权限 `0600`。
+- `list` 展示 disabled 条目与来源文件；`--tools` 连接后显示工具名，失败时退出码 1。
+- `call` 失败（MCP `isError` 或连接错误）退出码 1，参数/用法错误退出码 2。
+- 管理命令不检查项目 trust；运行时仍按 trust 规则决定是否加载项目配置。
+
 ## 六、测试
 
 ```bash
@@ -132,6 +152,7 @@ echo: HELLO
 
 - HTTP 只支持 streamable HTTP（POST + JSON/SSE 响应）；旧 SSE transport 不支持。
 - 不支持 MCP prompts、sampling、roots、elicitation。
+- `pith mcp` 未实现 OAuth 登录与 server 健康检查/自动重连。
 - resources 只支持 list/templates/read；资源内容中的二进制不落盘。
 - 不支持 OAuth；HTTP 鉴权仅静态/`${ENV}` headers。
 - 工具结果只保留文本，图片以占位符表示。

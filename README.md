@@ -19,7 +19,7 @@ pi（https://pi.dev）核心功能的 C++ 移植版。可执行文件名为 `pit
 - [x] 长会话（token 估算、自动/手动 compaction、溢出/长度恢复、provider 重试）
 - [x] 模型注册表（models.json、`--provider/--model/--models/--list-models`、TUI `/model` 与 Ctrl+P、RPC `set_model` 热切换）
 - [x] Skills 与 prompt templates（发现、system prompt、`/skill:name` 与模板展开）
-- [x] MCP stdio / streamable HTTP（tools + resources，`mcp__server__tool`）
+- [x] MCP stdio / streamable HTTP（tools + resources，`mcp__server__tool`；`pith mcp list/tools/resources/call/add/remove`）
 - [x] 工具七件套（read/write/edit/bash/grep/find/ls，含单测与真实闭环）
 - [x] 工具白/黑名单（`--tools` / `--exclude-tools` / `--no-tools` / `--no-builtin-tools`）
 - [x] settings / project trust（settings.json 默认模型/thinking、trust.json、`--approve`、`/trust`）

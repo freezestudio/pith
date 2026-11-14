@@ -33,15 +33,24 @@ struct ServerConfig {
   std::string url;
   std::vector<std::pair<std::string, std::string>> headers;
   bool enabled = true;
+  // 定义该 server 的 mcp.json 路径（由 load_all_configs 填充）。
+  std::string source;
 
   [[nodiscard]] bool is_http() const noexcept { return !url.empty(); }
 };
 
 // 读取 ~/.pi/agent/mcp.json 与 <cwd>/.pi/mcp.json；后者同名覆盖。
+// 只返回已启用且可运行的 server。
 [[nodiscard]] std::vector<ServerConfig> load_configs(const std::filesystem::path& agent_dir,
                                                      const std::filesystem::path& cwd,
                                                      std::vector<std::string>& warnings,
                                                      bool load_project = true);
+
+// 同上，但保留 disabled 条目，并填充 ServerConfig::source。
+[[nodiscard]] std::vector<ServerConfig> load_all_configs(const std::filesystem::path& agent_dir,
+                                                         const std::filesystem::path& cwd,
+                                                         std::vector<std::string>& warnings,
+                                                         bool load_project = true);
 
 struct CallResult {
   std::string text;
