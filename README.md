@@ -54,6 +54,7 @@ PI_CPP_LIVE_TESTS=1 DEEPSEEK_API_KEY=... ./build/tests/test_tool
 CLI 用法详见 `docs/10-cli模块.md`：`-p`、`--mode json`、`-c`、`--session`。
 RPC 协议详见 `docs/11-rpc模块.md`：`--mode rpc`。
 TUI 详见 `docs/12-tui模块.md`：`--mode tui`（无 prompt 的终端默认进入）。
+与 pi 1.5.2 的功能对照与后续路线见 `docs/13-与pi对照与开发路线图.md`。
 
 `cmake/Dependencies.cmake` 默认通过 `PICPP_GITHUB_MIRROR` 走镜像拉取 stdexec。
 置空可直连：`-DPICPP_GITHUB_MIRROR=`。
