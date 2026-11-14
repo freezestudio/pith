@@ -15,6 +15,9 @@ namespace pi::tui {
 // 当前终端列数；非 TTY 或查询失败时返回 80。
 [[nodiscard]] std::size_t terminal_width();
 
+// 当前终端行数；非 TTY 或查询失败时返回 24。
+[[nodiscard]] std::size_t terminal_height();
+
 class RawTerminal {
 public:
   RawTerminal() = default;

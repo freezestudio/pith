@@ -90,6 +90,38 @@ std::string clip_display(std::string_view text, std::size_t max_width) {
   return std::string{text};
 }
 
+std::string crop_ansi(std::string_view text, std::size_t max_width) {
+  std::string out;
+  std::size_t width = 0;
+  std::size_t i = 0;
+  while (i < text.size()) {
+    if (text[i] == '\x1b' && i + 1 < text.size() && text[i + 1] == '[') {
+      std::size_t j = i + 2;
+      while (j < text.size()) {
+        const unsigned char c = static_cast<unsigned char>(text[j]);
+        if (c >= 0x40 && c <= 0x7E) {
+          ++j;
+          break;
+        }
+        ++j;
+      }
+      out.append(text.substr(i, j - i));
+      i = j;
+      continue;
+    }
+    const auto decoded = pi::utf8::decode(text, i);
+    const std::size_t cell = static_cast<std::size_t>(pi::utf8::codepoint_width(decoded.codepoint));
+    if (width + cell > max_width) {
+      out += "\x1b[0m";
+      break;
+    }
+    out.append(text.substr(i, decoded.length));
+    width += cell;
+    i += decoded.length;
+  }
+  return out;
+}
+
 std::string one_line(std::string_view text) {
   std::string out;
   out.reserve(text.size());
@@ -184,11 +216,11 @@ std::string provider_effort(std::string_view level) {
 App::App(agent::AgentLoop& loop, session::Session& session, cli::Runtime& runtime,
          context::Resources resources, std::string model, std::filesystem::path cwd,
          std::string initial_prompt, bool open_resume_picker, bool show_startup,
-         std::string session_note)
+         std::string session_note, bool fullscreen)
     : loop_(loop), session_(session), runtime_(runtime), resources_(std::move(resources)),
       model_(std::move(model)), cwd_(std::move(cwd)), initial_prompt_(std::move(initial_prompt)),
       open_resume_picker_(open_resume_picker), show_startup_(show_startup),
-      session_note_(std::move(session_note)) {
+      session_note_(std::move(session_note)), fullscreen_(fullscreen) {
   color_ = std::getenv("NO_COLOR") == nullptr;
   markdown_.set_color(color_);
 }
@@ -342,6 +374,9 @@ void App::print_startup() {
 }
 
 void App::erase_footer_locked() {
+  if (fullscreen_) {
+    return;
+  }
   if (working_line_) {
     std::cout << "\r\x1b[2K";
     working_line_ = false;
@@ -366,22 +401,14 @@ void App::erase_footer_locked() {
   at_line_start_ = true;
 }
 
-void App::draw_footer() {
-  std::lock_guard lock(io_);
-  erase_footer_locked();
-  if (!at_line_start_) {
-    std::cout << '\n';
-    at_line_start_ = true;
-  }
-
-  const std::size_t width = usable_width();
+std::vector<std::string> App::footer_lines(std::size_t width, std::size_t& cursor_column) {
+  std::vector<std::string> lines;
   std::string rule;
   rule.reserve(width * 3);
   for (std::size_t i = 0; i < width; ++i) {
     rule += "\u2500";
   }
-
-  std::cout << "\r\x1b[2K" << paint(rule, kDim) << '\n';
+  lines.push_back(paint(rule, kDim));
 
   const std::string& text = editor_.text();
   const std::size_t cursor = editor_.cursor();
@@ -393,7 +420,6 @@ void App::draw_footer() {
                                std::string_view{text}.substr(start, cursor - start)) >= available) {
     start = pi::utf8::next_codepoint(text, start);
   }
-
   std::size_t end = start;
   std::size_t used = 0;
   while (end < text.size()) {
@@ -405,11 +431,9 @@ void App::draw_footer() {
     used += cell;
     end += decoded.length;
   }
+  lines.push_back(" " + std::string{text.substr(start, end - start)});
+  lines.push_back(paint(rule, kDim));
 
-  std::cout << "\r\x1b[2K " << std::string_view{text}.substr(start, end - start) << '\n';
-  std::cout << "\r\x1b[2K" << paint(rule, kDim) << '\n';
-
-  std::size_t extra_lines = 0;
   if (!completion_.items.empty()) {
     const std::size_t visible = std::min<std::size_t>(completion_.items.size(), 6);
     completion_.selected = std::min(completion_.selected, completion_.items.size() - 1);
@@ -423,13 +447,11 @@ void App::draw_footer() {
       if (!item.description.empty()) {
         line += "  " + item.description;
       }
-      std::cout << "\r\x1b[2K" << paint(clip_display(line, width), selected ? kCyan : kDim) << '\n';
-      ++extra_lines;
+      lines.push_back(paint(clip_display(line, width), selected ? kCyan : kDim));
     }
-    const std::string counter = "  (" + std::to_string(completion_.selected + 1) + "/" +
-                                std::to_string(completion_.items.size()) + ")";
-    std::cout << "\r\x1b[2K" << paint(counter, kDim) << '\n';
-    ++extra_lines;
+    lines.push_back(paint("  (" + std::to_string(completion_.selected + 1) + "/" +
+                              std::to_string(completion_.items.size()) + ")",
+                          kDim));
   }
 
   if (model_picker_.active && !model_picker_.items.empty()) {
@@ -446,15 +468,12 @@ void App::draw_footer() {
       std::string line = std::string{" "} + (selected ? "\u2192 " : "  ") +
                          (current ? "* " : "  ") + item->provider + "/" + item->id + "  " +
                          provider::format_token_count(item->context_window);
-      std::cout << "\r\x1b[2K"
-                << paint(clip_display(line, width), selected ? kCyan : (current ? kGreen : kDim))
-                << '\n';
-      ++extra_lines;
+      lines.push_back(
+          paint(clip_display(line, width), selected ? kCyan : (current ? kGreen : kDim)));
     }
-    const std::string counter = "  (" + std::to_string(model_picker_.selected + 1) + "/" +
-                                std::to_string(model_picker_.items.size()) + ")";
-    std::cout << "\r\x1b[2K" << paint(counter, kDim) << '\n';
-    ++extra_lines;
+    lines.push_back(paint("  (" + std::to_string(model_picker_.selected + 1) + "/" +
+                              std::to_string(model_picker_.items.size()) + ")",
+                          kDim));
   }
 
   if (session_picker_.active && !session_picker_.items.empty()) {
@@ -470,24 +489,17 @@ void App::draw_footer() {
       const std::string label = item.name.empty() ? item.path.filename().native() : item.name;
       std::string line =
           std::string{" "} + (selected ? "\u2192 " : "  ") + (current ? "* " : "  ") + label;
-      std::cout << "\r\x1b[2K"
-                << paint(clip_display(line, width), selected ? kCyan : (current ? kGreen : kDim))
-                << '\n';
-      ++extra_lines;
+      lines.push_back(
+          paint(clip_display(line, width), selected ? kCyan : (current ? kGreen : kDim)));
     }
-    const std::string counter = "  (" + std::to_string(session_picker_.selected + 1) + "/" +
-                                std::to_string(session_picker_.items.size()) + ")";
-    std::cout << "\r\x1b[2K" << paint(counter, kDim) << '\n';
-    ++extra_lines;
+    lines.push_back(paint("  (" + std::to_string(session_picker_.selected + 1) + "/" +
+                              std::to_string(session_picker_.items.size()) + ")",
+                          kDim));
   }
 
   if (tree_picker_.active && !tree_picker_.items.empty()) {
-    std::cout << "\r\x1b[2K"
-              << paint(clip_display(" Enter 切换并总结  \u00b7  Tab 直接切换  \u00b7  Esc 取消",
-                                    width),
-                       kDim)
-              << '\n';
-    ++extra_lines;
+    lines.push_back(paint(
+        clip_display(" Enter 切换并总结  \u00b7  Tab 直接切换  \u00b7  Esc 取消", width), kDim));
     const std::size_t visible = std::min<std::size_t>(tree_picker_.items.size(), 8);
     tree_picker_.selected = std::min(tree_picker_.selected, tree_picker_.items.size() - 1);
     const std::size_t first =
@@ -504,15 +516,12 @@ void App::draw_footer() {
       std::string line = std::string{" "} + (selected ? "\u2192 " : "  ") +
                          std::string(std::min<std::size_t>(item.depth, 16) * 2, ' ') +
                          (current ? "* " : "") + item.id + "  " + item.preview;
-      std::cout << "\r\x1b[2K"
-                << paint(clip_display(line, width), selected ? kCyan : (current ? kGreen : kDim))
-                << '\n';
-      ++extra_lines;
+      lines.push_back(
+          paint(clip_display(line, width), selected ? kCyan : (current ? kGreen : kDim)));
     }
-    const std::string counter = "  (" + std::to_string(tree_picker_.selected + 1) + "/" +
-                                std::to_string(tree_picker_.items.size()) + ")";
-    std::cout << "\r\x1b[2K" << paint(counter, kDim) << '\n';
-    ++extra_lines;
+    lines.push_back(paint("  (" + std::to_string(tree_picker_.selected + 1) + "/" +
+                              std::to_string(tree_picker_.items.size()) + ")",
+                          kDim));
   }
 
   std::string cwd_line = cwd_.native();
@@ -520,19 +529,130 @@ void App::draw_footer() {
   if (!session_name.empty()) {
     cwd_line += "  \u00b7  " + session_name;
   }
-  std::cout << "\r\x1b[2K" << paint(clip_display(cwd_line, width), kDim) << '\n';
-  std::cout << "\r\x1b[2K" << status_line();
+  lines.push_back(paint(clip_display(cwd_line, width), kDim));
+  std::string status = status_line();
+  if (working_) {
+    status += "  \u280b Working";
+  }
+  lines.push_back(std::move(status));
 
-  const std::size_t up = 3 + extra_lines;
-  std::cout << "\x1b[" << up << "A\r";
-  const std::size_t cursor_column =
+  cursor_column =
       prefix_width + pi::utf8::display_width(std::string_view{text}.substr(start, cursor - start));
+  return lines;
+}
+
+void App::draw_footer() {
+  if (fullscreen_) {
+    render_fullscreen();
+    return;
+  }
+
+  std::lock_guard lock(io_);
+  erase_footer_locked();
+  if (!at_line_start_) {
+    std::cout << '\n';
+    at_line_start_ = true;
+  }
+
+  const std::size_t width = usable_width();
+  std::size_t cursor_column = 0;
+  const auto lines = footer_lines(width, cursor_column);
+  for (std::size_t i = 0; i < lines.size(); ++i) {
+    std::cout << "\r\x1b[2K" << lines[i];
+    if (i + 1 < lines.size()) {
+      std::cout << '\n';
+    }
+  }
+  const std::size_t up = lines.size() > 2 ? lines.size() - 2 : 0;
+  if (up > 0) {
+    std::cout << "\x1b[" << up << "A";
+  }
+  std::cout << '\r';
   if (cursor_column > 0) {
     std::cout << "\x1b[" << cursor_column << "C";
   }
   std::cout.flush();
   footer_drawn_ = true;
   footer_rule_width_ = width;
+  at_line_start_ = false;
+}
+
+void App::append_fullscreen(std::string_view text) {
+  if (text.empty()) {
+    return;
+  }
+  fullscreen_pending_.append(text);
+  std::size_t start = 0;
+  while (true) {
+    const std::size_t newline = fullscreen_pending_.find('\n', start);
+    if (newline == std::string::npos) {
+      break;
+    }
+    std::string line = fullscreen_pending_.substr(start, newline - start);
+    if (!line.empty() && line.back() == '\r') {
+      line.pop_back();
+    }
+    fullscreen_lines_.push_back(std::move(line));
+    start = newline + 1;
+  }
+  if (start > 0) {
+    fullscreen_pending_.erase(0, start);
+  }
+  constexpr std::size_t kMaxLines = 5000;
+  if (fullscreen_lines_.size() > kMaxLines) {
+    fullscreen_lines_.erase(fullscreen_lines_.begin(),
+                            fullscreen_lines_.begin() +
+                                static_cast<std::ptrdiff_t>(fullscreen_lines_.size() - kMaxLines));
+  }
+  at_line_start_ = fullscreen_pending_.empty();
+}
+
+void App::scroll_fullscreen(int lines) {
+  if (!fullscreen_) {
+    return;
+  }
+  const auto delta = static_cast<long long>(lines);
+  auto next = static_cast<long long>(scroll_offset_) + delta;
+  if (next < 0) {
+    next = 0;
+  }
+  scroll_offset_ = static_cast<std::size_t>(next);
+}
+
+void App::render_fullscreen() {
+  std::lock_guard lock(io_);
+  const std::size_t width = usable_width();
+  const std::size_t height = terminal_height();
+  std::size_t cursor_column = 0;
+  const auto footer = footer_lines(width, cursor_column);
+  const std::size_t footer_height = footer.size();
+  const std::size_t viewport = height > footer_height ? height - footer_height : 0;
+
+  const bool has_pending = !fullscreen_pending_.empty();
+  const std::size_t total = fullscreen_lines_.size() + (has_pending ? 1 : 0);
+  const std::size_t max_offset = total > viewport ? total - viewport : 0;
+  if (scroll_offset_ > max_offset) {
+    scroll_offset_ = max_offset;
+  }
+  const std::size_t start = total > viewport ? total - viewport - scroll_offset_ : 0;
+
+  std::cout << "\x1b[?25l";
+  for (std::size_t row = 0; row < viewport; ++row) {
+    const std::size_t index = start + row;
+    std::string_view line;
+    if (index < fullscreen_lines_.size()) {
+      line = fullscreen_lines_[index];
+    } else if (index == fullscreen_lines_.size() && has_pending) {
+      line = fullscreen_pending_;
+    }
+    std::cout << "\x1b[" << (row + 1) << ";1H\x1b[2K" << crop_ansi(line, width);
+  }
+  for (std::size_t i = 0; i < footer.size(); ++i) {
+    std::cout << "\x1b[" << (viewport + 1 + i) << ";1H\x1b[2K" << crop_ansi(footer[i], width);
+  }
+  const std::size_t input_row = viewport + 2;
+  std::cout << "\x1b[" << input_row << ";" << (cursor_column + 1) << "H\x1b[?25h";
+  std::cout.flush();
   at_line_start_ = false;
 }
 
@@ -1012,6 +1132,16 @@ void App::handle_idle_key(const Key& key) {
   case Kind::CtrlN:
     redraw = editor_.history_next();
     break;
+  case Kind::PageUp:
+    if (fullscreen_) {
+      scroll_fullscreen(static_cast<int>(std::max<std::size_t>(1, terminal_height() / 2)));
+    }
+    break;
+  case Kind::PageDown:
+    if (fullscreen_) {
+      scroll_fullscreen(-static_cast<int>(std::max<std::size_t>(1, terminal_height() / 2)));
+    }
+    break;
   case Kind::CtrlC:
     editor_.clear();
     completion_ = CompletionState{};
@@ -1050,6 +1180,11 @@ void App::handle_key(const Key& key) {
 }
 
 void App::show_working() {
+  if (fullscreen_) {
+    working_ = true;
+    render_fullscreen();
+    return;
+  }
   std::lock_guard lock(io_);
   erase_footer_locked();
   if (!at_line_start_) {
@@ -1062,6 +1197,10 @@ void App::show_working() {
 }
 
 void App::clear_working_locked() {
+  if (fullscreen_) {
+    working_ = false;
+    return;
+  }
   if (!working_line_) {
     return;
   }
@@ -1072,6 +1211,16 @@ void App::clear_working_locked() {
 
 void App::emit_text(std::string_view text) {
   if (text.empty()) {
+    return;
+  }
+  if (fullscreen_) {
+    {
+      std::lock_guard lock(io_);
+      append_fullscreen(text);
+    }
+    if (text.find('\n') != std::string_view::npos) {
+      render_fullscreen();
+    }
     return;
   }
   std::lock_guard lock(io_);
@@ -1085,32 +1234,48 @@ void App::emit_indented(std::string_view text, const char* color) {
   if (text.empty()) {
     return;
   }
-  std::lock_guard lock(io_);
-  erase_footer_locked();
-
   std::string out;
   out.reserve(text.size() + 8);
-  bool line_start = at_line_start_;
-  for (char c : text) {
-    if (line_start && c != '\n') {
-      out.push_back(' ');
-      line_start = false;
+  {
+    std::lock_guard lock(io_);
+    bool line_start = at_line_start_;
+    for (char c : text) {
+      if (line_start && c != '\n') {
+        out.push_back(' ');
+        line_start = false;
+      }
+      out.push_back(c);
+      if (c == '\n') {
+        line_start = true;
+      }
     }
-    out.push_back(c);
-    if (c == '\n') {
-      line_start = true;
+    if (color != nullptr) {
+      out = paint(out, color);
+    }
+    at_line_start_ = !out.empty() && out.back() == '\n';
+    if (fullscreen_) {
+      append_fullscreen(out);
+    } else {
+      erase_footer_locked();
+      std::cout << out;
+      std::cout.flush();
     }
   }
-  if (color != nullptr) {
-    std::cout << paint(out, color);
-  } else {
-    std::cout << out;
+  if (fullscreen_ && text.find('\n') != std::string_view::npos) {
+    render_fullscreen();
   }
-  std::cout.flush();
-  at_line_start_ = !out.empty() && out.back() == '\n';
 }
 
 void App::emit_line(const std::string& text) {
+  if (fullscreen_) {
+    {
+      std::lock_guard lock(io_);
+      append_fullscreen(text);
+      append_fullscreen("\n");
+    }
+    render_fullscreen();
+    return;
+  }
   std::lock_guard lock(io_);
   erase_footer_locked();
   std::cout << text << '\n';
@@ -1119,6 +1284,21 @@ void App::emit_line(const std::string& text) {
 }
 
 void App::ensure_newline() {
+  if (fullscreen_) {
+    bool changed = false;
+    {
+      std::lock_guard lock(io_);
+      if (!at_line_start_) {
+        append_fullscreen("\n");
+        at_line_start_ = true;
+        changed = true;
+      }
+    }
+    if (changed) {
+      render_fullscreen();
+    }
+    return;
+  }
   std::lock_guard lock(io_);
   erase_footer_locked();
   if (!at_line_start_) {
@@ -1129,6 +1309,18 @@ void App::ensure_newline() {
 }
 
 void App::ensure_blank_line() {
+  if (fullscreen_) {
+    {
+      std::lock_guard lock(io_);
+      if (!at_line_start_) {
+        append_fullscreen("\n");
+      }
+      append_fullscreen("\n");
+      at_line_start_ = true;
+    }
+    render_fullscreen();
+    return;
+  }
   std::lock_guard lock(io_);
   erase_footer_locked();
   if (!at_line_start_) {
@@ -1140,11 +1332,22 @@ void App::ensure_blank_line() {
 }
 
 void App::notify_abort() {
-  std::lock_guard lock(io_);
   if (abort_notified_) {
     return;
   }
   abort_notified_ = true;
+  if (fullscreen_) {
+    std::lock_guard lock(io_);
+    if (!at_line_start_) {
+      append_fullscreen("\n");
+    }
+    append_fullscreen(paint("正在中止\u2026", kYellow) + "\n");
+    at_line_start_ = true;
+    prompt_dirty_.store(true, std::memory_order_relaxed);
+    wake_main();
+    return;
+  }
+  std::lock_guard lock(io_);
   erase_footer_locked();
   if (!at_line_start_) {
     std::cout << '\n';
@@ -1173,6 +1376,7 @@ void App::submit() {
   }
   std::string text = editor_.take();
   completion_ = CompletionState{};
+  scroll_offset_ = 0;
   const std::string command = trim_copy(text);
   if (command == "/exit" || command == "/quit") {
     quit_ = true;
@@ -1530,6 +1734,10 @@ int App::run() {
   std::signal(SIGTERM, on_terminate);
   std::signal(SIGHUP, on_terminate);
 
+  if (fullscreen_) {
+    std::cout << "\x1b[?1049h\x1b[2J\x1b[H" << std::flush;
+  }
+
   if (show_startup_) {
     print_startup();
   } else if (!session_note_.empty()) {
@@ -1600,7 +1808,7 @@ int App::run() {
     worker_.join();
   }
 
-  {
+  if (!fullscreen_) {
     std::lock_guard lock(io_);
     erase_footer_locked();
     if (!at_line_start_) {
@@ -1608,6 +1816,8 @@ int App::run() {
       at_line_start_ = true;
     }
     std::cout.flush();
+  } else {
+    std::cout << "\x1b[?25h\x1b[?1049l" << std::flush;
   }
 
   g_wake_fd = -1;

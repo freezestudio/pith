@@ -257,6 +257,17 @@ ParseResult parse_args(int argc, char** argv) {
     }
     {
       std::string text;
+      if ((matched = take_value("--tui-mode", text)) != 0) {
+        if (matched < 0) {
+          return result;
+        }
+        options.tui_mode = text;
+        options.tui_mode_set = true;
+        continue;
+      }
+    }
+    {
+      std::string text;
       int tool_match = take_value("--exclude-tools", text);
       if (tool_match == 0) {
         tool_match = take_value("-xt", text);
@@ -485,6 +496,8 @@ ParseResult parse_args(int argc, char** argv) {
   if (options.mode != "print" && options.mode != "json" && options.mode != "rpc" &&
       options.mode != "tui") {
     result.error = "--mode 只支持 print、json、rpc 或 tui";
+  } else if (options.tui_mode != "regular" && options.tui_mode != "fullscreen") {
+    result.error = "--tui-mode 只支持 regular 或 fullscreen";
   } else if (options.api != "openai" && options.api != "anthropic" &&
              options.api != "openai-responses" && options.api != "google" &&
              options.api != "azure-openai-completions" && options.api != "azure-openai-responses") {
@@ -536,6 +549,8 @@ std::string help_text() {
   -p, --print             一次性执行并输出最终回答（默认）
   --mode <print|json|rpc|tui>
                           输出模式；rpc/tui 分别见 docs/11、docs/12
+  --tui-mode <regular|fullscreen>
+                          TUI 模式，默认 regular；settings.tuiMode 可覆盖
   --api <openai|anthropic|openai-responses|google|azure-*|bedrock>
                           协议，默认由模型决定
   --provider <name>       provider 过滤（models.json / 内置）

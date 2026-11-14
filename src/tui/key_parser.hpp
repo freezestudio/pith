@@ -32,6 +32,8 @@ struct Key {
     CtrlP,
     CtrlU,
     CtrlW,
+    PageUp,
+    PageDown,
     Escape,
     Tab,
     Unknown,

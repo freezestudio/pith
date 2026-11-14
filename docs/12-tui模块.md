@@ -8,10 +8,11 @@
 ```bash
 # 显式进入
 pith --mode tui
+pith --mode tui --tui-mode fullscreen
 pith --mode tui --session <已有会话路径或 ID> --cwd ./repo
 
 # stdin/stdout 都是 TTY 时默认进入；带 prompt 作为初始消息
-pi
+pith
 pith -c
 pith "总结这个项目的结构"
 
@@ -44,7 +45,9 @@ pith @README.md "总结这个项目"
 ```
 
 - 启动时列出已加载的 Context / Skills / Prompts / MCP 工具数。
-- 输入区上下各有一条分隔线；空闲时展示 cwd 与原生命令状态栏。
+- regular 模式：输入区上下分隔线，输出追加到终端 scrollback。
+- fullscreen 模式（`--tui-mode fullscreen` 或 `settings.tuiMode`）：alt-screen +
+  固定底部 footer，transcript 在可视区域内滚动；`PgUp`/`PgDn` 翻阅历史。
 - 状态栏：累计 input/output/cacheRead token、上下文占用、上下文窗口、自动压缩、
   provider / model / thinking。
 - 用户输入以单空格缩进回显；assistant 文本与 thinking 同样缩进（thinking 为暗色）。
@@ -104,6 +107,7 @@ pith @README.md "总结这个项目"
 | `↑` / `↓`、`Ctrl-N` | 无补全菜单时浏览历史 |
 | `Ctrl-P` | 循环切换模型（`--models` 限定集合） |
 | `Tab` / `Esc` | 应用补全 / 关闭补全 |
+| `PgUp` / `PgDn` | fullscreen 模式翻阅 transcript |
 | 粘贴 | 支持 bracketed paste；换行折叠为空格 |
 | `!<cmd>` | 直接执行 bash，不进入 agent |
 | `/compact [instructions]` | 手动压缩上下文 |
@@ -161,9 +165,9 @@ ctest --test-dir build --output-on-failure
 ./build/tests/test_tui
 ```
 
-离线用例覆盖：ASCII/UTF-8 插入与退格、跨码点移动、词移动、删词、历史、CSI 按键、
-UTF-8 分片、bracketed paste、`set_text`、`/`/`@` 补全检测与过滤、文件索引、
-状态栏格式化、工具标题与耗时。
+离线用例覆盖：ASCII/UTF-8 插入与退格、跨码点移动、词移动、删词、历史、CSI 按键
+（含 PgUp/PgDn）、UTF-8 分片、bracketed paste、`set_text`、`/`/`@` 补全检测与过滤、
+文件索引、状态栏格式化、工具标题与耗时、Markdown/代码着色。
 
 真实终端冒烟（`tmux` / `script` 分配 pty）：
 
@@ -178,9 +182,9 @@ tmux capture-pane -p -t pi
 
 ## 八、限制
 
-- main-screen 模式在运行中不保持固定状态栏；状态栏在空闲时显示。
-- 终端 resize 后旧输入区可能留下少量分隔线残影；原生 fullscreen 模式不受影响。
-- 没有 alt-screen/fullscreen、鼠标、搜索、主题、图片、LaTeX。
+- regular 模式下运行中不保持固定状态栏；fullscreen 模式底部 footer 固定。
+- regular 模式终端 resize 后旧输入区可能留下少量分隔线残影；fullscreen 无此问题。
+- 没有鼠标、搜索、主题、图片、LaTeX。
 - 运行中除 Ctrl-C 外不接收输入（暂不支持边跑边 steer；该能力在 RPC 模式可用）。
 - 不支持多行编辑；粘贴内容折叠为单行。
 - 不做完整 Markdown（表格、嵌套列表、脚注、LaTeX 等仍按纯文本/简化处理）。

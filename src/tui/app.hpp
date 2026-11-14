@@ -34,7 +34,7 @@ public:
   App(agent::AgentLoop& loop, session::Session& session, cli::Runtime& runtime,
       context::Resources resources, std::string model, std::filesystem::path cwd,
       std::string initial_prompt = {}, bool open_resume_picker = false, bool show_startup = true,
-      std::string session_note = {});
+      std::string session_note = {}, bool fullscreen = false);
   ~App();
 
   App(const App&) = delete;
@@ -81,6 +81,12 @@ private:
   void show_working();
   void clear_working_locked();
   void wake_main() const;
+
+  void append_fullscreen(std::string_view text);
+  void render_fullscreen();
+  void scroll_fullscreen(int lines);
+  [[nodiscard]] std::vector<std::string> footer_lines(std::size_t width,
+                                                      std::size_t& cursor_column);
 
   [[nodiscard]] StatusInfo status_info() const;
   [[nodiscard]] std::string status_line() const;
@@ -138,7 +144,12 @@ private:
   bool at_line_start_ = true;
   bool footer_drawn_ = false;
   bool working_line_ = false;
+  bool fullscreen_ = false;
+  bool working_ = false;
   std::size_t footer_rule_width_ = 0;
+  std::vector<std::string> fullscreen_lines_;
+  std::string fullscreen_pending_;
+  std::size_t scroll_offset_ = 0;
   std::atomic_bool running_{false};
   std::atomic_bool shell_abort_{false};
   bool quit_ = false;

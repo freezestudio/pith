@@ -139,6 +139,10 @@ std::vector<Key> KeyParser::feed(std::string_view bytes) {
           keys.push_back(Key{Kind::End, {}});
         } else if (params == "3") {
           keys.push_back(Key{Kind::Delete, {}});
+        } else if (params == "5") {
+          keys.push_back(Key{Kind::PageUp, {}});
+        } else if (params == "6") {
+          keys.push_back(Key{Kind::PageDown, {}});
         } else if (params == "200") {
           // bracketed paste：读到 201 结束标记。
           const std::string terminator = "\x1b[201~";

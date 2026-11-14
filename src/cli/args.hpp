@@ -12,6 +12,9 @@ struct Options {
   std::string prompt;
   // print：只输出最终文本；json：逐行输出事件；rpc：JSONL 双向协议；tui：交互界面。
   std::string mode = "print";
+  // regular / fullscreen；settings.tuiMode 可在未显式设置时生效。
+  std::string tui_mode = "regular";
+  bool tui_mode_set = false;
   // 显式 -p/--print；无 prompt 的 TTY 默认进 TUI。
   bool print_forced = false;
   // openai（Chat Completions）或 anthropic（Messages）。

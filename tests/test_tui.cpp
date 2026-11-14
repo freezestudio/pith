@@ -147,6 +147,11 @@ void test_key_parser() {
   keys = feed(parser, "\x1b[4~");
   check(keys.size() == 1 && keys[0].kind == Key::Kind::End, "keys: End");
 
+  keys = feed(parser, "\x1b[5~");
+  check(keys.size() == 1 && keys[0].kind == Key::Kind::PageUp, "keys: PageUp");
+  keys = feed(parser, "\x1b[6~");
+  check(keys.size() == 1 && keys[0].kind == Key::Kind::PageDown, "keys: PageDown");
+
   keys = feed(parser, "\x03");
   check(keys.size() == 1 && keys[0].kind == Key::Kind::CtrlC, "keys: Ctrl-C");
 

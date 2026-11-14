@@ -60,8 +60,12 @@ int run(const cli::Options& options) {
       note = "Resumed  " + runtime->session_path.filename().native();
     }
 
+    const std::string tui_mode =
+        current.tui_mode_set ? current.tui_mode : runtime->settings.tui_mode;
+    const bool fullscreen = tui_mode == "fullscreen";
+
     App app(loop, *runtime->session, *runtime, runtime->resources, runtime->model.id, runtime->cwd,
-            std::move(initial_prompt), open_resume_picker, first, std::move(note));
+            std::move(initial_prompt), open_resume_picker, first, std::move(note), fullscreen);
     const int code = app.run();
 
     const App::SessionRequest request = app.take_session_request();

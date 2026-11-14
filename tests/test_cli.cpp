@@ -202,6 +202,13 @@ void test_thinking_and_files() {
         "args: --export");
   result = parse({"--export-html", "session.jsonl", "out.html"});
   check(result.options.export_html && result.options.prompt == "out.html", "args: --export-html");
+
+  result = parse({"--tui-mode", "fullscreen"});
+  check(result.error.empty() && result.options.tui_mode == "fullscreen" &&
+            result.options.tui_mode_set,
+        "args: --tui-mode");
+  result = parse({"--tui-mode", "bad"});
+  check(!result.error.empty(), "args: --tui-mode 校验");
 }
 
 void test_file_args_expand() {
