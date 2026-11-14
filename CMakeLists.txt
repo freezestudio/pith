@@ -76,6 +76,7 @@ add_library(pi_core STATIC
   src/tui/markdown.cpp
   src/tui/run.cpp
   src/tui/terminal.cpp
+  src/tui/theme.cpp
   src/util/aws_sign.cpp
   src/util/crypto.cpp
   src/util/glob.cpp

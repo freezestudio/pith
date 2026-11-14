@@ -29,11 +29,6 @@ namespace pi::tui {
 
 namespace {
 
-const char* kDim = "\x1b[2m";
-const char* kCyan = "\x1b[36m";
-const char* kGreen = "\x1b[32m";
-const char* kRed = "\x1b[31m";
-const char* kYellow = "\x1b[33m";
 const char* kReset = "\x1b[0m";
 
 std::atomic_bool g_resize_pending{false};
@@ -217,13 +212,16 @@ std::string provider_effort(std::string_view level) {
 App::App(agent::AgentLoop& loop, session::Session& session, cli::Runtime& runtime,
          context::Resources resources, std::string model, std::filesystem::path cwd,
          std::string initial_prompt, bool open_resume_picker, bool show_startup,
-         std::string session_note, bool fullscreen, std::vector<provider::Json> initial_images)
+         std::string session_note, bool fullscreen, std::vector<provider::Json> initial_images,
+         Theme theme)
     : loop_(loop), session_(session), runtime_(runtime), resources_(std::move(resources)),
       model_(std::move(model)), cwd_(std::move(cwd)), initial_prompt_(std::move(initial_prompt)),
-      pending_images_(std::move(initial_images)), open_resume_picker_(open_resume_picker),
-      show_startup_(show_startup), session_note_(std::move(session_note)), fullscreen_(fullscreen) {
+      pending_images_(std::move(initial_images)), theme_(std::move(theme)),
+      open_resume_picker_(open_resume_picker), show_startup_(show_startup),
+      session_note_(std::move(session_note)), fullscreen_(fullscreen) {
   color_ = std::getenv("NO_COLOR") == nullptr;
   markdown_.set_color(color_);
+  markdown_.set_theme(theme_);
 }
 
 App::~App() {
@@ -301,13 +299,13 @@ void App::print_resources() {
     if (items.empty()) {
       return;
     }
-    emit_line(paint(label, kCyan));
+    emit_line(paint(label, c_accent()));
     std::string line = "  ";
     bool first = true;
     for (const auto& item : items) {
       const std::string piece = first ? item : ", " + item;
       if (line.size() > 2 && pi::utf8::display_width(line + piece) > content_width) {
-        emit_line(paint(line, kDim));
+        emit_line(paint(line, c_dim()));
         line = "  " + item;
       } else {
         line += piece;
@@ -315,14 +313,14 @@ void App::print_resources() {
       first = false;
     }
     if (line != "  ") {
-      emit_line(paint(line, kDim));
+      emit_line(paint(line, c_dim()));
     }
   };
 
   if (!runtime_.context_files.empty()) {
-    emit_line(paint("[Context]", kCyan));
+    emit_line(paint("[Context]", c_accent()));
     for (const auto& path : runtime_.context_files) {
-      emit_line(paint("  " + clip_display(path.native(), content_width), kDim));
+      emit_line(paint("  " + clip_display(path.native(), content_width), c_dim()));
     }
   }
   std::vector<std::string> skills;
@@ -348,28 +346,28 @@ void App::print_resources() {
       }
     }
     if (mcp > 0) {
-      emit_line(paint("[Tools]", kCyan));
+      emit_line(paint("[Tools]", c_accent()));
       emit_line(paint("  " + std::to_string(specs.size() - mcp) + " built-in, " +
                           std::to_string(mcp) + " MCP",
-                      kDim));
+                      c_dim()));
     }
   }
   emit_line("");
 }
 
 void App::print_startup() {
-  std::string header = paint("pith", kCyan) + paint(" 0.1.0  \u00b7  ", kDim) +
-                       paint(runtime_.model.provider + "/" + model_, kDim) +
-                       paint("  \u00b7  ", kDim) + cwd_.native();
+  std::string header = paint("pith", c_accent()) + paint(" 0.1.0  \u00b7  ", c_dim()) +
+                       paint(runtime_.model.provider + "/" + model_, c_dim()) +
+                       paint("  \u00b7  ", c_dim()) + cwd_.native();
   const std::string name = session_.session_name();
   if (!name.empty()) {
-    header += paint("  \u00b7  ", kDim) + name;
+    header += paint("  \u00b7  ", c_dim()) + name;
   }
   emit_line(header);
   emit_line(paint(
-      "Ctrl-C 中止  \u00b7  Ctrl-D 退出  \u00b7  / 命令  \u00b7  @ 文件  \u00b7  ! bash", kDim));
+      "Ctrl-C 中止  \u00b7  Ctrl-D 退出  \u00b7  / 命令  \u00b7  @ 文件  \u00b7  ! bash", c_dim()));
   if (!runtime_.project_trusted && runtime_.project_has_local_resources) {
-    emit_line(paint("项目本地资源未信任，已跳过；执行 /trust 后重启生效", kYellow));
+    emit_line(paint("项目本地资源未信任，已跳过；执行 /trust 后重启生效", c_warning()));
   }
   print_resources();
 }
@@ -409,7 +407,7 @@ std::vector<std::string> App::footer_lines(std::size_t width, std::size_t& curso
   for (std::size_t i = 0; i < width; ++i) {
     rule += "\u2500";
   }
-  lines.push_back(paint(rule, kDim));
+  lines.push_back(paint(rule, c_dim()));
 
   const std::string& text = editor_.text();
   const std::size_t cursor = editor_.cursor();
@@ -433,7 +431,7 @@ std::vector<std::string> App::footer_lines(std::size_t width, std::size_t& curso
     end += decoded.length;
   }
   lines.push_back(" " + std::string{text.substr(start, end - start)});
-  lines.push_back(paint(rule, kDim));
+  lines.push_back(paint(rule, c_dim()));
 
   if (!completion_.items.empty()) {
     const std::size_t visible = std::min<std::size_t>(completion_.items.size(), 6);
@@ -448,11 +446,11 @@ std::vector<std::string> App::footer_lines(std::size_t width, std::size_t& curso
       if (!item.description.empty()) {
         line += "  " + item.description;
       }
-      lines.push_back(paint(clip_display(line, width), selected ? kCyan : kDim));
+      lines.push_back(paint(clip_display(line, width), selected ? c_accent() : c_dim()));
     }
     lines.push_back(paint("  (" + std::to_string(completion_.selected + 1) + "/" +
                               std::to_string(completion_.items.size()) + ")",
-                          kDim));
+                          c_dim()));
   }
 
   if (model_picker_.active && !model_picker_.items.empty()) {
@@ -469,12 +467,12 @@ std::vector<std::string> App::footer_lines(std::size_t width, std::size_t& curso
       std::string line = std::string{" "} + (selected ? "\u2192 " : "  ") +
                          (current ? "* " : "  ") + item->provider + "/" + item->id + "  " +
                          provider::format_token_count(item->context_window);
-      lines.push_back(
-          paint(clip_display(line, width), selected ? kCyan : (current ? kGreen : kDim)));
+      lines.push_back(paint(clip_display(line, width),
+                            selected ? c_accent() : (current ? c_success() : c_dim())));
     }
     lines.push_back(paint("  (" + std::to_string(model_picker_.selected + 1) + "/" +
                               std::to_string(model_picker_.items.size()) + ")",
-                          kDim));
+                          c_dim()));
   }
 
   if (session_picker_.active && !session_picker_.items.empty()) {
@@ -490,17 +488,17 @@ std::vector<std::string> App::footer_lines(std::size_t width, std::size_t& curso
       const std::string label = item.name.empty() ? item.path.filename().native() : item.name;
       std::string line =
           std::string{" "} + (selected ? "\u2192 " : "  ") + (current ? "* " : "  ") + label;
-      lines.push_back(
-          paint(clip_display(line, width), selected ? kCyan : (current ? kGreen : kDim)));
+      lines.push_back(paint(clip_display(line, width),
+                            selected ? c_accent() : (current ? c_success() : c_dim())));
     }
     lines.push_back(paint("  (" + std::to_string(session_picker_.selected + 1) + "/" +
                               std::to_string(session_picker_.items.size()) + ")",
-                          kDim));
+                          c_dim()));
   }
 
   if (tree_picker_.active && !tree_picker_.items.empty()) {
     lines.push_back(paint(
-        clip_display(" Enter 切换并总结  \u00b7  Tab 直接切换  \u00b7  Esc 取消", width), kDim));
+        clip_display(" Enter 切换并总结  \u00b7  Tab 直接切换  \u00b7  Esc 取消", width), c_dim()));
     const std::size_t visible = std::min<std::size_t>(tree_picker_.items.size(), 8);
     tree_picker_.selected = std::min(tree_picker_.selected, tree_picker_.items.size() - 1);
     const std::size_t first =
@@ -517,12 +515,12 @@ std::vector<std::string> App::footer_lines(std::size_t width, std::size_t& curso
       std::string line = std::string{" "} + (selected ? "\u2192 " : "  ") +
                          std::string(std::min<std::size_t>(item.depth, 16) * 2, ' ') +
                          (current ? "* " : "") + item.id + "  " + item.preview;
-      lines.push_back(
-          paint(clip_display(line, width), selected ? kCyan : (current ? kGreen : kDim)));
+      lines.push_back(paint(clip_display(line, width),
+                            selected ? c_accent() : (current ? c_success() : c_dim())));
     }
     lines.push_back(paint("  (" + std::to_string(tree_picker_.selected + 1) + "/" +
                               std::to_string(tree_picker_.items.size()) + ")",
-                          kDim));
+                          c_dim()));
   }
 
   std::string cwd_line = cwd_.native();
@@ -530,7 +528,7 @@ std::vector<std::string> App::footer_lines(std::size_t width, std::size_t& curso
   if (!session_name.empty()) {
     cwd_line += "  \u00b7  " + session_name;
   }
-  lines.push_back(paint(clip_display(cwd_line, width), kDim));
+  lines.push_back(paint(clip_display(cwd_line, width), c_dim()));
   std::string status = status_line();
   if (working_) {
     status += "  \u280b Working";
@@ -743,9 +741,9 @@ void App::apply_model_picker() {
   model_picker_.active = false;
   if (runtime_.switch_model(pattern, "", loop_.options(), selected, error)) {
     model_ = selected.id;
-    emit_line(paint("\u2713 model \u2192 " + selected.provider + "/" + selected.id, kGreen));
+    emit_line(paint("\u2713 model \u2192 " + selected.provider + "/" + selected.id, c_success()));
   } else {
-    emit_line(paint("\u2717 " + error, kRed));
+    emit_line(paint("\u2717 " + error, c_error()));
   }
   ensure_blank_line();
   draw_footer();
@@ -781,7 +779,7 @@ void App::cycle_model(int delta) {
   if (runtime_.switch_model(pattern, "", loop_.options(), selected, error)) {
     model_ = selected.id;
   } else {
-    emit_line(paint("\u2717 " + error, kRed));
+    emit_line(paint("\u2717 " + error, c_error()));
   }
 }
 
@@ -807,7 +805,7 @@ void App::open_session_picker() {
   }
   session_picker_.active = !session_picker_.items.empty();
   if (!session_picker_.active) {
-    emit_line(paint("当前目录没有可恢复的会话", kDim));
+    emit_line(paint("当前目录没有可恢复的会话", c_dim()));
   }
 }
 
@@ -888,7 +886,7 @@ void App::open_tree_picker() {
   }
   tree_picker_.active = !tree_picker_.items.empty();
   if (!tree_picker_.active) {
-    emit_line(paint("会话树为空", kDim));
+    emit_line(paint("会话树为空", c_dim()));
   }
 }
 
@@ -954,23 +952,23 @@ void App::run_branch_switch(std::string target_id, bool summarize) {
 
   if (summary.aborted || shell_abort_.load(std::memory_order_relaxed)) {
     ensure_newline();
-    emit_line(paint("\u25a0 Branch switch aborted", kYellow));
+    emit_line(paint("\u25a0 Branch switch aborted", c_warning()));
   } else {
     try {
       session_.append_branch_summary(summary.summarized ? summary.summary : std::string{}, from_id,
                                      target_id, summary.usage);
       if (summary.summarized) {
-        emit_line(paint("\u2713 Branch switched (summary saved)", kGreen));
-        emit_line(paint("  " + clip(one_line(summary.summary), 160), kDim));
+        emit_line(paint("\u2713 Branch switched (summary saved)", c_success()));
+        emit_line(paint("  " + clip(one_line(summary.summary), 160), c_dim()));
       } else {
-        emit_line(paint("\u2713 Branch switched", kGreen));
+        emit_line(paint("\u2713 Branch switched", c_success()));
         if (!summary.error.empty()) {
-          emit_line(paint("\u00b7 " + summary.error, kDim));
+          emit_line(paint("\u00b7 " + summary.error, c_dim()));
         }
       }
       ensure_blank_line();
     } catch (const std::exception& e) {
-      emit_line(paint("\u2717 Branch switch failed: " + std::string{e.what()}, kRed));
+      emit_line(paint("\u2717 Branch switch failed: " + std::string{e.what()}, c_error()));
       ensure_blank_line();
     }
   }
@@ -1192,7 +1190,7 @@ void App::show_working() {
     std::cout << '\n';
     at_line_start_ = true;
   }
-  std::cout << paint("\u280b Working", kDim) << std::flush;
+  std::cout << paint("\u280b Working", c_dim()) << std::flush;
   working_line_ = true;
   at_line_start_ = false;
 }
@@ -1342,7 +1340,7 @@ void App::notify_abort() {
     if (!at_line_start_) {
       append_fullscreen("\n");
     }
-    append_fullscreen(paint("正在中止\u2026", kYellow) + "\n");
+    append_fullscreen(paint("正在中止\u2026", c_warning()) + "\n");
     at_line_start_ = true;
     prompt_dirty_.store(true, std::memory_order_relaxed);
     wake_main();
@@ -1353,7 +1351,7 @@ void App::notify_abort() {
   if (!at_line_start_) {
     std::cout << '\n';
   }
-  std::cout << paint("正在中止\u2026", kYellow) << '\n';
+  std::cout << paint("正在中止\u2026", c_warning()) << '\n';
   std::cout.flush();
   at_line_start_ = true;
 }
@@ -1388,7 +1386,7 @@ void App::submit() {
   for (const auto& image : pending_images_) {
     emit_line(paint(" [image: " + image.value("mimeType", std::string{"image/png"}) + ", " +
                         std::to_string(image.value("bytes", std::size_t{0})) + " bytes]",
-                    kDim));
+                    c_dim()));
   }
   ensure_blank_line();
 
@@ -1396,11 +1394,11 @@ void App::submit() {
     if (command.size() <= 6) {
       emit_line(
           paint("已附加 " + std::to_string(pending_images_.size()) + " 张图片；用法 /image <path>",
-                kDim));
+                c_dim()));
     } else if (!runtime_.model.image_input) {
-      emit_line(paint("\u2717 当前模型不支持图片输入", kRed));
+      emit_line(paint("\u2717 当前模型不支持图片输入", c_error()));
     } else if (pending_images_.size() >= 8) {
-      emit_line(paint("\u2717 一次最多附加 8 张图片", kRed));
+      emit_line(paint("\u2717 一次最多附加 8 张图片", c_error()));
     } else {
       std::filesystem::path path = trim_copy(command.substr(7));
       if (path.is_relative()) {
@@ -1409,7 +1407,7 @@ void App::submit() {
       std::string error;
       const auto image = util::read_image_file(path, error);
       if (!image) {
-        emit_line(paint("\u2717 " + error, kRed));
+        emit_line(paint("\u2717 " + error, c_error()));
       } else {
         pending_images_.push_back(agent::Json{{"type", "image"},
                                               {"mimeType", image->mime},
@@ -1417,7 +1415,7 @@ void App::submit() {
                                               {"bytes", image->bytes}});
         emit_line(paint("\u2713 image attached: " + image->mime + ", " +
                             std::to_string(image->bytes) + " bytes",
-                        kGreen));
+                        c_success()));
       }
     }
     command_handled = true;
@@ -1432,28 +1430,28 @@ void App::submit() {
         "messages=" + std::to_string(session_.message_count()) + "  \u00b7  context\u2248" +
             std::to_string(tokens) + "/" + std::to_string(window) + " (" + std::to_string(percent) +
             "%)  \u00b7  auto-compact=" + (loop_.options().compaction.enabled ? "on" : "off"),
-        kDim));
+        c_dim()));
     command_handled = true;
     return;
   }
 
   if (command == "/hotkeys") {
-    emit_line(paint("Enter 提交  \u00b7  Ctrl-C 中止/清空  \u00b7  Ctrl-D 退出", kDim));
-    emit_line(
-        paint("\u2191/\u2193 历史  \u00b7  \u2190/\u2192 移动  \u00b7  Ctrl-A/E 行首/行尾", kDim));
-    emit_line(paint("Ctrl-K/U 删到行尾/行首  \u00b7  Ctrl-W 删词", kDim));
-    emit_line(paint("/ 命令  \u00b7  @ 文件补全  \u00b7  ! bash", kDim));
+    emit_line(paint("Enter 提交  \u00b7  Ctrl-C 中止/清空  \u00b7  Ctrl-D 退出", c_dim()));
+    emit_line(paint("\u2191/\u2193 历史  \u00b7  \u2190/\u2192 移动  \u00b7  Ctrl-A/E 行首/行尾",
+                    c_dim()));
+    emit_line(paint("Ctrl-K/U 删到行尾/行首  \u00b7  Ctrl-W 删词", c_dim()));
+    emit_line(paint("/ 命令  \u00b7  @ 文件补全  \u00b7  ! bash", c_dim()));
     command_handled = true;
     return;
   }
 
   if (command == "/tools") {
-    emit_line(paint("Enabled tools:", kCyan));
+    emit_line(paint("Enabled tools:", c_accent()));
     if (runtime_.tools == nullptr || runtime_.tools->size() == 0) {
-      emit_line(paint("  (none)", kDim));
+      emit_line(paint("  (none)", c_dim()));
     } else {
       for (const auto& spec : runtime_.tools->specs()) {
-        emit_line(paint("  " + spec.name, kDim));
+        emit_line(paint("  " + spec.name, c_dim()));
       }
     }
     command_handled = true;
@@ -1466,9 +1464,9 @@ void App::submit() {
     if (context::save_project_trust(runtime_.agent_dir, runtime_.cwd, trusted, error)) {
       emit_line(paint(trusted ? "\u2713 project trusted; restart to load project resources"
                               : "\u2713 project untrusted; restart to skip project resources",
-                      kGreen));
+                      c_success()));
     } else {
-      emit_line(paint("\u2717 " + error, kRed));
+      emit_line(paint("\u2717 " + error, c_error()));
     }
     command_handled = true;
     return;
@@ -1477,14 +1475,14 @@ void App::submit() {
   if (text == "/name" || text.rfind("/name ", 0) == 0) {
     if (text == "/name") {
       const std::string current = session_.session_name();
-      emit_line(
-          paint("session name: " + (current.empty() ? std::string{"(unnamed)"} : current), kDim));
+      emit_line(paint("session name: " + (current.empty() ? std::string{"(unnamed)"} : current),
+                      c_dim()));
     } else {
       const std::string name = trim_copy(text.substr(6));
       session_.append_session_info(name);
       emit_line(
           paint(name.empty() ? "\u2713 session name cleared" : "\u2713 session name \u2192 " + name,
-                kGreen));
+                c_success()));
     }
     command_handled = true;
     return;
@@ -1497,21 +1495,21 @@ void App::submit() {
       emit_line(
           paint("当前 thinking: " +
                     std::string{loop_.options().thinking ? loop_.options().thinking_level : "off"},
-                kDim));
-      emit_line(paint("用法: /thinking <off|minimal|low|medium|high|xhigh|max>", kDim));
+                c_dim()));
+      emit_line(paint("用法: /thinking <off|minimal|low|medium|high|xhigh|max>", c_dim()));
     } else if (!is_thinking_level(level)) {
-      emit_line(paint("\u2717 未知 thinking 级别: " + level, kRed));
+      emit_line(paint("\u2717 未知 thinking 级别: " + level, c_error()));
     } else if (level == "off") {
       loop_.options().thinking = false;
       loop_.options().thinking_level = "off";
       session_.append_thinking_level("off");
-      emit_line(paint("\u2713 thinking \u2192 off", kGreen));
+      emit_line(paint("\u2713 thinking \u2192 off", c_success()));
     } else {
       loop_.options().thinking = true;
       loop_.options().thinking_level = level;
       loop_.options().effort = provider_effort(level);
       session_.append_thinking_level(level);
-      emit_line(paint("\u2713 thinking \u2192 " + level, kGreen));
+      emit_line(paint("\u2713 thinking \u2192 " + level, c_success()));
     }
     command_handled = true;
     return;
@@ -1526,14 +1524,14 @@ void App::submit() {
     const auto session_dir = runtime_.options.session_dir.empty() ? cli::default_session_dir()
                                                                   : runtime_.options.session_dir;
     const auto sessions = cli::list_sessions(session_dir, runtime_.cwd);
-    emit_line(paint("当前目录会话（* = 当前）", kDim));
+    emit_line(paint("当前目录会话（* = 当前）", c_dim()));
     std::size_t shown = 0;
     for (auto it = sessions.rbegin(); it != sessions.rend() && shown < 20; ++it, ++shown) {
       const bool current = *it == runtime_.session_path;
       emit_line(paint(std::string{current ? "* " : "  "} + it->filename().native(),
-                      current ? kCyan : kDim));
+                      current ? c_accent() : c_dim()));
     }
-    emit_line(paint("使用 --session <id> 或 /resume 打开会话", kDim));
+    emit_line(paint("使用 --session <id> 或 /resume 打开会话", c_dim()));
     command_handled = true;
     return;
   }
@@ -1565,9 +1563,9 @@ void App::submit() {
     std::string error;
     if (runtime_.switch_model(pattern, "", loop_.options(), selected, error)) {
       model_ = selected.id;
-      emit_line(paint("\u2713 model \u2192 " + selected.provider + "/" + selected.id, kGreen));
+      emit_line(paint("\u2713 model \u2192 " + selected.provider + "/" + selected.id, c_success()));
     } else {
-      emit_line(paint("\u2717 " + error, kRed));
+      emit_line(paint("\u2717 " + error, c_error()));
     }
     command_handled = true;
     return;
@@ -1586,7 +1584,7 @@ void App::submit() {
   if (!command.empty() && command.front() == '!') {
     std::string shell_command = trim_copy(command.substr(1));
     if (shell_command.empty()) {
-      emit_line(paint("\u2717 用法: !<bash command>", kRed));
+      emit_line(paint("\u2717 用法: !<bash command>", c_error()));
       return;
     }
     running_ = true;
@@ -1618,7 +1616,7 @@ void App::submit() {
 void App::run_shell(std::string command) {
   auto* bash = runtime_.tools != nullptr ? runtime_.tools->find("bash") : nullptr;
   if (bash == nullptr) {
-    emit_line(paint("\u2717 bash 工具不可用", kRed));
+    emit_line(paint("\u2717 bash 工具不可用", c_error()));
   } else {
     agent::ToolContext context;
     context.cwd = cwd_;
@@ -1628,9 +1626,9 @@ void App::run_shell(std::string command) {
     const double seconds =
         std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
     emit_line(" " + format_tool_header("bash", agent::Json{{"command", command}}));
-    emit_indented(output_preview(result.text), result.is_error ? kRed : kDim);
+    emit_indented(output_preview(result.text), result.is_error ? c_error() : c_dim());
     ensure_newline();
-    emit_line(paint(" Took " + format_duration(seconds), kDim));
+    emit_line(paint(" Took " + format_duration(seconds), c_dim()));
     ensure_blank_line();
   }
 
@@ -1675,7 +1673,7 @@ void App::render_event(const agent::AgentEvent& event) {
       if (last_delta_channel_ == "text") {
         ensure_newline();
       }
-      emit_indented(event.text, kDim);
+      emit_indented(event.text, c_dim());
       last_delta_channel_ = "thinking";
     }
     break;
@@ -1701,13 +1699,13 @@ void App::render_event(const agent::AgentEvent& event) {
     ensure_newline();
     const bool is_error = event.tool_message.value("isError", false);
     const std::string preview = output_preview(message_text(event.tool_message));
-    emit_indented(preview, is_error ? kRed : kDim);
+    emit_indented(preview, is_error ? c_error() : c_dim());
     ensure_newline();
     const auto details = event.tool_message.find("details");
     if (details != event.tool_message.end() && details->is_object()) {
       const auto wall = details->find("wallTimeSeconds");
       if (wall != details->end() && wall->is_number()) {
-        emit_line(paint(" Took " + format_duration(wall->get<double>()), kDim));
+        emit_line(paint(" Took " + format_duration(wall->get<double>()), c_dim()));
       }
     }
     ensure_blank_line();
@@ -1715,22 +1713,22 @@ void App::render_event(const agent::AgentEvent& event) {
   }
   case Kind::CompactionStart: {
     ensure_newline();
-    emit_line(paint("\u2026 Compacting context (" + event.reason + ")", kDim));
+    emit_line(paint("\u2026 Compacting context (" + event.reason + ")", c_dim()));
     break;
   }
   case Kind::CompactionEnd: {
     ensure_newline();
     if (event.aborted) {
-      emit_line(paint("\u25a0 Compaction aborted", kYellow));
+      emit_line(paint("\u25a0 Compaction aborted", c_warning()));
     } else if (!event.error.empty()) {
       const bool nothing_to_do = event.error.find("无需操作") != std::string::npos;
       emit_line(paint(nothing_to_do ? "\u00b7 " + event.error
                                     : "\u2717 Compaction failed: " + event.error,
-                      nothing_to_do ? kDim : kRed));
+                      nothing_to_do ? c_dim() : c_error()));
     } else {
       emit_line(paint("\u2713 Context compacted: " + std::to_string(event.tokens_before) +
                           " \u2192 " + std::to_string(event.tokens_after),
-                      kGreen));
+                      c_success()));
     }
     break;
   }
@@ -1739,9 +1737,9 @@ void App::render_event(const agent::AgentEvent& event) {
     markdown_.reset();
     ensure_newline();
     if (event.reason == "aborted") {
-      emit_line(paint("\u25a0 Interrupted", kYellow));
+      emit_line(paint("\u25a0 Interrupted", c_warning()));
     } else if (event.reason != "completed") {
-      emit_line(paint("\u2717 " + event.error, kRed));
+      emit_line(paint("\u2717 " + event.error, c_error()));
     }
     break;
   }
@@ -1782,9 +1780,9 @@ int App::run() {
   if (show_startup_) {
     print_startup();
   } else if (!session_note_.empty()) {
-    emit_line(paint(session_note_, kDim));
+    emit_line(paint(session_note_, c_dim()));
   } else {
-    emit_line(paint("Resumed  " + runtime_.session_path.filename().native(), kDim));
+    emit_line(paint("Resumed  " + runtime_.session_path.filename().native(), c_dim()));
   }
   draw_footer();
   if (open_resume_picker_) {

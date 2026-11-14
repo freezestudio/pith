@@ -12,10 +12,6 @@ namespace {
 
 constexpr std::string_view kReset = "\x1b[0m";
 constexpr std::string_view kBold = "\x1b[1m";
-constexpr std::string_view kDim = "\x1b[2m";
-constexpr std::string_view kCyan = "\x1b[36m";
-constexpr std::string_view kGreen = "\x1b[32m";
-constexpr std::string_view kYellow = "\x1b[33m";
 constexpr std::string_view kStrike = "\x1b[9m";
 
 bool all_of_char(std::string_view text, char c) {
@@ -97,21 +93,21 @@ std::string MarkdownRenderer::highlight_code(std::string_view line) const {
   const bool hash_comment = hash_comment_language(code_language_);
   const bool slash_comment = slash_comment_language(code_language_);
   if (hash_comment && trimmed.rfind("#", 0) == 0) {
-    return paint(line, kDim);
+    return paint(line, theme_.dim);
   }
   if (slash_comment && trimmed.rfind("//", 0) == 0) {
-    return paint(line, kDim);
+    return paint(line, theme_.dim);
   }
 
   std::string out;
   std::size_t i = 0;
   while (i < line.size()) {
     if (slash_comment && i + 1 < line.size() && line[i] == '/' && line[i + 1] == '/') {
-      out += paint(line.substr(i), kDim);
+      out += paint(line.substr(i), theme_.dim);
       break;
     }
     if (hash_comment && line[i] == '#') {
-      out += paint(line.substr(i), kDim);
+      out += paint(line.substr(i), theme_.dim);
       break;
     }
     if (line[i] == '"' || line[i] == '\'') {
@@ -128,7 +124,7 @@ std::string MarkdownRenderer::highlight_code(std::string_view line) const {
         }
         ++end;
       }
-      out += paint(line.substr(i, end - i), kGreen);
+      out += paint(line.substr(i, end - i), theme_.success);
       i = end;
       continue;
     }
@@ -138,7 +134,7 @@ std::string MarkdownRenderer::highlight_code(std::string_view line) const {
                                    line[end] == '.' || line[end] == '\'')) {
         ++end;
       }
-      out += paint(line.substr(i, end - i), kYellow);
+      out += paint(line.substr(i, end - i), theme_.warning);
       i = end;
       continue;
     }
@@ -149,7 +145,7 @@ std::string MarkdownRenderer::highlight_code(std::string_view line) const {
       }
       const std::string_view word = line.substr(i, end - i);
       if (is_keyword(word)) {
-        out += paint(word, std::string{kBold} + std::string{kCyan});
+        out += paint(word, std::string{kBold} + theme_.accent);
       } else {
         out += word;
       }
@@ -169,7 +165,7 @@ std::string MarkdownRenderer::render_inline(std::string_view text) const {
     if (text[i] == '`') {
       const std::size_t end = text.find('`', i + 1);
       if (end != std::string_view::npos) {
-        out += paint(text.substr(i + 1, end - i - 1), kCyan);
+        out += paint(text.substr(i + 1, end - i - 1), theme_.accent);
         i = end + 1;
         continue;
       }
@@ -195,8 +191,8 @@ std::string MarkdownRenderer::render_inline(std::string_view text) const {
       if (mid != std::string_view::npos) {
         const std::size_t end = text.find(')', mid + 2);
         if (end != std::string_view::npos) {
-          out += paint(text.substr(i + 1, mid - i - 1), kCyan);
-          out += paint(" (" + std::string{text.substr(mid + 2, end - mid - 2)} + ")", kDim);
+          out += paint(text.substr(i + 1, mid - i - 1), theme_.accent);
+          out += paint(" (" + std::string{text.substr(mid + 2, end - mid - 2)} + ")", theme_.dim);
           i = end + 1;
           continue;
         }
@@ -218,7 +214,7 @@ std::string MarkdownRenderer::render_line(std::string_view line) const {
 
   const std::string_view trimmed = trim_left(line);
   if (trimmed.rfind("```", 0) == 0) {
-    return " " + paint(trimmed, kDim) + "\n";
+    return " " + paint(trimmed, theme_.dim) + "\n";
   }
   if (in_code_) {
     return "  " + highlight_code(line) + "\n";
@@ -229,13 +225,13 @@ std::string MarkdownRenderer::render_line(std::string_view line) const {
     ++hashes;
   }
   if (hashes > 0 && hashes <= 6 && hashes < trimmed.size() && trimmed[hashes] == ' ') {
-    return " " +
-           paint(trim_left(trimmed.substr(hashes + 1)), std::string{kBold} + std::string{kCyan}) +
-           "\n";
+    const std::string code =
+        (theme_.bold_headings ? std::string{kBold} : std::string{}) + theme_.accent;
+    return " " + paint(trim_left(trimmed.substr(hashes + 1)), code) + "\n";
   }
 
   if (trimmed.rfind(">", 0) == 0) {
-    return " " + paint(trimmed, kDim) + "\n";
+    return " " + paint(trimmed, theme_.dim) + "\n";
   }
   if (trimmed.size() >= 3 &&
       (all_of_char(trimmed, '-') || all_of_char(trimmed, '*') || all_of_char(trimmed, '_'))) {
@@ -243,14 +239,14 @@ std::string MarkdownRenderer::render_line(std::string_view line) const {
     for (int i = 0; i < 24; ++i) {
       rule += "\u2500";
     }
-    return " " + paint(rule, kDim) + "\n";
+    return " " + paint(rule, theme_.dim) + "\n";
   }
 
   const std::size_t indent = leading_spaces(line);
   std::string prefix(1 + indent, ' ');
   if (trimmed.size() >= 2 && (trimmed[0] == '-' || trimmed[0] == '*' || trimmed[0] == '+') &&
       trimmed[1] == ' ') {
-    return prefix + paint(std::string(1, trimmed[0]), kCyan) + " " +
+    return prefix + paint(std::string(1, trimmed[0]), theme_.accent) + " " +
            render_inline(trimmed.substr(2)) + "\n";
   }
   std::size_t digits = 0;
@@ -260,7 +256,7 @@ std::string MarkdownRenderer::render_line(std::string_view line) const {
   }
   if (digits > 0 && digits + 1 < trimmed.size() && trimmed[digits] == '.' &&
       trimmed[digits + 1] == ' ') {
-    return prefix + paint(trimmed.substr(0, digits + 1), kCyan) + " " +
+    return prefix + paint(trimmed.substr(0, digits + 1), theme_.accent) + " " +
            render_inline(trimmed.substr(digits + 2)) + "\n";
   }
 

@@ -3,11 +3,13 @@
 #include "tui/key_parser.hpp"
 #include "tui/line_editor.hpp"
 #include "tui/markdown.hpp"
+#include "tui/theme.hpp"
 
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -191,6 +193,38 @@ void test_markdown() {
   check(code.find("\x1b[2m") != std::string::npos, "markdown: 注释着色");
 }
 
+void test_theme() {
+  using pi::tui::ansi_for_color;
+  using pi::tui::builtin_theme;
+  using pi::tui::find_theme;
+  using pi::tui::load_theme_file;
+
+  check(builtin_theme("dark").accent == "\x1b[36m", "theme: dark accent");
+  check(builtin_theme("light").accent == "\x1b[34m", "theme: light accent");
+  check(ansi_for_color("brightGreen") == "\x1b[92m", "theme: color name");
+  check(ansi_for_color("default").empty(), "theme: default");
+  check(ansi_for_color("\x1b[36m") == "\x1b[36m", "theme: raw ansi");
+
+  const auto dir = std::filesystem::temp_directory_path() /
+                   ("pith-theme-test-" +
+                    std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+  std::filesystem::create_directories(dir / "agent" / "themes");
+  {
+    std::ofstream out(dir / "agent" / "themes" / "custom.json", std::ios::binary);
+    out << R"({"name":"custom","extends":"light","colors":{"accent":"red","success":"brightGreen"},"boldHeadings":false})";
+  }
+  std::string error;
+  const auto theme = load_theme_file(dir / "agent" / "themes" / "custom.json", error);
+  check(theme.has_value() && theme->name == "custom", "theme: 加载");
+  check(theme.has_value() && theme->accent == "\x1b[31m", "theme: 覆盖 accent");
+  check(theme.has_value() && theme->success == "\x1b[92m", "theme: 覆盖 success");
+  check(theme.has_value() && !theme->bold_headings, "theme: boldHeadings");
+  const auto found = find_theme("custom", dir / "agent", {}, false, error);
+  check(found.has_value() && found->name == "custom", "theme: find_theme");
+  std::error_code ec;
+  std::filesystem::remove_all(dir, ec);
+}
+
 void test_completion() {
   pi::context::Resources resources;
   resources.templates.push_back(
@@ -340,6 +374,7 @@ int main() {
   test_editor_history();
   test_key_parser();
   test_markdown();
+  test_theme();
   test_completion();
   test_file_index();
   test_format();

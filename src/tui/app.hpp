@@ -13,6 +13,7 @@
 #include "tui/line_editor.hpp"
 #include "tui/markdown.hpp"
 #include "tui/terminal.hpp"
+#include "tui/theme.hpp"
 
 #include <atomic>
 #include <filesystem>
@@ -35,7 +36,7 @@ public:
       context::Resources resources, std::string model, std::filesystem::path cwd,
       std::string initial_prompt = {}, bool open_resume_picker = false, bool show_startup = true,
       std::string session_note = {}, bool fullscreen = false,
-      std::vector<provider::Json> initial_images = {});
+      std::vector<provider::Json> initial_images = {}, Theme theme = builtin_theme("dark"));
   ~App();
 
   App(const App&) = delete;
@@ -93,6 +94,12 @@ private:
   [[nodiscard]] std::string status_line() const;
   [[nodiscard]] std::size_t usable_width() const;
   [[nodiscard]] std::string paint(std::string_view text, const char* code) const;
+  [[nodiscard]] const char* c_dim() const { return theme_.dim.c_str(); }
+  [[nodiscard]] const char* c_accent() const { return theme_.accent.c_str(); }
+  [[nodiscard]] const char* c_success() const { return theme_.success.c_str(); }
+  [[nodiscard]] const char* c_error() const { return theme_.error.c_str(); }
+  [[nodiscard]] const char* c_warning() const { return theme_.warning.c_str(); }
+  [[nodiscard]] const char* c_tool() const { return theme_.tool.c_str(); }
 
   agent::AgentLoop& loop_;
   session::Session& session_;
@@ -102,6 +109,7 @@ private:
   std::filesystem::path cwd_;
   std::string initial_prompt_;
   std::vector<provider::Json> pending_images_;
+  Theme theme_;
   std::string last_delta_channel_;
 
   RawTerminal terminal_;

@@ -25,6 +25,7 @@ pi（https://pi.dev）核心功能的 C++ 移植版。可执行文件名为 `pit
 - [x] settings / project trust（settings.json 默认模型/thinking、trust.json、`--approve`、`/trust`）
 - [x] JSON 扩展（自定义工具、斜杠命令、before/after tool hooks、trust 门控）
 - [x] 图片输入（CLI `@image`、TUI `/image`、read 图片、vision provider image block，含单测与真实编码验证）
+- [x] TUI 主题（built-in dark/light、JSON 主题、`--theme/--use-theme`、settings/trust）
 - [x] CLI（print / json、`@file`、会话续写、`-r` 会话选择器、SIGINT 中止）
 - [x] CLI / RPC 导出（`--export`、RPC `export_html`，自包含 HTML）
 - [x] RPC 模式（JSONL stdio，prompt/steer/abort/会话切换/fork/clone/bash/export，含单测与真实冒烟）
@@ -71,6 +72,7 @@ TUI 详见 `docs/12-tui模块.md`：`--mode tui`（无 prompt 的终端默认进
 模型与资源详见 `docs/16-models与资源.md`。
 MCP 详见 `docs/17-mcp模块.md`。
 扩展详见 `docs/18-extensions模块.md`。
+主题详见 `docs/19-theme模块.md`。
 与 pi 1.5.2 的功能对照与后续路线见 `docs/13-与pi对照与开发路线图.md`。
 
 `cmake/Dependencies.cmake` 默认通过 `PICPP_GITHUB_MIRROR` 走镜像拉取 stdexec。

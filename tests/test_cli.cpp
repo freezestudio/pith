@@ -214,6 +214,11 @@ void test_thinking_and_files() {
   check(result.options.extension_paths.size() == 2, "args: --extension");
   result = parse({"--no-extensions"});
   check(!result.options.load_extensions, "args: --no-extensions");
+  result = parse({"--theme", "a.json", "--use-theme", "custom"});
+  check(result.options.theme_paths.size() == 1 && result.options.use_theme == "custom",
+        "args: theme");
+  result = parse({"--no-themes"});
+  check(!result.options.load_themes, "args: --no-themes");
 }
 
 void test_file_args_expand() {

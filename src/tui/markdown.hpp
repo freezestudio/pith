@@ -3,6 +3,8 @@
 // 轻量 Markdown 渲染：标题、列表、引用、围栏代码、粗体、行内代码、链接、删除线。
 // 逐行缓冲；不完整行在 flush() 时输出。纯逻辑，便于单测。
 
+#include "tui/theme.hpp"
+
 #include <string>
 #include <string_view>
 
@@ -13,6 +15,7 @@ public:
   explicit MarkdownRenderer(bool color = true) : color_(color) {}
 
   void set_color(bool color) noexcept { color_ = color; }
+  void set_theme(const Theme& theme) { theme_ = theme; }
 
   // 追加文本，返回已经完成的渲染行（含换行）。
   [[nodiscard]] std::string feed(std::string_view text);
@@ -32,6 +35,7 @@ private:
   bool in_code_ = false;
   std::string code_language_;
   std::string pending_;
+  Theme theme_;
 };
 
 } // namespace pi::tui

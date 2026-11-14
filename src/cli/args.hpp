@@ -71,6 +71,9 @@ struct Options {
   std::vector<std::string> prompt_template_paths;
   std::vector<std::string> extension_paths;
   bool load_extensions = true;
+  std::string use_theme;
+  std::vector<std::string> theme_paths;
+  bool load_themes = true;
   bool thinking = true;
   // 用户是否显式指定了 thinking（--thinking/--effort/--no-thinking）。
   bool thinking_set = false;

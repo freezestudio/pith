@@ -5,12 +5,75 @@
 #include "cli/runtime.hpp"
 #include "tui/app.hpp"
 #include "tui/terminal.hpp"
+#include "tui/theme.hpp"
 
+#include <algorithm>
 #include <cstdio>
 #include <exception>
+#include <filesystem>
 #include <string>
+#include <vector>
 
 namespace pi::tui {
+
+namespace {
+
+Theme resolve_theme(const cli::Options& options, const cli::Runtime& runtime) {
+  std::string error;
+  const std::string name = !options.use_theme.empty()
+                               ? options.use_theme
+                               : (runtime.settings.theme.empty() ? "dark" : runtime.settings.theme);
+
+  for (const auto& raw : options.theme_paths) {
+    std::filesystem::path path{raw};
+    std::error_code ec;
+    if (std::filesystem::is_regular_file(path, ec)) {
+      if (auto theme = load_theme_file(path, error)) {
+        return *theme;
+      }
+      std::fprintf(stderr, "pith: %s\n", error.c_str());
+      continue;
+    }
+    if (std::filesystem::is_directory(path, ec)) {
+      std::vector<std::filesystem::path> files;
+      for (const auto& item : std::filesystem::directory_iterator(
+               path, std::filesystem::directory_options::skip_permission_denied, ec)) {
+        if (item.is_regular_file() && item.path().extension() == ".json") {
+          files.push_back(item.path());
+        }
+      }
+      std::sort(files.begin(), files.end());
+      if (!options.use_theme.empty()) {
+        files.erase(std::remove_if(files.begin(), files.end(),
+                                   [&](const std::filesystem::path& file) {
+                                     return file.stem() != options.use_theme;
+                                   }),
+                    files.end());
+      }
+      if (!files.empty()) {
+        if (auto theme = load_theme_file(files.front(), error)) {
+          return *theme;
+        }
+        std::fprintf(stderr, "pith: %s\n", error.c_str());
+      }
+      continue;
+    }
+    std::fprintf(stderr, "pith: 主题路径不存在: %s\n", raw.c_str());
+  }
+
+  if (options.load_themes) {
+    if (auto theme =
+            find_theme(name, runtime.agent_dir, runtime.cwd, runtime.project_trusted, error)) {
+      return *theme;
+    }
+    if (name != "dark" && name != "light") {
+      std::fprintf(stderr, "pith: %s\n", error.c_str());
+    }
+  }
+  return builtin_theme(name);
+}
+
+} // namespace
 
 int run(const cli::Options& options) {
   if (!stdin_is_tty() || !stdout_is_tty()) {
@@ -73,7 +136,7 @@ int run(const cli::Options& options) {
 
     App app(loop, *runtime->session, *runtime, runtime->resources, runtime->model.id, runtime->cwd,
             std::move(initial_prompt), open_resume_picker, first, std::move(note), fullscreen,
-            std::move(initial_images));
+            std::move(initial_images), resolve_theme(current, *runtime));
     const int code = app.run();
 
     const App::SessionRequest request = app.take_session_request();

@@ -174,6 +174,30 @@ ParseResult parse_args(int argc, char** argv) {
       options.load_extensions = false;
       continue;
     }
+    {
+      std::string text;
+      int theme_match = take_value("--theme", text);
+      if (theme_match != 0) {
+        if (theme_match < 0) {
+          return result;
+        }
+        options.theme_paths.push_back(text);
+        continue;
+      }
+    }
+    {
+      int theme_match = take_value("--use-theme", options.use_theme);
+      if (theme_match != 0) {
+        if (theme_match < 0) {
+          return result;
+        }
+        continue;
+      }
+    }
+    if (arg == "--no-themes") {
+      options.load_themes = false;
+      continue;
+    }
     if (arg == "--no-prompt-templates" || arg == "-np") {
       options.load_prompt_templates = false;
       continue;
@@ -588,6 +612,9 @@ std::string help_text() {
   --no-skills, -ns        关闭 skills 发现
   --extension, -e <path>  加载 JSON 扩展（文件/目录，可重复）
   --no-extensions, -ne    关闭扩展发现
+  --theme <path>          加载主题文件/目录（可重复）
+  --use-theme <name>      选择主题名（dark/light/自定义）
+  --no-themes             关闭主题目录发现
   --prompt-template <path> 加载 prompt 模板（可重复）
   --no-prompt-templates, -np
                           关闭模板发现
