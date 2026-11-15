@@ -72,6 +72,18 @@ std::string flatten_paste(std::string_view text) {
 
 } // namespace
 
+bool KeyParser::awaiting_escape() const noexcept {
+  return pending_.size() == 1 && static_cast<unsigned char>(pending_[0]) == 0x1B;
+}
+
+std::vector<Key> KeyParser::flush_pending() {
+  if (!awaiting_escape()) {
+    return {};
+  }
+  pending_.clear();
+  return {Key{Kind::Escape, {}}};
+}
+
 std::vector<Key> KeyParser::feed(std::string_view bytes) {
   pending_.append(bytes);
 

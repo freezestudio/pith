@@ -4,6 +4,7 @@
 #include "context/compaction.hpp"
 #include "session/export_html.hpp"
 #include "tui/clipboard.hpp"
+#include "tui/component.hpp"
 #include "tui/external_editor.hpp"
 #include "util/image.hpp"
 #include "util/utf8.hpp"
@@ -385,9 +386,9 @@ void App::erase_footer_locked() {
 
 std::vector<std::string> App::footer_lines(std::size_t width, std::size_t& cursor_column,
                                            std::vector<FooterHit>* hits) {
-  std::vector<std::string> lines;
+  StackComponent root;
   const auto push = [&](std::string line, FooterHit hit = {}) {
-    lines.push_back(std::move(line));
+    root.add(std::make_unique<TextComponent>(std::move(line)));
     if (hits != nullptr) {
       hits->push_back(hit);
     }
@@ -399,31 +400,56 @@ std::vector<std::string> App::footer_lines(std::size_t width, std::size_t& curso
   }
   push(paint(rule, c_dim()));
 
-  const std::string& text = editor_.text();
-  const std::size_t cursor = editor_.cursor();
-  const bool steering = running_ && steerable_.load(std::memory_order_relaxed);
-  const std::string prefix = steering ? std::string{"\u21b3"} : std::string{" "};
-  const std::size_t prefix_width = pi::utf8::display_width(prefix);
-  const std::size_t available = width > prefix_width ? width - prefix_width : 1;
-
-  std::size_t start = 0;
-  while (start < cursor && pi::utf8::display_width(
-                               std::string_view{text}.substr(start, cursor - start)) >= available) {
-    start = pi::utf8::next_codepoint(text, start);
-  }
-  std::size_t end = start;
-  std::size_t used = 0;
-  while (end < text.size()) {
-    const auto decoded = pi::utf8::decode(text, end);
-    const std::size_t cell = static_cast<std::size_t>(pi::utf8::codepoint_width(decoded.codepoint));
-    if (used + cell > available) {
-      break;
+  if (search_.active) {
+    const std::string count = search_.matches.empty() ? "0/0"
+                                                      : std::to_string(search_.selected + 1) + "/" +
+                                                            std::to_string(search_.matches.size());
+    const std::string query_line = " Find: " + search_.query + "  (" + count + ")";
+    push(paint(clip_display(query_line, width), c_accent()));
+    cursor_column = std::min(width, pi::utf8::display_width(" Find: " + search_.query));
+    if (!search_.query.empty() && search_.matches.empty()) {
+      push(paint("  (no matches)", c_dim()));
     }
-    used += cell;
-    end += decoded.length;
+    const std::size_t visible = std::min<std::size_t>(search_.matches.size(), 6);
+    const std::size_t first = search_.selected >= visible ? search_.selected - visible + 1 : 0;
+    for (std::size_t i = first; i < first + visible && i < search_.matches.size(); ++i) {
+      const auto& match = search_.matches[i];
+      const bool selected = i == search_.selected;
+      std::string line = std::string{" "} + (selected ? "\u2192 " : "  ") + " " +
+                         std::to_string(match.line + 1) + ": " + match.preview;
+      push(paint(clip_display(line, width), selected ? c_accent() : c_dim()));
+    }
+    push(paint(rule, c_dim()));
+  } else {
+    const std::string& text = editor_.text();
+    const std::size_t cursor = editor_.cursor();
+    const bool steering = running_ && steerable_.load(std::memory_order_relaxed);
+    const std::string prefix = steering ? std::string{"\u21b3"} : std::string{" "};
+    const std::size_t prefix_width = pi::utf8::display_width(prefix);
+    const std::size_t available = width > prefix_width ? width - prefix_width : 1;
+
+    std::size_t start = 0;
+    while (start < cursor && pi::utf8::display_width(std::string_view{text}.substr(
+                                 start, cursor - start)) >= available) {
+      start = pi::utf8::next_codepoint(text, start);
+    }
+    std::size_t end = start;
+    std::size_t used = 0;
+    while (end < text.size()) {
+      const auto decoded = pi::utf8::decode(text, end);
+      const std::size_t cell =
+          static_cast<std::size_t>(pi::utf8::codepoint_width(decoded.codepoint));
+      if (used + cell > available) {
+        break;
+      }
+      used += cell;
+      end += decoded.length;
+    }
+    push(prefix + std::string{text.substr(start, end - start)});
+    push(paint(rule, c_dim()));
+    cursor_column = prefix_width +
+                    pi::utf8::display_width(std::string_view{text}.substr(start, cursor - start));
   }
-  push(prefix + std::string{text.substr(start, end - start)});
-  push(paint(rule, c_dim()));
 
   if (!completion_.items.empty()) {
     const std::size_t visible = std::min<std::size_t>(completion_.items.size(), 6);
@@ -547,8 +573,8 @@ std::vector<std::string> App::footer_lines(std::size_t width, std::size_t& curso
   }
   push(std::move(status));
 
-  cursor_column =
-      prefix_width + pi::utf8::display_width(std::string_view{text}.substr(start, cursor - start));
+  std::vector<std::string> lines;
+  root.render(width, lines);
   return lines;
 }
 
@@ -658,7 +684,14 @@ void App::render_fullscreen() {
     } else if (index == fullscreen_lines_.size() && has_pending) {
       line = fullscreen_pending_;
     }
-    std::cout << "\x1b[" << (row + 1) << ";1H\x1b[2K" << crop_ansi(line, width);
+    std::string rendered{line};
+    if (search_.active && !search_.matches.empty() && search_.selected < search_.matches.size() &&
+        search_.matches[search_.selected].line == index) {
+      const auto& match = search_.matches[search_.selected];
+      rendered =
+          highlight_ansi_span(rendered, match.start_col, match.end_col, "\x1b[7m", "\x1b[27m");
+    }
+    std::cout << "\x1b[" << (row + 1) << ";1H\x1b[2K" << crop_ansi(rendered, width);
   }
   for (std::size_t i = 0; i < footer.size(); ++i) {
     std::cout << "\x1b[" << (viewport + 1 + i) << ";1H\x1b[2K" << crop_ansi(footer[i], width);
@@ -1091,6 +1124,13 @@ void App::handle_idle_key(const Key& key) {
     }
   }
 
+  if (match("app.search") && editor_.empty()) {
+    if (fullscreen_) {
+      open_search("");
+    }
+    return;
+  }
+
   if (key.kind == Kind::Char) {
     editor_.insert(key.text);
     refresh_completion();
@@ -1418,6 +1458,10 @@ void App::handle_key(const Key& key) {
     handle_mouse(key.mouse);
     return;
   }
+  if (search_.active) {
+    handle_search_key(key);
+    return;
+  }
   if (permission_pending_.load(std::memory_order_relaxed)) {
     handle_permission_key(key);
     return;
@@ -1438,6 +1482,117 @@ void App::handle_key(const Key& key) {
     return;
   }
   handle_idle_key(key);
+}
+
+void App::open_search(std::string initial) {
+  if (!fullscreen_) {
+    emit_line(
+        paint("transcript 搜索仅支持 fullscreen 模式（regular 请用终端回滚搜索）", c_warning()));
+    ensure_blank_line();
+    draw_footer();
+    return;
+  }
+  completion_ = CompletionState{};
+  model_picker_.active = false;
+  session_picker_.active = false;
+  tree_picker_.active = false;
+  search_.active = true;
+  search_.query = std::move(initial);
+  search_.selected = 0;
+  update_search();
+  jump_to_search();
+  render_fullscreen();
+}
+
+void App::close_search() {
+  search_ = SearchState{};
+  render_fullscreen();
+}
+
+void App::update_search() {
+  search_.matches = search_transcript(fullscreen_lines_, search_.query);
+  if (search_.matches.empty()) {
+    search_.selected = 0;
+  } else if (search_.selected >= search_.matches.size()) {
+    search_.selected = search_.matches.size() - 1;
+  }
+}
+
+void App::jump_to_search() {
+  if (search_.matches.empty()) {
+    scroll_offset_ = 0;
+    return;
+  }
+  const std::size_t line = search_.matches[search_.selected].line;
+  const std::size_t height = terminal_height();
+  // footer 行数：两条分隔线 + 查询行 + 最多 6 条结果 + cwd + status。
+  const std::size_t footer_height = 4 + std::min<std::size_t>(search_.matches.size(), 6) + 1;
+  const std::size_t viewport = height > footer_height ? height - footer_height : 1;
+  const std::size_t total = fullscreen_lines_.size();
+  const std::size_t max_start = total > viewport ? total - viewport : 0;
+  std::size_t start = line > viewport / 2 ? line - viewport / 2 : 0;
+  start = std::min(start, max_start);
+  scroll_offset_ = max_start > start ? max_start - start : 0;
+}
+
+void App::move_search(int delta) {
+  if (search_.matches.empty()) {
+    return;
+  }
+  const auto size = static_cast<long long>(search_.matches.size());
+  auto index = static_cast<long long>(search_.selected) + delta;
+  index %= size;
+  if (index < 0) {
+    index += size;
+  }
+  search_.selected = static_cast<std::size_t>(index);
+  jump_to_search();
+  render_fullscreen();
+}
+
+void App::handle_search_key(const Key& key) {
+  if (key.kind == Key::Kind::Char) {
+    search_.query += key.text;
+    search_.selected = 0;
+    update_search();
+    jump_to_search();
+    render_fullscreen();
+    return;
+  }
+  if (key.kind == Key::Kind::Backspace) {
+    if (!search_.query.empty()) {
+      const std::size_t previous = pi::utf8::prev_codepoint(search_.query, search_.query.size());
+      search_.query.erase(previous);
+      search_.selected = 0;
+      update_search();
+      jump_to_search();
+      render_fullscreen();
+    }
+    return;
+  }
+  if (key.kind == Key::Kind::CtrlU) {
+    search_.query.clear();
+    search_.selected = 0;
+    update_search();
+    jump_to_search();
+    render_fullscreen();
+    return;
+  }
+  if (key.kind == Key::Kind::Down || key.kind == Key::Kind::Tab) {
+    move_search(1);
+    return;
+  }
+  if (key.kind == Key::Kind::Up) {
+    move_search(-1);
+    return;
+  }
+  if (key.kind == Key::Kind::Enter || key.kind == Key::Kind::CtrlN) {
+    move_search(1);
+    return;
+  }
+  if (key.kind == Key::Kind::Escape || key.kind == Key::Kind::CtrlC) {
+    close_search();
+  }
 }
 
 bool App::confirm_tool_call(const std::string& tool, const provider::Json& args,
@@ -1963,6 +2118,16 @@ void App::submit() {
     return;
   }
 
+  if (command == "/search" || command.rfind("/search ", 0) == 0) {
+    if (!fullscreen_) {
+      emit_line(paint("\u2717 transcript 搜索仅支持 fullscreen 模式", c_error()));
+    } else {
+      open_search(command.size() > 8 ? trim_copy(command.substr(8)) : "");
+    }
+    command_handled = true;
+    return;
+  }
+
   if (command == "/export" || command.rfind("/export ", 0) == 0) {
     std::string raw = command.size() > 7 ? trim_copy(command.substr(7)) : std::string{};
     if (!raw.empty() && (raw.front() == '"' || raw.front() == '\'')) {
@@ -2019,6 +2184,7 @@ void App::submit() {
     emit_line(paint("Ctrl-O 展开/折叠工具输出  \u00b7  Ctrl-X 复制上一条回复", c_dim()));
     emit_line(paint("/ 命令  \u00b7  @ 文件补全  \u00b7  ! bash", c_dim()));
     emit_line(paint("运行中 Enter 发送 steering  \u00b7  Ctrl-C/Esc 中止", c_dim()));
+    emit_line(paint("Ctrl-F（空输入）或 /search 搜索 fullscreen transcript", c_dim()));
     if (fullscreen_) {
       emit_line(paint(
           "fullscreen：PgUp/PgDn 或滚轮翻阅  \u00b7  点击选择器条目  \u00b7  点击内容回到最新",
@@ -2583,12 +2749,22 @@ int App::run() {
       break;
     }
 
-    const int ready = ::poll(fds, 2, -1);
+    // 单独 ESC 无法立即区分序列；短超时后按 Escape 处理。
+    const int ready = ::poll(fds, 2, parser_.awaiting_escape() ? 50 : -1);
     if (ready < 0) {
       if (errno == EINTR) {
         continue;
       }
       break;
+    }
+    if (ready == 0) {
+      for (const Key& key : parser_.flush_pending()) {
+        handle_key(key);
+        if (quit_) {
+          break;
+        }
+      }
+      continue;
     }
 
     if ((fds[1].revents & POLLIN) != 0) {

@@ -64,6 +64,9 @@ struct Key {
 class KeyParser {
 public:
   [[nodiscard]] std::vector<Key> feed(std::string_view bytes);
+  // 单独的 ESC 需要等后续字节才能区分序列；主循环在短超时后调用 flush。
+  [[nodiscard]] bool awaiting_escape() const noexcept;
+  [[nodiscard]] std::vector<Key> flush_pending();
 
 private:
   std::string pending_;

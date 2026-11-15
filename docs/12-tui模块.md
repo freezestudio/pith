@@ -120,7 +120,7 @@ agent 运行期间输入区仍然可编辑（regular 模式会临时接管底部
 | `Ctrl-C` | 空闲：清空输入；运行中：中止当前轮（steering 已排队时同样中止） |
 | `Ctrl-D` | 空输入时退出；否则删除光标处字符 |
 | `←` / `→` | 左右移动（UTF-8 安全） |
-| `Ctrl-B` / `Ctrl-F` | 同左/右 |
+| `Ctrl-B` / `Ctrl-F` | 同左/右；输入为空时 `Ctrl-F` 打开 transcript 搜索 |
 | `Home` / `End`、`Ctrl-A` / `Ctrl-E` | 行首/行尾 |
 | `Backspace` / `Delete` | 删除前/后一个码点 |
 | `Ctrl-K` / `Ctrl-U` | 删到行尾/行首 |
@@ -130,6 +130,7 @@ agent 运行期间输入区仍然可编辑（regular 模式会临时接管底部
 | `Ctrl-G` | 用 `$VISUAL`/`$EDITOR` 编辑当前输入 |
 | `Ctrl-X` | 复制上一条 assistant 文本到剪贴板（失败时 OSC 52） |
 | `Ctrl-O` | 展开/折叠最后一条工具输出（fullscreen 可折叠；regular 仅追加） |
+| `/search [query]` | fullscreen transcript 搜索；↑/↓ 或 Enter 跳转，Esc 关闭 |
 | `/image <path>` | 附加图片到下一轮（视觉模型） |
 | `Tab` / `Esc` | 应用补全 / 关闭补全 |
 | `PgUp` / `PgDn` | fullscreen 模式翻阅 transcript |
@@ -203,7 +204,9 @@ src/tui/
 ├── key_parser.{hpp,cpp}   字节流 → 按键（CSI、bracketed paste、UTF-8 分片）
 ├── line_editor.{hpp,cpp}  纯逻辑单行编辑器 + 历史
 ├── completion.{hpp,cpp}   `/` 命令与 `@` 文件补全（纯逻辑，可单测）
-├── format.{hpp,cpp}       状态栏、工具标题、耗时（纯逻辑，可单测）
+├── format.{hpp,cpp}       状态栏、工具标题、diff 预览（纯逻辑，可单测）
+├── component.hpp          最小组件树（Text/Spacer/Stack，footer 与 overlay 复用）
+├── search.{hpp,cpp}       transcript 搜索、ANSI strip/高亮（纯逻辑，可单测）
 ├── app.{hpp,cpp}          main-screen 渲染、线程、信号、输入循环
 └── run.cpp                模式入口
 ```
@@ -215,7 +218,21 @@ src/tui/
 - SIGWINCH/SIGTERM/SIGHUP 通过自管道唤醒，信号处理函数只做 `write` 与原子标记。
 - 退出时中止在跑任务、join 工作线程、清空输入区、恢复 termios。
 
-## 六、渲染策略
+## 六、组件树与搜索
+
+footer 由 `StackComponent` 组合 `TextComponent`（分隔线、输入/搜索行、补全/选择器、
+权限提示、cwd、状态栏）生成；overlay 与权限提示走同一棵树。transcript 仍是逐行
+scrollback，组件树不接管历史输出。
+
+fullscreen 搜索：
+
+- `Ctrl-F`（输入为空）或 `/search [query]` 打开；query 支持 UTF-8、退格、Ctrl-U。
+- 结果按行匹配，显示行号与去 ANSI 的预览；↑/↓ 或 Enter 循环选择。
+- 选中项会滚动到视口中央并用 reverse video 高亮；Esc 关闭。
+- 搜索索引在每次 query 变化时重建（`fullscreen_lines_` 变化后重新搜索即可）。
+- regular 模式不支持（终端自身回滚搜索更合适）。
+
+## 七、渲染策略
 
 - 流式文本按行做轻量 Markdown 渲染：标题、列表（含嵌套缩进）、引用、围栏代码、
   粗体、行内代码、删除线、链接、pipe 表格（宽度对齐、CJK 宽度、自动换行）。
@@ -229,7 +246,7 @@ src/tui/
   输入区会实时重绘，regular 模式默认仍只在空闲时刷新。
 - `NO_COLOR` 环境变量可关闭 ANSI 颜色。
 
-## 七、测试
+## 八、测试
 
 ```bash
 ctest --test-dir build --output-on-failure
@@ -238,7 +255,8 @@ ctest --test-dir build --output-on-failure
 
 离线用例覆盖：ASCII/UTF-8 插入与退格、跨码点移动、词移动、删词、历史、CSI 按键
 （含 PgUp/PgDn）、UTF-8 分片、bracketed paste、`set_text`、`/`/`@` 补全检测与过滤、
-文件索引、状态栏（token/cache hit/成本/上下文）、diff 预览、工具标题与耗时、
+文件索引、状态栏（token/cache hit/成本/上下文）、diff 预览、组件树渲染、
+transcript 搜索（ANSI strip、CJK 列、高亮）、工具标题与耗时、
 Markdown（表格/嵌套列表/代码着色）。
 
 真实终端冒烟（`tmux` / `script` 分配 pty）：
@@ -257,24 +275,25 @@ tmux capture-pane -p -t pi
 `STEER-ACK` 正常，token/cost 统计更新；运行中用 `Tab` 补全 `/mcp__fake__greet` 并
 发送，second request 含 MCP prompt 展开后的文本。
 
-2026-11-15 实测（同一 pty 环境）：bash 工具流式输出逐行出现且不重复；
+2026-11-15 实测（同一 pty 环境）：fullscreen `Ctrl-F`/`/search` 打开搜索、
+结果跳转与 Esc 关闭；单按 Esc 在 50ms 超时后生效；bash 工具流式输出逐行出现且不重复；
 edit 成功显示 `@@`/`-`/`+` diff；settings `permissions.tools.bash=ask` 时
 footer 出现确认提示，`y` 后执行、`n`/`Esc` 拒绝；RPC `permission_request` +
 `permission_response` 同样通过。
 
-## 八、限制
+## 九、限制
 
 - regular 模式运行中默认不保持 footer；开始输入 steering 后临时显示并持续重绘。
   fullscreen 模式底部 footer 固定。
 - regular 模式终端 resize 后旧输入区可能留下少量分隔线残影；fullscreen 无此问题。
-- 没有 transcript 搜索、图片预览、多行编辑与 LaTeX；鼠标、主题、diff/工具渲染已支持。
+- 没有图片预览、多行编辑与 LaTeX；transcript 搜索仅支持 fullscreen（regular 用终端回滚搜索）。
 - 运行中 steering 只支持单行文本；图片附件与内置斜杠命令（`/model` 等）需等本轮结束。
   运行中按 `/` 只会作为普通文本或 prompt 模板展开，不会执行内置命令。
 - 不支持多行编辑；粘贴内容折叠为单行。
 - 不做完整 Markdown（表格合并单元格、脚注、LaTeX 等仍不支持）。
 - 斜杠命令：`/exit`、`/model`（选择器）、`/thinking`、`/compact`、`/session`、
   `/tools`、`/image`、`/trust`、`/resume`、`/new`、`/fork`、`/name`、`/tree`、
-  `/hotkeys`，以及 skills 与 prompt templates。
+  `/search`、`/hotkeys`，以及 skills、prompt templates 与 MCP prompts。
 - 会话可通过 `/resume`、`/new`、`/fork`/`/clone`（或启动时 `-r`）切换；
   `/tree` 支持分支切换并生成 branch summary。
 - 暂不支持 Windows ConPTY；目标平台为 Linux/macOS 终端与 tmux。

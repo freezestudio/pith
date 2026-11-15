@@ -77,6 +77,7 @@ add_library(pi_core STATIC
   src/tui/app.cpp
   src/tui/clipboard.cpp
   src/tui/completion.cpp
+  src/tui/search.cpp
   src/tui/external_editor.cpp
   src/tui/format.cpp
   src/tui/key_parser.cpp

@@ -17,6 +17,7 @@ using Json = provider::Json;
 const std::unordered_set<std::string>& known_actions() {
   static const std::unordered_set<std::string> actions = {
       "app.clear",
+      "app.search",
       "app.editor.external",
       "app.exit",
       "app.interrupt",
@@ -69,6 +70,7 @@ std::string lower_trim(std::string_view text) {
 
 Keybindings::Keybindings() {
   set("app.clear", {"ctrl+c"});
+  set("app.search", {"ctrl+f"});
   set("app.editor.external", {"ctrl+g"});
   set("app.exit", {"ctrl+d"});
   set("app.interrupt", {"escape"});

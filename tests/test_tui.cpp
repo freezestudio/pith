@@ -1,11 +1,13 @@
 #include "tui/clipboard.hpp"
 #include "tui/completion.hpp"
+#include "tui/component.hpp"
 #include "tui/external_editor.hpp"
 #include "tui/format.hpp"
 #include "tui/key_parser.hpp"
 #include "tui/keybindings.hpp"
 #include "tui/line_editor.hpp"
 #include "tui/markdown.hpp"
+#include "tui/search.hpp"
 #include "tui/theme.hpp"
 
 #include <algorithm>
@@ -139,6 +141,12 @@ void test_key_parser() {
   keys = feed(parser, "a");
   check(keys.size() == 2 && keys[0].kind == Key::Kind::Escape && keys[1].kind == Key::Kind::Char,
         "keys: ESC 后普通字符");
+
+  keys = feed(parser, "\x1b");
+  check(keys.empty() && parser.awaiting_escape(), "keys: 单独 ESC 等待 flush");
+  keys = parser.flush_pending();
+  check(keys.size() == 1 && keys[0].kind == Key::Kind::Escape && !parser.awaiting_escape(),
+        "keys: 超时 flush ESC");
 
   keys = feed(parser, "\x1b[");
   check(keys.empty(), "keys: 不完整 CSI");
@@ -524,6 +532,60 @@ void test_file_index() {
   fs::remove_all(dir, ec);
 }
 
+void test_component_tree() {
+  using pi::tui::SpacerComponent;
+  using pi::tui::StackComponent;
+  using pi::tui::TextComponent;
+
+  StackComponent root;
+  root.add(std::make_unique<TextComponent>("top"));
+  root.add(std::make_unique<TextComponent>("hidden", false));
+  root.add(std::make_unique<SpacerComponent>(2));
+  auto nested = std::make_unique<StackComponent>();
+  nested->add(std::make_unique<TextComponent>("nested-a"));
+  nested->add(std::make_unique<TextComponent>("nested-b"));
+  root.add(std::move(nested));
+  root.add(std::make_unique<TextComponent>("bottom"));
+
+  std::vector<std::string> lines;
+  root.render(40, lines);
+  check(lines.size() == 6, "component: 渲染行数");
+  check(lines[0] == "top" && lines[1].empty() && lines[2].empty(), "component: spacer");
+  check(lines[3] == "nested-a" && lines[4] == "nested-b" && lines[5] == "bottom",
+        "component: 嵌套栈");
+  check(root.size() == 5 && root.at(1) != nullptr && !root.at(1)->visible(),
+        "component: visible 过滤");
+}
+
+void test_search() {
+  const std::vector<std::string> lines = {
+      "\x1b[31mhello\x1b[0m world",
+      "你好 HELLO",
+      "nothing here",
+  };
+  check(pi::tui::strip_ansi(lines[0]) == "hello world", "search: strip ansi");
+
+  const auto matches = pi::tui::search_transcript(lines, "hello");
+  check(matches.size() == 2, "search: 大小写不敏感匹配");
+  if (matches.size() == 2) {
+    check(matches[0].line == 0 && matches[0].start_col == 0 && matches[0].end_col == 5,
+          "search: 第一处列坐标");
+    check(matches[1].line == 1 && matches[1].start_col == 5 && matches[1].end_col == 10,
+          "search: CJK 列坐标");
+    check(matches[0].preview.find("hello world") != std::string::npos, "search: preview");
+  }
+  check(pi::tui::search_transcript(lines, "  ").empty(), "search: 空白 query");
+  check(pi::tui::search_transcript(lines, "missing").empty(), "search: 无匹配");
+
+  const std::string highlighted =
+      pi::tui::highlight_ansi_span(lines[0], 0, 5, "\x1b[7m", "\x1b[27m");
+  check(highlighted.find("\x1b[7m") != std::string::npos &&
+            highlighted.find("\x1b[27m") != std::string::npos,
+        "search: 高亮标记");
+  check(pi::tui::strip_ansi(highlighted).find("hello world") != std::string::npos,
+        "search: 高亮不破坏文本");
+}
+
 void test_format() {
   using pi::tui::format_duration;
   using pi::tui::format_short_count;
@@ -595,6 +657,8 @@ int main() {
   test_completion();
   test_file_index();
   test_format();
+  test_component_tree();
+  test_search();
 
   if (g_failures != 0) {
     std::fprintf(stderr, "%d 项失败\n", g_failures);

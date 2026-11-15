@@ -13,6 +13,7 @@
 #include "tui/keybindings.hpp"
 #include "tui/line_editor.hpp"
 #include "tui/markdown.hpp"
+#include "tui/search.hpp"
 #include "tui/terminal.hpp"
 #include "tui/theme.hpp"
 
@@ -66,6 +67,13 @@ private:
   bool confirm_tool_call(const std::string& tool, const provider::Json& args,
                          const std::string& reason, const std::atomic_bool* abort);
   void handle_permission_key(const Key& key);
+  // transcript 搜索（fullscreen）。
+  void open_search(std::string initial);
+  void close_search();
+  void update_search();
+  void move_search(int delta);
+  void jump_to_search();
+  void handle_search_key(const Key& key);
   void handle_mouse(const MouseEvent& event);
   void open_external_editor();
   void copy_last_message();
@@ -137,6 +145,13 @@ private:
   // thinking 增量按行缓冲，避免 steering footer 重绘把半行截断。
   std::string thinking_pending_;
   // 工具流式输出（bash 等）：按行缓冲，超限后停止渲染。
+  struct SearchState {
+    bool active = false;
+    std::string query;
+    std::vector<SearchMatch> matches;
+    std::size_t selected = 0;
+  };
+  SearchState search_;
   std::string tool_stream_id_;
   std::string tool_stream_pending_;
   std::size_t tool_stream_lines_ = 0;
