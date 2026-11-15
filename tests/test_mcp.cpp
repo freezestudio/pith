@@ -180,7 +180,7 @@ void test_mcp_stdio() {
   write_file(agent / "mcp.json", server_json(",\"env\":{\"FAKE_MCP_ENV\":\"hello-mcp\"}"));
 
   std::vector<std::string> warnings;
-  auto manager = pi::mcp::Manager::start(agent, dir.path, true, warnings);
+  auto manager = pi::mcp::Manager::start(agent, dir.path / ".pi", true, warnings);
   check(warnings.empty(), "mcp: 无启动警告");
   check(manager->tools().size() == 6, "mcp: 加载工具与 resource 工具");
 
@@ -271,7 +271,7 @@ void test_config_merge() {
                                      "\"},\"remote\":{\"url\":\"https://example.com/mcp\"}}}");
 
   std::vector<std::string> warnings;
-  auto configs = pi::mcp::load_configs(agent, dir.path, warnings);
+  auto configs = pi::mcp::load_configs(agent, dir.path / ".pi", warnings);
   check(configs.size() == 2, "mcp: 加载 stdio + HTTP server");
   bool has_remote = false;
   for (const auto& config : configs) {
@@ -284,13 +284,13 @@ void test_config_merge() {
 
   write_file(dir.path / ".pi" / "mcp.json", R"json({"mcpServers":{"fake":{"enabled":false}}})json");
   warnings.clear();
-  configs = pi::mcp::load_configs(agent, dir.path, warnings);
+  configs = pi::mcp::load_configs(agent, dir.path / ".pi", warnings);
   check(configs.size() == 1 && configs[0].name == "remote", "mcp: 项目禁用 stdio server");
 
   write_file(agent / "mcp.json", server_json(",\"enabled\":false"));
   write_file(dir.path / ".pi" / "mcp.json", R"json({"mcpServers":{"fake":{"enabled":true}}})json");
   warnings.clear();
-  configs = pi::mcp::load_configs(agent, dir.path, warnings);
+  configs = pi::mcp::load_configs(agent, dir.path / ".pi", warnings);
   check(configs.size() == 1, "mcp: 项目可重新启用");
 }
 
@@ -321,7 +321,7 @@ void test_mcp_http() {
   write_file(agent / "mcp.json", config);
 
   std::vector<std::string> warnings;
-  auto manager = pi::mcp::Manager::start(agent, dir.path, true, warnings);
+  auto manager = pi::mcp::Manager::start(agent, dir.path / ".pi", true, warnings);
   check(warnings.empty(), "mcp http: 无警告");
   check(manager->tools().size() == 1, "mcp http: 加载工具");
   auto* tool = find_tool(manager->tools(), "mcp__remote__remote_echo");

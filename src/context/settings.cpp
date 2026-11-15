@@ -61,6 +61,7 @@ Settings load_settings(const std::filesystem::path& agent_dir) {
     settings.default_thinking_level = level;
   }
   settings.tui_mode = raw.value("tuiMode", "");
+  settings.inherit_pi_resources = raw.value("inheritPiResources", false);
   const std::string sandbox = raw.value("sandbox", "");
   if (sandbox == "off" || sandbox == "workspace") {
     settings.sandbox = sandbox;
@@ -168,13 +169,19 @@ bool save_project_trust(const std::filesystem::path& agent_dir, const std::files
   return true;
 }
 
-bool project_has_local_resources(const std::filesystem::path& cwd) {
+bool project_has_local_resources(const std::filesystem::path& cwd,
+                                 const std::filesystem::path& project_dir,
+                                 const std::filesystem::path& inherit_project_dir) {
   std::error_code ec;
-  const auto pi_dir = cwd / ".pi";
-  for (const auto* name : {"models.json", "mcp.json", "settings.json", "extensions", "skills",
-                           "prompts", "themes", "SYSTEM.md"}) {
-    if (std::filesystem::exists(pi_dir / name, ec)) {
-      return true;
+  for (const auto* dir : {&project_dir, &inherit_project_dir}) {
+    if (dir->empty()) {
+      continue;
+    }
+    for (const auto* name : {"models.json", "mcp.json", "settings.json", "extensions", "skills",
+                             "prompts", "themes", "SYSTEM.md"}) {
+      if (std::filesystem::exists(*dir / name, ec)) {
+        return true;
+      }
     }
   }
 

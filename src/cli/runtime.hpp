@@ -33,6 +33,12 @@ struct Runtime {
   std::filesystem::path cwd;
   std::filesystem::path session_path;
   std::filesystem::path agent_dir;
+  // 项目级 pith 资源目录（默认 <cwd>/.pith；--compat-pi 时为 .pi）。
+  std::filesystem::path project_dir;
+  // --inherit-pi-resources 时的只读回退目录。
+  std::filesystem::path inherit_agent_dir;
+  std::filesystem::path inherit_project_dir;
+  bool inherit_pi_resources = false;
   bool cleanup_session = false;
   provider::ModelInfo model;
   std::string api;

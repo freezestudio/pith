@@ -1,11 +1,14 @@
 #include "cli/args.hpp"
 #include "cli/file_args.hpp"
+#include "cli/migrate.hpp"
 #include "cli/paths.hpp"
 #include "cli/tool_filter.hpp"
+#include "context/prompt.hpp"
 #include "session/store.hpp"
 #include "util/glob.hpp"
 
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -214,6 +217,11 @@ void test_thinking_and_files() {
   check(result.error.empty() && result.options.sandbox == "off", "args: --sandbox=off");
   result = parse({"--sandbox", "chroot", "hi"});
   check(!result.error.empty(), "args: 非法 --sandbox");
+  result = parse({"--agent-dir", "/tmp/pith", "--compat-pi", "--inherit-pi-resources", "hi"});
+  check(result.error.empty() && result.options.agent_dir_set &&
+            result.options.agent_dir == "/tmp/pith" && result.options.compat_pi &&
+            result.options.inherit_pi_resources,
+        "args: agent-dir/compat-pi/inherit");
 
   result = parse({"--models", "deepseek/*,*sonnet*", "hi"});
   check(result.options.models.size() == 2 && result.options.models[0] == "deepseek/*",
@@ -400,6 +408,35 @@ void test_session_refs() {
   check(loaded.entries().size() == session.entries().size(), "paths: fork 复制 entry");
 }
 
+void test_agent_paths() {
+  const char* old_pith = std::getenv("PITH_AGENT_DIR");
+  const char* old_pi = std::getenv("PI_CODING_AGENT_DIR");
+  const std::string saved_pith = old_pith == nullptr ? "" : old_pith;
+  const std::string saved_pi = old_pi == nullptr ? "" : old_pi;
+  ::setenv("PITH_AGENT_DIR", "/tmp/pith-agent-test", 1);
+  ::setenv("PI_CODING_AGENT_DIR", "/tmp/pi-agent-test", 1);
+  check(pi::context::default_agent_dir() == "/tmp/pith-agent-test", "paths: PITH_AGENT_DIR");
+  check(pi::cli::default_session_dir() == "/tmp/pith-agent-test/sessions",
+        "paths: session dir 跟随 agent");
+  check(pi::context::pi_agent_dir() == "/tmp/pi-agent-test", "paths: pi agent dir");
+  ::unsetenv("PITH_AGENT_DIR");
+  const auto home = std::getenv("HOME");
+  if (home != nullptr && *home != '\0') {
+    check(pi::context::default_agent_dir() == std::filesystem::path{home} / ".pith",
+          "paths: 默认 ~/.pith");
+  }
+  if (old_pith != nullptr) {
+    ::setenv("PITH_AGENT_DIR", saved_pith.c_str(), 1);
+  } else {
+    ::unsetenv("PITH_AGENT_DIR");
+  }
+  if (old_pi != nullptr) {
+    ::setenv("PI_CODING_AGENT_DIR", saved_pi.c_str(), 1);
+  } else {
+    ::unsetenv("PI_CODING_AGENT_DIR");
+  }
+}
+
 void test_paths() {
   check(pi::cli::encode_cwd("/home/freeze/Codes/pith") == "--home-freeze-Codes-pith--",
         "paths: cwd 编码");
@@ -442,6 +479,67 @@ void test_paths() {
   check(!pi::cli::latest_session(dir.path, "/tmp/other").has_value(), "paths: 无会话目录返回空");
 }
 
+void write_text(const std::filesystem::path& path, std::string_view text) {
+  std::filesystem::create_directories(path.parent_path());
+  std::ofstream out(path, std::ios::binary);
+  out << text;
+}
+
+void test_migrate() {
+  TempDir dir;
+  const auto source = dir.path / "pi";
+  const auto dest = dir.path / "pith";
+  write_text(source / "settings.json", "{}");
+  write_text(source / "auth.json", "{\"secret\":true}");
+  write_text(source / "skills" / "demo" / "SKILL.md", "---\nname: demo\n---\nbody\n");
+  write_text(source / "extensions" / "x" / "extension.json", "{}");
+  write_text(source / "sessions" / "s.jsonl", "{}\n");
+  write_text(source / "prompts" / "local.md", "Local prompt.\n");
+  write_text(dir.path / "outside-prompt.md", "Outside prompt.\n");
+  std::error_code link_ec;
+  std::filesystem::create_symlink(dir.path / "outside-prompt.md", source / "prompts" / "link.md",
+                                  link_ec);
+
+  auto run_migrate = [&](std::vector<std::string> args) {
+    std::vector<char*> argv;
+    argv.push_back(const_cast<char*>("migrate"));
+    for (auto& arg : args) {
+      argv.push_back(arg.data());
+    }
+    return pi::cli::run_migrate_command(static_cast<int>(argv.size()), argv.data());
+  };
+
+  check(run_migrate({"--from", source.string(), "--dest", dest.string(), "--all"}) == 0,
+        "migrate: dry-run 成功");
+  check(!std::filesystem::exists(dest / "settings.json"), "migrate: dry-run 不写盘");
+
+  check(run_migrate({"--from", source.string(), "--dest", dest.string(), "--all", "--apply"}) == 0,
+        "migrate: apply 成功");
+  check(std::filesystem::exists(dest / "settings.json"), "migrate: settings 复制");
+  check(std::filesystem::exists(dest / "skills" / "demo" / "SKILL.md"), "migrate: skills 复制");
+  check(std::filesystem::exists(dest / "prompts" / "local.md"), "migrate: prompts 复制");
+  if (!link_ec) {
+    check(std::filesystem::exists(dest / "prompts" / "link.md"), "migrate: symlink 内容复制");
+    check(!std::filesystem::exists(dir.path / "prompts"), "migrate: symlink 不写出目标目录");
+  }
+  check(!std::filesystem::exists(dest / "auth.json"), "migrate: auth 默认不复制");
+  check(!std::filesystem::exists(dest / "extensions"), "migrate: extensions 跳过");
+  check(!std::filesystem::exists(dest / "sessions"), "migrate: sessions 默认不复制");
+
+  check(run_migrate({"--from", source.string(), "--dest", dest.string(), "--auth", "--sessions",
+                     "--apply"}) == 0,
+        "migrate: opt-in 成功");
+  check(std::filesystem::exists(dest / "auth.json"), "migrate: auth opt-in");
+  const auto auth_perms = std::filesystem::status(dest / "auth.json").permissions();
+  check((auth_perms & std::filesystem::perms::owner_read) != std::filesystem::perms::none &&
+            (auth_perms & std::filesystem::perms::group_read) == std::filesystem::perms::none,
+        "migrate: auth 权限 0600");
+  check(std::filesystem::exists(dest / "sessions" / "s.jsonl"), "migrate: sessions opt-in");
+
+  check(run_migrate({"--from", source.string(), "--dest", dest.string(), "--all"}) == 0,
+        "migrate: 重复 dry-run 成功");
+}
+
 void test_help() {
   const auto text = pi::cli::help_text();
   check(text.find("--mode") != std::string::npos, "help: 包含 --mode");
@@ -454,11 +552,13 @@ int main() {
   test_basic_args();
   test_arg_errors();
   test_paths();
+  test_agent_paths();
   test_session_refs();
   test_thinking_and_files();
   test_file_args_expand();
   test_tool_filter();
   test_help();
+  test_migrate();
 
   if (g_failures != 0) {
     std::fprintf(stderr, "%d 项失败\n", g_failures);

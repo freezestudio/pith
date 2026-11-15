@@ -6,8 +6,8 @@
 
 ## 一、来源
 
-1. `~/.pi/agent/extensions/*.json`
-2. `<cwd>/.pi/extensions/*.json`（需要项目 trust）
+1. `~/.pith/extensions/*.json`
+2. `<cwd>/.pith/extensions/*.json`（需要项目 trust）
 3. `--extension <file|dir>`（可重复；`--no-extensions` 仍会加载显式路径）
 4. `settings.json` 的 `"extensions": ["path", ...]`
 
@@ -76,9 +76,9 @@
 
 ## 五、Trust
 
-- `.pi/extensions` 与其他项目资源一样受 trust 门控。
+- `.pith/extensions` 与其他项目资源一样受 trust 门控；`--inherit-pi-resources` 不继承 pi 的 TS extensions。
 - 未信任时跳过项目扩展并打印警告；使用 `--approve` 或 TUI `/trust` 后重启。
-- 全局 `~/.pi/agent/extensions` 不受项目 trust 影响。
+- 全局 `~/.pith/extensions` 不受项目 trust 影响。
 
 ## 六、限制
 

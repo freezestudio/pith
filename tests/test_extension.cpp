@@ -66,7 +66,7 @@ void test_extension_load_and_tools() {
 })json";
   write_file(manifest, manifest_text);
 
-  const auto set = pi::extension::load({}, {}, false, {manifest.string()}, true);
+  const auto set = pi::extension::load({}, {}, {}, false, {manifest.string()}, true);
   check(set.warnings.empty(), "extension: 无警告");
   check(set.tools.size() == 2, "extension: 工具数量");
   check(set.commands.size() == 1 && set.commands[0].name == "demo", "extension: 命令");

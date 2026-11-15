@@ -237,6 +237,20 @@ ParseResult parse_args(int argc, char** argv) {
       options.load_prompt_templates = false;
       continue;
     }
+    if (arg == "--compat-pi") {
+      options.compat_pi = true;
+      continue;
+    }
+    if (arg == "--inherit-pi-resources") {
+      options.inherit_pi_resources = true;
+      options.inherit_pi_resources_set = true;
+      continue;
+    }
+    if (arg == "--no-inherit-pi-resources") {
+      options.inherit_pi_resources = false;
+      options.inherit_pi_resources_set = true;
+      continue;
+    }
     if (arg == "--no-mcp") {
       options.mcp_enabled = false;
       continue;
@@ -553,6 +567,14 @@ ParseResult parse_args(int argc, char** argv) {
         options.cwd = text;
         continue;
       }
+      if ((matched = take_value("--agent-dir", text)) != 0) {
+        if (matched < 0) {
+          return result;
+        }
+        options.agent_dir = text;
+        options.agent_dir_set = true;
+        continue;
+      }
       if ((matched = take_value("--session-dir", text)) != 0) {
         if (matched < 0) {
           return result;
@@ -730,8 +752,13 @@ std::string help_text() {
   --prompt-template <path> 加载 prompt 模板（可重复）
   --no-prompt-templates, -np
                           关闭模板发现
+  --agent-dir <dir>       pith agent home，默认 ~/.pith（PITH_AGENT_DIR 可覆盖）
+  --compat-pi             使用 pi 的 ~/.pi/agent 与项目 .pi 目录（兼容旧行为）
+  --inherit-pi-resources  只读继承 pi 的 skills/prompts/themes/keybindings
+  --no-inherit-pi-resources
+                          关闭 settings.inheritPiResources
   --no-mcp                不启动 MCP servers
-  --approve, -a           信任本次运行的项目 .pi / AGENTS 资源
+  --approve, -a           信任本次运行的项目 .pith / AGENTS 资源（继承时含 .pi）
   --no-approve, -na       忽略项目本地资源
   --no-tools, -nt         禁用所有工具
   --no-builtin-tools, -nbt
@@ -767,7 +794,7 @@ std::string help_text() {
   --fork <path|id>        复制会话到当前目录并继续
   --no-session            不持久化会话（临时文件，退出删除）
   --list-sessions         列出当前目录的会话
-  --session-dir <dir>     会话根目录，默认 ~/.pi/agent/sessions
+  --session-dir <dir>     会话根目录，默认 <agent-dir>/sessions
   --selftest              运行内部冒烟测试
   -h, --help              显示帮助
   --version               显示版本

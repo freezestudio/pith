@@ -23,8 +23,8 @@
 
 来源与优先级：
 
-1. `~/.pi/agent/mcp.json`（或 `PI_CODING_AGENT_DIR`）
-2. `<cwd>/.pi/mcp.json`（需要项目 trust）
+1. `~/.pith/mcp.json`（或 `PITH_AGENT_DIR`）
+2. `<cwd>/.pith/mcp.json`（需要项目 trust）
 
 同名 server 由项目配置整体覆盖；项目条目只写 `enabled` 时仅覆盖开关：
 
@@ -151,10 +151,10 @@ pith mcp resources [server]               # 列出 resources / templates
 pith mcp call <server> <tool> [json-args] # 直接调用工具
 pith mcp add <server> -- <command> [args...]
 pith mcp add <server> --url <url> [--header K=V]
-pith mcp remove <server>                  # [-l] 操作 ./.pi/mcp.json
+pith mcp remove <server>                  # [-l] 操作 ./.pith/mcp.json
 ```
 
-- 默认读写 `~/.pi/agent/mcp.json`；`-l/--local` 使用 `./.pi/mcp.json`。
+- 默认读写 `~/.pith/mcp.json`；`-l/--local` 使用 `./.pith/mcp.json`。
 - `add` 支持 `--env K=V`、`--header K=V`、`--arg value`、`--command`；
   未识别的尾部参数会作为命令参数，便于 `pith mcp add x npx -y pkg`。
 - `add` 保留已有条目的 `enabled` 与自定义字段；写入权限 `0600`。
@@ -202,4 +202,4 @@ Hello Ada (brief)
 - 不支持 OAuth；HTTP 鉴权仅静态/`${ENV}` headers。
 - 工具结果只保留文本，图片以占位符表示。
 - 未做 MCP server 健康检查/自动重连；stdio 进程崩溃或 HTTP 断连后该 server 的工具调用会失败。
-- 项目 `.pi/mcp.json` 已接入项目 trust 门控。
+- 项目 `.pith/mcp.json` 已接入项目 trust 门控。

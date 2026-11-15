@@ -55,11 +55,14 @@ struct Resources {
 };
 
 [[nodiscard]] Resources load_resources(const std::filesystem::path& agent_dir,
-                                       const std::filesystem::path& cwd,
+                                       const std::filesystem::path& project_dir,
                                        const std::vector<std::string>& skill_paths,
                                        const std::vector<std::string>& template_paths,
                                        bool load_skills, bool load_templates,
                                        bool load_project = true);
+
+// 低优先级只读资源合并：primary 已有的 name 不覆盖。
+void merge_resources(Resources& primary, const Resources& fallback);
 
 // system prompt 中 <skills> section 的内容（不含外层标签）。
 [[nodiscard]] std::string format_skills_prompt(const std::vector<Skill>& skills);

@@ -161,6 +161,16 @@ std::string render_project_context(const std::vector<ContextFile>& files) {
 } // namespace
 
 std::filesystem::path default_agent_dir() {
+  if (const char* env = std::getenv("PITH_AGENT_DIR"); env != nullptr && *env != '\0') {
+    return std::filesystem::path{env};
+  }
+  if (const char* home = std::getenv("HOME"); home != nullptr && *home != '\0') {
+    return std::filesystem::path{home} / ".pith";
+  }
+  return std::filesystem::path{".pith"};
+}
+
+std::filesystem::path pi_agent_dir() {
   if (const char* env = std::getenv("PI_CODING_AGENT_DIR"); env != nullptr && *env != '\0') {
     return std::filesystem::path{env};
   }

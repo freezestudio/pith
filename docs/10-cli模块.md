@@ -75,7 +75,7 @@ pith --list-sessions
 | `--prompt-template <path>` | 加载模板（可重复） |
 | `--no-prompt-templates`, `-np` | 关闭模板发现 |
 | `--no-mcp` | 不启动 MCP servers |
-| `--approve`, `-a` | 信任本次运行的项目 `.pi` / AGENTS 资源 |
+| `--approve`, `-a` | 信任本次运行的项目 `.pith` / `.pi`（继承时）/ AGENTS 资源 |
 | `--no-approve`, `-na` | 忽略项目本地资源 |
 | `--no-tools`, `-nt` | 禁用所有工具 |
 | `--no-builtin-tools`, `-nbt` | 禁用内置工具，保留 MCP/自定义工具 |
@@ -103,7 +103,11 @@ pith --list-sessions
 | `-r, --resume` | 交互式选择当前目录的会话（TUI，↑/↓ + Enter） |
 | `--fork <path\|id>` | 复制会话到当前目录并继续（新 id/cwd） |
 | `--no-session` | 临时会话，退出时删除文件 |
-| `--session-dir <dir>` | 会话根目录，默认 `~/.pi/agent/sessions` |
+| `--session-dir <dir>` | 会话根目录，默认 `<agent-dir>/sessions` |
+| `--agent-dir <dir>` | pith agent home，默认 `~/.pith`（`PITH_AGENT_DIR` 可覆盖） |
+| `--compat-pi` | 使用 pi 的 `~/.pi/agent` 与项目 `.pi` 目录（兼容旧行为） |
+| `--inherit-pi-resources` | 只读继承 pi 的 skills/prompts/themes/keybindings |
+| `--no-inherit-pi-resources` | 关闭 settings 中的 `inheritPiResources` |
 | `--list-sessions` | 列出当前目录的会话文件 |
 | `--selftest` | 内部冒烟（SSE / UTF-8 / stdexec） |
 | `-h, --help` / `--version` | 帮助 / 版本 |
@@ -120,18 +124,18 @@ pith --list-sessions
 
 ### settings / trust
 
-- `~/.pi/agent/settings.json` 支持 `defaultProvider`、`defaultModel`、
+- `~/.pith/settings.json` 支持 `defaultProvider`、`defaultModel`、
   `defaultThinkingLevel`、`tuiMode`、`toolExecution`、`cacheRetention`、`cacheWarming`、
-  `permissions`（default/tools）、`sandbox`、`theme`、`extensions`（路径数组）。
+  `permissions`（default/tools）、`sandbox`、`inheritPiResources`、`theme`、`extensions`（路径数组）。
   CLI 与会话记录优先于 settings。
-- `~/.pi/agent/trust.json` 为 `{"<绝对路径>": true|false}`，从 cwd 向上取最近条目。
-- 项目存在 `.pi` 配置或 AGENTS/CLAUDE 时，默认不加载；使用 `--approve` 或 TUI
+- `~/.pith/trust.json` 为 `{"<绝对路径>": true|false}`，从 cwd 向上取最近条目。
+- 项目存在 `.pith`（或继承的 `.pi`）配置或 AGENTS/CLAUDE 时，默认不加载；使用 `--approve` 或 TUI
   `/trust` 保存信任后重启。
 - `--no-approve` 强制忽略项目资源。
 
 ### auth 凭据
 
-- 优先级：`--api-key` > models.json `apiKey` > `~/.pi/agent/auth.json` > 环境变量。
+- 优先级：`--api-key` > models.json `apiKey` > `~/.pith/auth.json` > 环境变量。
 - `pith auth list` / `check` / `login <provider>` / `refresh <provider>` / `logout <provider>`。
 - auth.json 支持 `api_key` 与 `oauth`；OAuth 过期前自动刷新（Copilot 或通用 tokenUrl/clientId）。
 - `login github-copilot` 使用设备码；其他 provider 输入 API key。
@@ -149,7 +153,7 @@ pith --list-sessions
 ## 三、会话路径（与 pi 一致）
 
 ```
-~/.pi/agent/sessions/--home-freeze-Codes-pith--/2026-11-13T08-42-33-107Z_<uuid>.jsonl
+~/.pith/sessions/--home-freeze-Codes-pith--/2026-11-13T08-42-33-107Z_<uuid>.jsonl
 ```
 
 - 目录名 = cwd 去掉开头 `/`、`/` 换成 `-`、前后加 `--`。

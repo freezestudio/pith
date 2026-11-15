@@ -244,7 +244,8 @@ agent::ToolResult run_hook(const std::string& command, std::string_view hook,
 } // namespace
 
 Set load(const std::filesystem::path& agent_dir, const std::filesystem::path& cwd,
-         bool load_project, const std::vector<std::string>& explicit_paths, bool enabled) {
+         const std::filesystem::path& project_dir, bool load_project,
+         const std::vector<std::string>& explicit_paths, bool enabled) {
   Set set;
   const auto load_if_dir = [&](const std::filesystem::path& path) {
     std::error_code ec;
@@ -257,7 +258,7 @@ Set load(const std::filesystem::path& agent_dir, const std::filesystem::path& cw
       load_if_dir(agent_dir / "extensions");
     }
     if (load_project && !cwd.empty()) {
-      load_if_dir(cwd / ".pi" / "extensions");
+      load_if_dir(project_dir / "extensions");
     }
   }
   for (const auto& path : explicit_paths) {

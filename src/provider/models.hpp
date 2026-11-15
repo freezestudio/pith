@@ -1,6 +1,6 @@
 #pragma once
 
-// 模型注册表：内置 DeepSeek/Anthropic 默认值 + ~/.pi/agent/models.json 与 .pi/models.json。
+// 模型注册表：内置默认值 + <agent-dir>/models.json 与 <project-dir>/models.json。
 //
 // models.json 只实现核心字段：providers.<id>.{baseUrl,api,apiKey,models[]}，
 // 每个 model 支持 id/name/api/baseUrl/reasoning/contextWindow/maxTokens/input/cost。
@@ -44,7 +44,7 @@ class ModelRegistry {
 public:
   // 内置模型 + agent dir / project 的 models.json。
   [[nodiscard]] static ModelRegistry load(const std::filesystem::path& agent_dir,
-                                          const std::filesystem::path& cwd,
+                                          const std::filesystem::path& project_dir,
                                           std::vector<std::string>& warnings,
                                           bool load_project = true);
 

@@ -52,11 +52,11 @@ struct Theme {
 [[nodiscard]] std::optional<Theme> load_theme_file(const std::filesystem::path& path,
                                                    std::string& error);
 
-// 按名称查找 agent/themes 或项目 .pi/themes。
+// 按名称查找 agent/themes 或项目资源目录下的 themes。
 [[nodiscard]] std::optional<Theme> find_theme(std::string_view name,
                                               const std::filesystem::path& agent_dir,
-                                              const std::filesystem::path& cwd, bool load_project,
-                                              std::string& error);
+                                              const std::filesystem::path& project_dir,
+                                              bool load_project, std::string& error);
 
 // 颜色名 / ANSI 序列 → ANSI 序列（空字符串表示默认色）。
 [[nodiscard]] std::string ansi_for_color(std::string_view value);

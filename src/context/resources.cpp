@@ -296,7 +296,8 @@ std::string substitute(std::string_view body, const std::vector<std::string>& ar
 
 } // namespace
 
-Resources load_resources(const std::filesystem::path& agent_dir, const std::filesystem::path& cwd,
+Resources load_resources(const std::filesystem::path& agent_dir,
+                         const std::filesystem::path& project_dir,
                          const std::vector<std::string>& skill_paths,
                          const std::vector<std::string>& template_paths, bool load_skills,
                          bool load_templates, bool load_project) {
@@ -305,8 +306,8 @@ Resources load_resources(const std::filesystem::path& agent_dir, const std::file
     if (!agent_dir.empty()) {
       load_skill_path(resources, agent_dir / "skills");
     }
-    if (load_project && !cwd.empty()) {
-      load_skill_path(resources, cwd / ".pi" / "skills");
+    if (load_project && !project_dir.empty()) {
+      load_skill_path(resources, project_dir / "skills");
     }
     for (const auto& path : skill_paths) {
       load_skill_path(resources, std::filesystem::path{path});
@@ -316,8 +317,8 @@ Resources load_resources(const std::filesystem::path& agent_dir, const std::file
     if (!agent_dir.empty()) {
       load_template_path(resources, agent_dir / "prompts");
     }
-    if (load_project && !cwd.empty()) {
-      load_template_path(resources, cwd / ".pi" / "prompts");
+    if (load_project && !project_dir.empty()) {
+      load_template_path(resources, project_dir / "prompts");
     }
     for (const auto& path : template_paths) {
       load_template_path(resources, std::filesystem::path{path});
@@ -421,6 +422,26 @@ map_mcp_arguments(const McpPrompt& prompt, const std::vector<std::string>& token
 }
 
 } // namespace
+
+void merge_resources(Resources& primary, const Resources& fallback) {
+  for (const auto& skill : fallback.skills) {
+    const bool exists = std::any_of(primary.skills.begin(), primary.skills.end(),
+                                    [&](const Skill& item) { return item.name == skill.name; });
+    if (!exists) {
+      primary.skills.push_back(skill);
+    }
+  }
+  for (const auto& tmpl : fallback.templates) {
+    const bool exists =
+        std::any_of(primary.templates.begin(), primary.templates.end(),
+                    [&](const PromptTemplate& item) { return item.name == tmpl.name; });
+    if (!exists) {
+      primary.templates.push_back(tmpl);
+    }
+  }
+  primary.warnings.insert(primary.warnings.end(), fallback.warnings.begin(),
+                          fallback.warnings.end());
+}
 
 std::optional<std::string> expand_input(std::string_view input, const Resources& resources,
                                         std::string* error) {

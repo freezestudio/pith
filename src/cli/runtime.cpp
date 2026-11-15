@@ -231,8 +231,34 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
   runtime.cwd = options.cwd.empty() ? std::filesystem::current_path()
                                     : std::filesystem::absolute(options.cwd);
 
+  if (options.agent_dir_set && !options.agent_dir.empty()) {
+    runtime.agent_dir = std::filesystem::absolute(options.agent_dir);
+  } else if (options.compat_pi) {
+    runtime.agent_dir = context::pi_agent_dir();
+  } else {
+    runtime.agent_dir = context::default_agent_dir();
+    if (const char* pi_env = std::getenv("PI_CODING_AGENT_DIR");
+        pi_env != nullptr && *pi_env != '\0') {
+      std::fprintf(stderr,
+                   "pith: 默认 agent 目录不使用 PI_CODING_AGENT_DIR（%s）；"
+                   "请使用 PITH_AGENT_DIR/--agent-dir，或 --compat-pi/--inherit-pi-resources\n",
+                   pi_env);
+    }
+  }
+  runtime.project_dir = runtime.cwd / (options.compat_pi ? ".pi" : ".pith");
+  if (!options.compat_pi && !options.agent_dir_set) {
+    std::error_code hint_ec;
+    const auto pi_home = context::pi_agent_dir();
+    if (!pi_home.empty() && std::filesystem::is_directory(pi_home, hint_ec) &&
+        !std::filesystem::is_directory(runtime.agent_dir, hint_ec)) {
+      std::fprintf(stderr,
+                   "pith: 检测到 pi 配置 %s；pith 默认使用 %s。"
+                   "可运行 pith migrate --from-pi --apply 迁移，或使用 --compat-pi\n",
+                   pi_home.native().c_str(), runtime.agent_dir.native().c_str());
+    }
+  }
   const std::filesystem::path session_dir =
-      options.session_dir.empty() ? default_session_dir() : options.session_dir;
+      options.session_dir.empty() ? runtime.agent_dir / "sessions" : options.session_dir;
 
   std::string create_session_id;
   if (options.no_session || options.resume) {
@@ -322,10 +348,18 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
     }
   }
 
-  runtime.agent_dir = context::default_agent_dir();
   runtime.options = options;
   runtime.settings = context::load_settings(runtime.agent_dir);
-  runtime.project_has_local_resources = context::project_has_local_resources(runtime.cwd);
+  runtime.inherit_pi_resources =
+      options.inherit_pi_resources_set
+          ? options.inherit_pi_resources
+          : (runtime.settings.loaded ? runtime.settings.inherit_pi_resources : false);
+  if (runtime.inherit_pi_resources) {
+    runtime.inherit_agent_dir = context::pi_agent_dir();
+    runtime.inherit_project_dir = runtime.cwd / ".pi";
+  }
+  runtime.project_has_local_resources = context::project_has_local_resources(
+      runtime.cwd, runtime.project_dir, runtime.inherit_project_dir);
   if (options.project_trust_set) {
     runtime.project_trusted = options.project_trusted;
   } else {
@@ -343,7 +377,7 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
   }
 
   std::vector<std::string> warnings;
-  runtime.registry = provider::ModelRegistry::load(runtime.agent_dir, runtime.cwd, warnings,
+  runtime.registry = provider::ModelRegistry::load(runtime.agent_dir, runtime.project_dir, warnings,
                                                    runtime.project_trusted);
   for (const auto& warning : warnings) {
     std::fprintf(stderr, "pith: %s\n", warning.c_str());
@@ -415,8 +449,14 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
   runtime.provider = std::make_shared<provider::RelayProvider>(std::move(inner));
 
   runtime.resources = context::load_resources(
-      runtime.agent_dir, runtime.cwd, options.skill_paths, options.prompt_template_paths,
+      runtime.agent_dir, runtime.project_dir, options.skill_paths, options.prompt_template_paths,
       options.load_skills, options.load_prompt_templates, runtime.project_trusted);
+  if (runtime.inherit_pi_resources && !runtime.inherit_agent_dir.empty()) {
+    const context::Resources inherited = context::load_resources(
+        runtime.inherit_agent_dir, runtime.inherit_project_dir, {}, {}, options.load_skills,
+        options.load_prompt_templates, runtime.project_trusted);
+    context::merge_resources(runtime.resources, inherited);
+  }
   for (const auto& warning : runtime.resources.warnings) {
     std::fprintf(stderr, "pith: %s\n", warning.c_str());
   }
@@ -424,8 +464,8 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
   runtime.tools = std::make_unique<agent::ToolRegistry>();
   tool::register_builtin_tools(*runtime.tools);
 
-  runtime.mcp = mcp::Manager::start(runtime.agent_dir, runtime.cwd, options.mcp_enabled, warnings,
-                                    runtime.project_trusted);
+  runtime.mcp = mcp::Manager::start(runtime.agent_dir, runtime.project_dir, options.mcp_enabled,
+                                    warnings, runtime.project_trusted);
   for (const auto& tool : runtime.mcp->tools()) {
     runtime.tools->add(tool);
   }
@@ -462,8 +502,8 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
   extension_paths.insert(extension_paths.end(), options.extension_paths.begin(),
                          options.extension_paths.end());
   const extension::Set extension_set =
-      extension::load(runtime.agent_dir, runtime.cwd, runtime.project_trusted, extension_paths,
-                      options.load_extensions);
+      extension::load(runtime.agent_dir, runtime.cwd, runtime.project_dir, runtime.project_trusted,
+                      extension_paths, options.load_extensions);
   for (const auto& warning : extension_set.warnings) {
     std::fprintf(stderr, "pith: %s\n", warning.c_str());
   }

@@ -42,10 +42,10 @@ struct Set {
   std::vector<std::string> warnings;
 };
 
-// 目录来源：<agent>/extensions、<cwd>/.pi/extensions（需 load_project）与显式路径。
+// 目录来源：<agent>/extensions、<project-dir>/extensions（需 load_project）与显式路径。
 [[nodiscard]] Set load(const std::filesystem::path& agent_dir, const std::filesystem::path& cwd,
-                       bool load_project, const std::vector<std::string>& explicit_paths,
-                       bool enabled);
+                       const std::filesystem::path& project_dir, bool load_project,
+                       const std::vector<std::string>& explicit_paths, bool enabled);
 
 [[nodiscard]] std::shared_ptr<agent::Tool> make_tool(const ToolSpec& spec);
 

@@ -12,8 +12,8 @@
 
 主题目录：
 
-- `~/.pi/agent/themes/*.json`
-- `<cwd>/.pi/themes/*.json`（需要项目 trust）
+- `~/.pith/themes/*.json`
+- `<cwd>/.pith/themes/*.json`（需要项目 trust）
 
 `--no-themes` 关闭目录发现，但显式 `--theme` 仍会加载。
 

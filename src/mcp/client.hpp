@@ -40,16 +40,16 @@ struct ServerConfig {
   [[nodiscard]] bool is_http() const noexcept { return !url.empty(); }
 };
 
-// 读取 ~/.pi/agent/mcp.json 与 <cwd>/.pi/mcp.json；后者同名覆盖。
+// 读取 <agent-dir>/mcp.json 与 <project-dir>/mcp.json；后者同名覆盖。
 // 只返回已启用且可运行的 server。
 [[nodiscard]] std::vector<ServerConfig> load_configs(const std::filesystem::path& agent_dir,
-                                                     const std::filesystem::path& cwd,
+                                                     const std::filesystem::path& project_dir,
                                                      std::vector<std::string>& warnings,
                                                      bool load_project = true);
 
 // 同上，但保留 disabled 条目，并填充 ServerConfig::source。
 [[nodiscard]] std::vector<ServerConfig> load_all_configs(const std::filesystem::path& agent_dir,
-                                                         const std::filesystem::path& cwd,
+                                                         const std::filesystem::path& project_dir,
                                                          std::vector<std::string>& warnings,
                                                          bool load_project = true);
 
@@ -143,8 +143,8 @@ public:
   Manager& operator=(const Manager&) = delete;
 
   [[nodiscard]] static std::shared_ptr<Manager>
-  start(const std::filesystem::path& agent_dir, const std::filesystem::path& cwd, bool enabled,
-        std::vector<std::string>& warnings, bool load_project = true);
+  start(const std::filesystem::path& agent_dir, const std::filesystem::path& project_dir,
+        bool enabled, std::vector<std::string>& warnings, bool load_project = true);
 
   [[nodiscard]] const std::vector<std::shared_ptr<agent::Tool>>& tools() const noexcept {
     return tools_;

@@ -1,6 +1,6 @@
 # auth：凭据存储与 OAuth
 
-> `~/.pi/agent/auth.json` 保存 provider API key / OAuth token；
+> `~/.pith/auth.json` 保存 provider API key / OAuth token；
 > `pith auth` 提供 list/check/login/refresh/logout。已实现 GitHub Copilot
 > 设备码登录与自动刷新；浏览器授权码 + PKCE 尚未实现。
 

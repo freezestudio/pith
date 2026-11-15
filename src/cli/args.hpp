@@ -108,6 +108,14 @@ struct Options {
 
   std::filesystem::path cwd;
   std::filesystem::path session_dir;
+  // pith agent home；默认 ~/.pith（或 PITH_AGENT_DIR）。
+  std::filesystem::path agent_dir;
+  bool agent_dir_set = false;
+  // 显式使用 pi 的 agent/project 目录（兼容旧行为）。
+  bool compat_pi = false;
+  // 只读继承 pi 的 skills/prompts/themes/keybindings。
+  bool inherit_pi_resources = false;
+  bool inherit_pi_resources_set = false;
 
   bool help = false;
   bool version = false;

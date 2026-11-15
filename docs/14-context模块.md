@@ -34,7 +34,7 @@
 
 来源与顺序（越靠后优先级越高）：
 
-1. `PI_CODING_AGENT_DIR`（默认 `~/.pi/agent`）下的上下文文件
+1. `PITH_AGENT_DIR`（默认 `~/.pith`）下的上下文文件
 2. cwd 的祖先目录，从文件系统根到 cwd
 3. 同一目录只取第一个命中的文件
 
@@ -133,7 +133,7 @@ toolsAdded: read write edit bash grep find ls
 
 ## 七、限制
 
-- project trust 已接入：项目 AGENTS/CLAUDE/.pi 资源默认不加载，需 `-a` 或 `/trust`。
+- project trust 已接入：项目 AGENTS/CLAUDE/.pith 资源（继承时含 .pi）默认不加载，需 `-a` 或 `/trust`。
 - `skills` section 已实现；`docs`（pi 自身文档）section 未实现。
 - 恢复已有会话时使用**当前**提示词渲染请求；若与转录不同会追加补丁，但不会重放历史
   system 更新给 provider（provider 只收到一份完整 system）。

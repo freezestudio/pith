@@ -279,7 +279,8 @@ void test_settings_and_trust() {
       "default": "ask",
       "tools": {"bash": "ask", "write": "deny"}
     },
-    "sandbox": "workspace"
+    "sandbox": "workspace",
+    "inheritPiResources": true
   })json");
   const auto settings = pi::context::load_settings(agent);
   check(settings.loaded, "settings: 加载");
@@ -295,6 +296,7 @@ void test_settings_and_trust() {
             settings.permission_tools[0].second == "ask",
         "settings: permission rules");
   check(settings.sandbox == "workspace", "settings: sandbox");
+  check(settings.inherit_pi_resources, "settings: inheritPiResources");
   check(pi::context::valid_thinking_level("minimal"), "settings: 合法 thinking");
   check(!pi::context::valid_thinking_level("nope"), "settings: 非法 thinking");
 
@@ -310,12 +312,18 @@ void test_settings_and_trust() {
   check(pi::context::get_project_trust(agent, project) == pi::context::TrustDecision::Untrusted,
         "trust: false 生效");
 
-  check(!pi::context::project_has_local_resources(project), "trust: 无本地资源");
+  check(!pi::context::project_has_local_resources(project, project / ".pith"), "trust: 无本地资源");
+  std::filesystem::create_directories(project / ".pith" / "skills" / "demo");
+  check(pi::context::project_has_local_resources(project, project / ".pith"),
+        "trust: .pith/skills 触发");
+  std::filesystem::remove_all(project / ".pith");
   std::filesystem::create_directories(project / ".pi" / "skills" / "demo");
-  check(pi::context::project_has_local_resources(project), "trust: .pi/skills 触发");
+  check(pi::context::project_has_local_resources(project, project / ".pith", project / ".pi"),
+        "trust: inherited .pi/skills 触发");
   std::filesystem::remove_all(project / ".pi");
   write_file(project / "AGENTS.md", "rule\n");
-  check(pi::context::project_has_local_resources(project), "trust: AGENTS.md 触发");
+  check(pi::context::project_has_local_resources(project, project / ".pith"),
+        "trust: AGENTS.md 触发");
 }
 
 int main() {

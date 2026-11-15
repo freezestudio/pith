@@ -836,7 +836,7 @@ void App::cycle_model(int delta) {
 void App::open_session_picker() {
   completion_ = CompletionState{};
   model_picker_.active = false;
-  const auto session_dir = runtime_.options.session_dir.empty() ? cli::default_session_dir()
+  const auto session_dir = runtime_.options.session_dir.empty() ? runtime_.agent_dir / "sessions"
                                                                 : runtime_.options.session_dir;
   auto sessions = cli::list_sessions(session_dir, runtime_.cwd);
   std::reverse(sessions.begin(), sessions.end());
@@ -2191,7 +2191,7 @@ void App::submit() {
           "fullscreen：PgUp/PgDn 或滚轮翻阅  \u00b7  点击选择器条目  \u00b7  点击内容回到最新",
           c_dim()));
     }
-    emit_line(paint("自定义键位：~/.pi/agent/keybindings.json 或 --keybindings <path>", c_dim()));
+    emit_line(paint("自定义键位：<agent-dir>/keybindings.json 或 --keybindings <path>", c_dim()));
     command_handled = true;
     return;
   }
@@ -2272,7 +2272,7 @@ void App::submit() {
   }
 
   if (command == "/sessions") {
-    const auto session_dir = runtime_.options.session_dir.empty() ? cli::default_session_dir()
+    const auto session_dir = runtime_.options.session_dir.empty() ? runtime_.agent_dir / "sessions"
                                                                   : runtime_.options.session_dir;
     const auto sessions = cli::list_sessions(session_dir, runtime_.cwd);
     emit_line(paint("当前目录会话（* = 当前）", c_dim()));

@@ -283,8 +283,8 @@ void Keybindings::apply_json(const std::string& body, std::string_view source,
 }
 
 Keybindings Keybindings::load(const std::filesystem::path& agent_dir,
-                              const std::filesystem::path& cwd, bool load_project, bool enabled,
-                              std::vector<std::string>& warnings) {
+                              const std::filesystem::path& project_dir, bool load_project,
+                              bool enabled, std::vector<std::string>& warnings) {
   Keybindings bindings;
   if (!enabled) {
     return bindings;
@@ -292,10 +292,18 @@ Keybindings Keybindings::load(const std::filesystem::path& agent_dir,
   if (!agent_dir.empty()) {
     bindings.merge_file(agent_dir / "keybindings.json", warnings);
   }
-  if (load_project && !cwd.empty()) {
-    bindings.merge_file(cwd / ".pi" / "keybindings.json", warnings);
+  if (load_project && !project_dir.empty()) {
+    bindings.merge_file(project_dir / "keybindings.json", warnings);
   }
   return bindings;
+}
+
+void Keybindings::merge_missing(const Keybindings& fallback) {
+  for (const auto& [action, keys] : fallback.bindings_) {
+    if (!bindings_.contains(action)) {
+      bindings_[action] = keys;
+    }
+  }
 }
 
 bool Keybindings::matches(std::string_view action, const Key& key) const {

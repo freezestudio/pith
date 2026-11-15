@@ -85,7 +85,7 @@ void test_load_all() {
   write_file(dir.path / ".pi" / "mcp.json", R"({"mcpServers":{"off":{"enabled":true}}})");
 
   std::vector<std::string> warnings;
-  const auto all = pi::mcp::load_all_configs(agent, dir.path, warnings, true);
+  const auto all = pi::mcp::load_all_configs(agent, dir.path / ".pi", warnings, true);
   check(all.size() == 2, "mcp cli: load_all 保留 disabled");
   bool has_off = false;
   bool has_on = false;
@@ -101,7 +101,7 @@ void test_load_all() {
   }
   check(has_off && has_on, "mcp cli: load_all 名称");
 
-  const auto enabled = pi::mcp::load_configs(agent, dir.path, warnings, true);
+  const auto enabled = pi::mcp::load_configs(agent, dir.path / ".pi", warnings, true);
   check(enabled.size() == 2, "mcp cli: load_configs 只返回 enabled");
 }
 

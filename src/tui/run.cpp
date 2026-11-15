@@ -63,9 +63,15 @@ Theme resolve_theme(const cli::Options& options, const cli::Runtime& runtime) {
   }
 
   if (options.load_themes) {
-    if (auto theme =
-            find_theme(name, runtime.agent_dir, runtime.cwd, runtime.project_trusted, error)) {
+    if (auto theme = find_theme(name, runtime.agent_dir, runtime.project_dir,
+                                runtime.project_trusted, error)) {
       return *theme;
+    }
+    if (runtime.inherit_pi_resources && !runtime.inherit_agent_dir.empty()) {
+      if (auto theme = find_theme(name, runtime.inherit_agent_dir, runtime.inherit_project_dir,
+                                  runtime.project_trusted, error)) {
+        return *theme;
+      }
     }
     if (name != "dark" && name != "light") {
       std::fprintf(stderr, "pith: %s\n", error.c_str());
@@ -76,8 +82,15 @@ Theme resolve_theme(const cli::Options& options, const cli::Runtime& runtime) {
 
 Keybindings resolve_keybindings(const cli::Options& options, const cli::Runtime& runtime) {
   std::vector<std::string> warnings;
-  Keybindings bindings = Keybindings::load(runtime.agent_dir, runtime.cwd, runtime.project_trusted,
-                                           options.load_keybindings, warnings);
+  Keybindings bindings =
+      Keybindings::load(runtime.agent_dir, runtime.project_dir, runtime.project_trusted,
+                        options.load_keybindings, warnings);
+  if (runtime.inherit_pi_resources && !runtime.inherit_agent_dir.empty()) {
+    const Keybindings inherited =
+        Keybindings::load(runtime.inherit_agent_dir, runtime.inherit_project_dir,
+                          runtime.project_trusted, options.load_keybindings, warnings);
+    bindings.merge_missing(inherited);
+  }
   for (const auto& raw : options.keybinding_paths) {
     std::filesystem::path path{raw};
     std::error_code ec;
@@ -199,7 +212,7 @@ int run(const cli::Options& options) {
       current.session_path.clear();
     } else if (request.action == App::SessionAction::Fork) {
       const auto session_dir =
-          current.session_dir.empty() ? cli::default_session_dir() : current.session_dir;
+          current.session_dir.empty() ? runtime->agent_dir / "sessions" : current.session_dir;
       const auto destination = cli::new_session_path(session_dir, runtime->cwd);
       try {
         cli::fork_session(runtime->session_path, destination, runtime->cwd);

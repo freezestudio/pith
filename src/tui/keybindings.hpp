@@ -22,8 +22,11 @@ public:
 
   // 默认绑定 + agent 目录 +（可选）项目目录。
   [[nodiscard]] static Keybindings load(const std::filesystem::path& agent_dir,
-                                        const std::filesystem::path& cwd, bool load_project,
+                                        const std::filesystem::path& project_dir, bool load_project,
                                         bool enabled, std::vector<std::string>& warnings);
+
+  // 只补充 primary 未定义的 action（用于 --inherit-pi-resources）。
+  void merge_missing(const Keybindings& fallback);
 
   // 合并单个 JSON 文件；文件不存在时返回 false。
   bool merge_file(const std::filesystem::path& path, std::vector<std::string>& warnings);

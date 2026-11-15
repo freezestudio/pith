@@ -29,6 +29,8 @@ struct Settings {
   std::vector<std::pair<std::string, std::string>> permission_tools;
   // off / workspace。
   std::string sandbox;
+  // 只读继承 pi 的 skills/prompts/themes/keybindings。
+  bool inherit_pi_resources = false;
   std::string theme;
   std::vector<std::string> extensions;
   bool loaded = false;
@@ -46,7 +48,10 @@ enum class TrustDecision { Unknown, Trusted, Untrusted };
                                       std::string& error);
 
 // 项目是否存在需要 trust 门控的本地资源（.pi 配置 / AGENTS.md / CLAUDE.md）。
-[[nodiscard]] bool project_has_local_resources(const std::filesystem::path& cwd);
+[[nodiscard]] bool
+project_has_local_resources(const std::filesystem::path& cwd,
+                            const std::filesystem::path& project_dir,
+                            const std::filesystem::path& inherit_project_dir = {});
 
 [[nodiscard]] bool valid_thinking_level(std::string_view level);
 

@@ -175,7 +175,7 @@ std::optional<Theme> load_theme_file(const std::filesystem::path& path, std::str
 }
 
 std::optional<Theme> find_theme(std::string_view name, const std::filesystem::path& agent_dir,
-                                const std::filesystem::path& cwd, bool load_project,
+                                const std::filesystem::path& project_dir, bool load_project,
                                 std::string& error) {
   const std::string lowered = lower(name);
   if (lowered == "dark" || lowered == "light") {
@@ -193,8 +193,8 @@ std::optional<Theme> find_theme(std::string_view name, const std::filesystem::pa
   if (!agent_dir.empty()) {
     candidates.push_back(agent_dir / "themes" / filename);
   }
-  if (load_project && !cwd.empty()) {
-    candidates.push_back(cwd / ".pi" / "themes" / filename);
+  if (load_project && !project_dir.empty()) {
+    candidates.push_back(project_dir / "themes" / filename);
   }
   for (const auto& candidate : candidates) {
     std::error_code ec;

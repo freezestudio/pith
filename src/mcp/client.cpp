@@ -193,7 +193,7 @@ std::string mcp_tool_name(const std::string& server, const std::string& tool) {
 } // namespace
 
 std::vector<ServerConfig> load_all_configs(const std::filesystem::path& agent_dir,
-                                           const std::filesystem::path& cwd,
+                                           const std::filesystem::path& project_dir,
                                            std::vector<std::string>& warnings, bool load_project) {
   std::map<std::string, ServerConfig> merged;
 
@@ -220,8 +220,8 @@ std::vector<ServerConfig> load_all_configs(const std::filesystem::path& agent_di
   if (!agent_dir.empty()) {
     load_into(agent_dir / "mcp.json", false);
   }
-  if (load_project && !cwd.empty()) {
-    load_into(cwd / ".pi" / "mcp.json", true);
+  if (load_project && !project_dir.empty()) {
+    load_into(project_dir / "mcp.json", true);
   }
 
   std::vector<ServerConfig> out;
@@ -234,9 +234,9 @@ std::vector<ServerConfig> load_all_configs(const std::filesystem::path& agent_di
 }
 
 std::vector<ServerConfig> load_configs(const std::filesystem::path& agent_dir,
-                                       const std::filesystem::path& cwd,
+                                       const std::filesystem::path& project_dir,
                                        std::vector<std::string>& warnings, bool load_project) {
-  std::vector<ServerConfig> all = load_all_configs(agent_dir, cwd, warnings, load_project);
+  std::vector<ServerConfig> all = load_all_configs(agent_dir, project_dir, warnings, load_project);
   std::vector<ServerConfig> out;
   out.reserve(all.size());
   for (auto& config : all) {
@@ -1043,14 +1043,15 @@ Manager::~Manager() {
 }
 
 std::shared_ptr<Manager> Manager::start(const std::filesystem::path& agent_dir,
-                                        const std::filesystem::path& cwd, bool enabled,
+                                        const std::filesystem::path& project_dir, bool enabled,
                                         std::vector<std::string>& warnings, bool load_project) {
   auto manager = std::shared_ptr<Manager>(new Manager());
   if (!enabled) {
     return manager;
   }
 
-  const std::vector<ServerConfig> configs = load_configs(agent_dir, cwd, warnings, load_project);
+  const std::vector<ServerConfig> configs =
+      load_configs(agent_dir, project_dir, warnings, load_project);
   std::unordered_map<std::string, bool> used_names;
   for (const auto& config : configs) {
     auto client = Client::start(config, warnings);

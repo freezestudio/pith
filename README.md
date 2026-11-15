@@ -22,7 +22,7 @@ pi（https://pi.dev）核心功能的 C++ 移植版。可执行文件名为 `pit
 - [x] MCP stdio / streamable HTTP（tools + resources + prompts，`mcp__server__tool` 与 `/mcp__server__prompt`；`pith mcp list/tools/resources/call/add/remove`）
 - [x] 工具七件套（read/write/edit/bash/grep/find/ls，含单测与真实闭环；只读工具按批并行、edit 模糊匹配与 diff details、bash 流式输出）
 - [x] 工具白/黑名单（`--tools` / `--exclude-tools` / `--no-tools` / `--no-builtin-tools`）
-- [x] settings / project trust（settings.json 默认模型/thinking/toolExecution/cache/permissions/sandbox、trust.json、`--approve`、`/trust`）
+- [x] settings / project trust（`~/.pith`/`.pith` 独立目录、`--compat-pi`/只读继承、`pith migrate`、settings.json 默认模型/thinking/toolExecution/cache/permissions/sandbox、trust.json、`--approve`、`/trust`）
 - [x] JSON 扩展（自定义工具、斜杠命令、before/after tool hooks、trust 门控）
 - [x] 图片输入（CLI `@image`、TUI `/image`、read 图片、vision provider image block，含单测与真实编码验证）
 - [x] TUI 主题（内置 dark/light、JSON 主题、`--theme/--use-theme`、settings/trust）
@@ -41,6 +41,12 @@ pi（https://pi.dev）核心功能的 C++ 移植版。可执行文件名为 `pit
 | libcurl | 8.x | 系统 `libcurl4-openssl-dev` |
 | nlohmann/json | 3.11+ | 系统 `nlohmann-json3-dev` |
 | stdexec | commit `8b2019b` | FetchContent 或本地目录 |
+
+## 默认目录
+
+pith 默认使用 `~/.pith` 与项目 `.pith/`，不会读写 pi 的 `~/.pi/agent`。
+`--compat-pi` 可完整复用 pi 路径，`--inherit-pi-resources` 只读继承
+skills/prompts/themes/keybindings，`pith migrate --from-pi` 可迁移历史配置。
 
 ## 构建
 
@@ -77,6 +83,7 @@ MCP 详见 `docs/17-mcp模块.md`。
 凭据与 OAuth 详见 `docs/20-auth模块.md`。
 权限策略与批准详见 `docs/21-权限与批准.md`。
 工作区沙箱详见 `docs/22-沙箱.md`。
+路径、pi 兼容与迁移详见 `docs/23-路径与迁移.md`。
 与 pi 1.5.2 的功能对照与后续路线见 `docs/13-与pi对照与开发路线图.md`。
 
 `cmake/Dependencies.cmake` 默认通过 `PICPP_GITHUB_MIRROR` 走镜像拉取 stdexec。

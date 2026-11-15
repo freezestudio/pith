@@ -30,7 +30,7 @@ pith @README.md "总结这个项目"
  Ctrl-C 中止  ·  Ctrl-D 退出  ·  / 命令  ·  @ 文件  ·  ! bash
 
 [Context]
-  ~/.pi/agent/AGENTS.md
+  ~/.pith/AGENTS.md
 [Prompts]
   /build, /code-reviewer, /plan
 
@@ -160,8 +160,8 @@ agent 运行期间输入区仍然可编辑（regular 模式会临时接管底部
 来源与优先级（后者覆盖前者）：
 
 1. 内置默认绑定
-2. `~/.pi/agent/keybindings.json`
-3. `<cwd>/.pi/keybindings.json`（需要项目 trust）
+2. `~/.pith/keybindings.json`
+3. `<cwd>/.pith/keybindings.json`（需要项目 trust）
 4. `--keybindings <path>`（可重复）
 
 `--no-keybindings` 关闭文件发现，保留内置默认。格式为 pi 风格的

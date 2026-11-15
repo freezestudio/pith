@@ -69,7 +69,7 @@ void test_models() {
 
   setenv("PI_TEST_MODEL_KEY", "secret-key", 1);
   std::vector<std::string> warnings;
-  const auto registry = pi::provider::ModelRegistry::load(agent, dir.path, warnings);
+  const auto registry = pi::provider::ModelRegistry::load(agent, dir.path / ".pi", warnings);
   check(warnings.empty(), "models: 无警告");
 
   const auto ollama = registry.resolve("ollama/qwen2.5-coder:7b", "");
@@ -135,7 +135,7 @@ void test_project_override() {
   })json");
 
   std::vector<std::string> warnings;
-  const auto registry = pi::provider::ModelRegistry::load(agent, dir.path, warnings);
+  const auto registry = pi::provider::ModelRegistry::load(agent, dir.path / ".pi", warnings);
   const auto model = registry.resolve("custom/m", "");
   check(model.model != nullptr && model.model->context_window == 2000, "models: 项目覆盖全局");
   check(model.model != nullptr && model.model->base_url == "http://b", "models: 项目 baseUrl");

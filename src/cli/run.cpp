@@ -60,11 +60,11 @@ std::string assistant_text_of(const pi::agent::Json& message) {
   return text;
 }
 
-void print_models(const std::filesystem::path& agent_dir, const std::filesystem::path& cwd,
+void print_models(const std::filesystem::path& agent_dir, const std::filesystem::path& project_dir,
                   const std::string& search) {
   std::vector<std::string> warnings;
   const pi::provider::ModelRegistry registry =
-      pi::provider::ModelRegistry::load(agent_dir, cwd, warnings);
+      pi::provider::ModelRegistry::load(agent_dir, project_dir, warnings);
   for (const auto& warning : warnings) {
     std::cerr << "pith: " << warning << '\n';
   }
@@ -105,8 +105,12 @@ int run_cli(const Options& options) {
     const std::filesystem::path export_cwd = options.cwd.empty()
                                                  ? std::filesystem::current_path()
                                                  : std::filesystem::absolute(options.cwd);
+    const std::filesystem::path export_agent_dir =
+        options.agent_dir_set && !options.agent_dir.empty()
+            ? std::filesystem::absolute(options.agent_dir)
+            : (options.compat_pi ? pi::context::pi_agent_dir() : pi::context::default_agent_dir());
     const std::filesystem::path export_dir =
-        options.session_dir.empty() ? default_session_dir() : options.session_dir;
+        options.session_dir.empty() ? export_agent_dir / "sessions" : options.session_dir;
     const auto direct = options.export_input.is_absolute() ? options.export_input
                                                            : export_cwd / options.export_input;
     std::filesystem::path source;
@@ -158,11 +162,16 @@ int run_cli(const Options& options) {
   const std::filesystem::path cwd = options.cwd.empty() ? std::filesystem::current_path()
                                                         : std::filesystem::absolute(options.cwd);
 
+  const std::filesystem::path agent_dir =
+      options.agent_dir_set && !options.agent_dir.empty()
+          ? std::filesystem::absolute(options.agent_dir)
+          : (options.compat_pi ? pi::context::pi_agent_dir() : pi::context::default_agent_dir());
+  const std::filesystem::path project_dir = cwd / (options.compat_pi ? ".pi" : ".pith");
   const std::filesystem::path session_dir =
-      options.session_dir.empty() ? default_session_dir() : options.session_dir;
+      options.session_dir.empty() ? agent_dir / "sessions" : options.session_dir;
 
   if (options.list_models) {
-    print_models(pi::context::default_agent_dir(), cwd, options.list_models_search);
+    print_models(agent_dir, project_dir, options.list_models_search);
     return 0;
   }
 

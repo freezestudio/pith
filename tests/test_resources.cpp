@@ -68,7 +68,7 @@ All args: $@. Second: $2.
 )");
   write_file(cwd / ".pi" / "prompts" / "explain.md", "Explain the code.\n");
 
-  const auto resources = pi::context::load_resources(agent, cwd, {}, {}, true, true);
+  const auto resources = pi::context::load_resources(agent, cwd / ".pi", {}, {}, true, true);
   check(resources.skills.size() == 2, "resources: 加载两个 skill");
   check(resources.templates.size() == 2, "resources: 加载两个模板");
   check(resources.skills[0].name == "pdf-tools", "resources: skill frontmatter name");
@@ -104,8 +104,47 @@ All args: $@. Second: $2.
   check(!pi::context::expand_input("/unknown", resources).has_value(), "resources: 未知命令");
   check(!pi::context::expand_input("普通消息", resources).has_value(), "resources: 非命令");
 
-  const auto disabled = pi::context::load_resources(agent, cwd, {}, {}, false, false);
+  const auto disabled = pi::context::load_resources(agent, cwd / ".pi", {}, {}, false, false);
   check(disabled.skills.empty() && disabled.templates.empty(), "resources: 可关闭");
+}
+
+void test_inherit_merge() {
+  TempDir dir;
+  const auto primary_agent = dir.path / "pith-agent";
+  const auto primary_project = dir.path / "project" / ".pith";
+  const auto fallback_agent = dir.path / "pi-agent";
+  const auto fallback_project = dir.path / "project" / ".pi";
+  write_file(primary_agent / "skills" / "same" / "SKILL.md", "---\nname: same\n---\nprimary\n");
+  write_file(primary_agent / "skills" / "only-primary" / "SKILL.md",
+             "---\nname: only-primary\n---\nprimary\n");
+  write_file(primary_project / "skills" / "project" / "SKILL.md",
+             "---\nname: project\n---\nprimary\n");
+  write_file(fallback_agent / "skills" / "same" / "SKILL.md", "---\nname: same\n---\nfallback\n");
+  write_file(fallback_agent / "skills" / "only-fallback" / "SKILL.md",
+             "---\nname: only-fallback\n---\nfallback\n");
+  write_file(fallback_project / "skills" / "project" / "SKILL.md",
+             "---\nname: project\n---\nfallback\n");
+  write_file(fallback_agent / "prompts" / "fallback.md", "Fallback prompt.\n");
+
+  auto primary = pi::context::load_resources(primary_agent, primary_project, {}, {}, true, true);
+  const auto fallback =
+      pi::context::load_resources(fallback_agent, fallback_project, {}, {}, true, true);
+  pi::context::merge_resources(primary, fallback);
+
+  check(primary.skills.size() == 4, "merge: skills 合并数量");
+  bool same_primary = false;
+  bool has_fallback = false;
+  for (const auto& skill : primary.skills) {
+    if (skill.name == "same") {
+      same_primary = skill.file_path.string().find("pith-agent") != std::string::npos;
+    }
+    if (skill.name == "only-fallback") {
+      has_fallback = true;
+    }
+  }
+  check(same_primary, "merge: 同名 skill primary 优先");
+  check(has_fallback, "merge: fallback skill 补入");
+  check(primary.templates.size() == 1, "merge: fallback prompt 补入");
 }
 
 void test_mcp_prompt_expansion() {
@@ -195,6 +234,7 @@ void test_explicit_paths() {
 
 int main() {
   test_resources();
+  test_inherit_merge();
   test_mcp_prompt_expansion();
   test_explicit_paths();
 

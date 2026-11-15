@@ -22,10 +22,13 @@ std::filesystem::path cwd_session_dir(const std::filesystem::path& session_dir,
 } // namespace
 
 std::filesystem::path default_session_dir() {
-  if (const char* home = std::getenv("HOME"); home != nullptr && *home != '\0') {
-    return std::filesystem::path{home} / ".pi" / "agent" / "sessions";
+  if (const char* env = std::getenv("PITH_AGENT_DIR"); env != nullptr && *env != '\0') {
+    return std::filesystem::path{env} / "sessions";
   }
-  return std::filesystem::path{".pi"} / "agent" / "sessions";
+  if (const char* home = std::getenv("HOME"); home != nullptr && *home != '\0') {
+    return std::filesystem::path{home} / ".pith" / "sessions";
+  }
+  return std::filesystem::path{".pith"} / "sessions";
 }
 
 std::string encode_cwd(const std::filesystem::path& cwd) {

@@ -25,7 +25,7 @@ const char* kUsage = "用法:\n"
                      "  pith mcp remove <server>\n"
                      "\n"
                      "选项:\n"
-                     "  -l, --local              使用 ./.pi/mcp.json（默认 ~/.pi/agent/mcp.json）\n"
+                     "  -l, --local              使用 ./.pith/mcp.json（默认 ~/.pith/mcp.json）\n"
                      "  --env K=V                环境变量（可重复）\n"
                      "  --header K=V             HTTP 请求头（可重复）\n"
                      "  --command <cmd>          stdio 命令（等价于 -- <cmd>）\n"
@@ -52,7 +52,7 @@ bool parse_pair(const std::string& text, std::pair<std::string, std::string>& ou
 
 std::filesystem::path config_path(bool local) {
   if (local) {
-    return std::filesystem::current_path() / ".pi" / "mcp.json";
+    return std::filesystem::current_path() / ".pith" / "mcp.json";
   }
   return context::default_agent_dir() / "mcp.json";
 }
@@ -155,8 +155,8 @@ int run_list(int argc, char** argv) {
   }
 
   std::vector<std::string> warnings;
-  const auto configs = mcp::load_all_configs(context::default_agent_dir(),
-                                             std::filesystem::current_path(), warnings, true);
+  const auto configs = mcp::load_all_configs(
+      context::default_agent_dir(), std::filesystem::current_path() / ".pith", warnings, true);
   print_warnings(warnings);
 
   Json out = Json::array();
@@ -246,7 +246,7 @@ int run_tools(int argc, char** argv) {
 
   std::vector<std::string> warnings;
   const auto configs = mcp::load_configs(context::default_agent_dir(),
-                                         std::filesystem::current_path(), warnings, true);
+                                         std::filesystem::current_path() / ".pith", warnings, true);
   print_warnings(warnings);
 
   Json out = Json::object();
@@ -299,7 +299,7 @@ int run_resources(int argc, char** argv) {
 
   std::vector<std::string> warnings;
   const auto configs = mcp::load_configs(context::default_agent_dir(),
-                                         std::filesystem::current_path(), warnings, true);
+                                         std::filesystem::current_path() / ".pith", warnings, true);
   print_warnings(warnings);
   int failures = 0;
   for (const auto& config : configs) {
@@ -367,7 +367,7 @@ int run_call(int argc, char** argv) {
 
   std::vector<std::string> warnings;
   const auto configs = mcp::load_configs(context::default_agent_dir(),
-                                         std::filesystem::current_path(), warnings, true);
+                                         std::filesystem::current_path() / ".pith", warnings, true);
   print_warnings(warnings);
   for (const auto& config : configs) {
     if (config.name != server) {

@@ -8,8 +8,8 @@
 ### 来源与优先级
 
 1. 内置默认模型（deepseek-flash、deepseek-v4-pro、claude-sonnet-4-5）
-2. `~/.pi/agent/models.json`（或 `PI_CODING_AGENT_DIR`）
-3. `<cwd>/.pi/models.json`（同名 provider 覆盖前者；需要项目 trust）
+2. `~/.pith/models.json`（或 `PITH_AGENT_DIR`）
+3. `<cwd>/.pith/models.json`（同名 provider 覆盖前者；需要项目 trust）
 
 ### 支持的 models.json 子集
 
@@ -133,10 +133,10 @@ pith --model deepseek/deepseek-flash:high
 
 ### 发现位置
 
-- `~/.pi/agent/skills/`
+- `~/.pith/skills/`
   - `<name>/SKILL.md`
   - 或直接的 `*.md`
-- `<cwd>/.pi/skills/`（需要项目 trust）
+- `<cwd>/.pith/skills/`（需要项目 trust）
 - `--skill <path>`（文件或目录，可重复）
 
 frontmatter：
@@ -180,8 +180,8 @@ TUI / print / RPC 的 prompt 支持：
 
 ### 发现位置
 
-- `~/.pi/agent/prompts/*.md`
-- `<cwd>/.pi/prompts/*.md`（需要项目 trust）
+- `~/.pith/prompts/*.md`
+- `<cwd>/.pith/prompts/*.md`（需要项目 trust）
 - `--prompt-template <path>`（文件或目录，可重复）
 
 ```markdown
@@ -218,5 +218,5 @@ ctest --test-dir build --output-on-failure
 - models.json 的 `modelOverrides`、`compat`、`thinkingLevelMap`、阶梯价与 `!command` 未实现。
 - 已有 `--models` 循环（TUI Ctrl+P）与 `/model`/RPC `set_model` 热切换。
 - skills/templates 不跟随 Pi packages；没有 `/reload`。
-- 项目 `.pi` 资源已接入 trust 门控。
+- 项目 `.pith` 资源（`--inherit-pi-resources` 时可只读继承 `.pi`）已接入 trust 门控。
 - MCP 见 `docs/17-mcp模块.md`（stdio 与 streamable HTTP 已实现）。
