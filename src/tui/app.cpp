@@ -385,7 +385,9 @@ std::vector<std::string> App::footer_lines(std::size_t width, std::size_t& curso
 
   const std::string& text = editor_.text();
   const std::size_t cursor = editor_.cursor();
-  const std::size_t prefix_width = 1;
+  const bool steering = running_ && steerable_.load(std::memory_order_relaxed);
+  const std::string prefix = steering ? std::string{"\u21b3"} : std::string{" "};
+  const std::size_t prefix_width = pi::utf8::display_width(prefix);
   const std::size_t available = width > prefix_width ? width - prefix_width : 1;
 
   std::size_t start = 0;
@@ -404,7 +406,7 @@ std::vector<std::string> App::footer_lines(std::size_t width, std::size_t& curso
     used += cell;
     end += decoded.length;
   }
-  push(" " + std::string{text.substr(start, end - start)});
+  push(prefix + std::string{text.substr(start, end - start)});
   push(paint(rule, c_dim()));
 
   if (!completion_.items.empty()) {
@@ -502,7 +504,8 @@ std::vector<std::string> App::footer_lines(std::size_t width, std::size_t& curso
   }
 
   std::string cwd_line = cwd_.native();
-  const std::string session_name = session_.session_name();
+  // 运行中 worker 可能 append entry，session_name() 不是线程安全的快照。
+  const std::string session_name = running_ ? std::string{} : session_.session_name();
   if (!session_name.empty()) {
     cwd_line += "  \u00b7  " + session_name;
   }
@@ -896,6 +899,8 @@ void App::apply_tree_picker(bool summarize) {
   }
 
   running_ = true;
+  steerable_.store(false, std::memory_order_relaxed);
+  steering_active_.store(false, std::memory_order_relaxed);
   abort_notified_ = false;
   shell_abort_.store(false, std::memory_order_relaxed);
   if (worker_.joinable()) {
@@ -1385,15 +1390,147 @@ void App::handle_key(const Key& key) {
       loop_.abort();
       shell_abort_.store(true, std::memory_order_relaxed);
       notify_abort();
+      return;
+    }
+    if (steerable_.load(std::memory_order_relaxed)) {
+      handle_steering_key(key);
     }
     return;
   }
   handle_idle_key(key);
 }
 
+void App::handle_steering_key(const Key& key) {
+  using Kind = Key::Kind;
+  const auto match = [this, &key](std::string_view action) {
+    return keybindings_.matches(action, key);
+  };
+
+  const auto edit = [this](void (LineEditor::*operation)()) {
+    {
+      std::lock_guard lock(io_);
+      (editor_.*operation)();
+    }
+    steering_active_.store(true, std::memory_order_relaxed);
+    draw_footer();
+  };
+
+  if (key.kind == Kind::Char) {
+    {
+      std::lock_guard lock(io_);
+      editor_.insert(key.text);
+    }
+    steering_active_.store(true, std::memory_order_relaxed);
+    draw_footer();
+    return;
+  }
+
+  if (match("tui.input.submit")) {
+    submit_steering();
+    return;
+  }
+
+  if (match("tui.editor.deleteCharBackward")) {
+    edit(&LineEditor::backspace);
+  } else if (match("tui.editor.deleteCharForward")) {
+    edit(&LineEditor::delete_forward);
+  } else if (match("tui.editor.cursorLeft")) {
+    edit(&LineEditor::move_left);
+  } else if (match("tui.editor.cursorRight")) {
+    edit(&LineEditor::move_right);
+  } else if (match("tui.editor.cursorLineStart")) {
+    edit(&LineEditor::move_home);
+  } else if (match("tui.editor.cursorLineEnd")) {
+    edit(&LineEditor::move_end);
+  } else if (match("tui.editor.deleteWordBackward")) {
+    edit(&LineEditor::delete_word_backward);
+  } else if (match("tui.editor.deleteToLineStart")) {
+    edit(&LineEditor::delete_to_start);
+  } else if (match("tui.editor.deleteToLineEnd")) {
+    edit(&LineEditor::delete_to_end);
+  }
+}
+
+void App::submit_steering() {
+  std::string text;
+  {
+    // fullscreen 下 worker 的 render_fullscreen 会读取 editor_。
+    std::lock_guard lock(io_);
+    if (editor_.empty()) {
+      return;
+    }
+    text = editor_.take();
+  }
+  const std::string trimmed = trim_copy(text);
+  if (trimmed.empty()) {
+    draw_footer();
+    return;
+  }
+
+  loop_.steer(text);
+  emit_line(paint(" \u21b3 queued: " +
+                      clip(one_line(trimmed), usable_width() > 16 ? usable_width() - 12 : 4),
+                  c_dim()));
+  steering_active_.store(true, std::memory_order_relaxed);
+  draw_footer();
+}
+
+void App::request_footer_redraw() {
+  // fullscreen 的 footer 由 render_fullscreen 维护；regular 模式只在用户
+  // 开始输入后重绘，避免无谓的逐 token 刷屏。
+  if (fullscreen_ || !running_ || !steerable_.load(std::memory_order_relaxed) ||
+      !steering_active_.load(std::memory_order_relaxed)) {
+    return;
+  }
+  // 半行输出中重绘 footer 会插入换行，破坏流式文本；等行结束再画。
+  {
+    std::lock_guard lock(io_);
+    if (!at_line_start_) {
+      return;
+    }
+  }
+  prompt_dirty_.store(true, std::memory_order_relaxed);
+  wake_main();
+}
+
+void App::flush_thinking(bool force) {
+  if (thinking_pending_.empty()) {
+    return;
+  }
+  std::string out;
+  std::size_t start = 0;
+  while (true) {
+    const std::size_t newline = thinking_pending_.find('\n', start);
+    if (newline == std::string::npos) {
+      break;
+    }
+    out.append(thinking_pending_, start, newline - start + 1);
+    start = newline + 1;
+  }
+  if (force && start < thinking_pending_.size()) {
+    out.append(thinking_pending_, start, std::string::npos);
+    out.push_back('\n');
+    start = thinking_pending_.size();
+  }
+  if (start > 0) {
+    thinking_pending_.erase(0, start);
+  }
+  // 逐行输出，显式加一个空格缩进，不依赖渲染过程中的 at_line_start_ 状态。
+  std::size_t pos = 0;
+  while (pos < out.size()) {
+    const std::size_t newline = out.find('\n', pos);
+    if (newline == std::string::npos) {
+      break;
+    }
+    const std::string line = out.substr(pos, newline - pos);
+    emit_line(line.empty() ? std::string{} : paint(" " + line, c_dim()));
+    pos = newline + 1;
+  }
+}
+
 void App::show_working() {
+  working_ = true;
   if (fullscreen_) {
-    working_ = true;
     render_fullscreen();
     return;
   }
@@ -1409,8 +1546,8 @@ void App::show_working() {
 }
 
 void App::clear_working_locked() {
+  working_ = false;
   if (fullscreen_) {
-    working_ = false;
     return;
   }
   if (!working_line_) {
@@ -1450,6 +1587,8 @@ void App::emit_indented(std::string_view text, const char* color) {
   out.reserve(text.size() + 8);
   {
     std::lock_guard lock(io_);
+    // 先擦掉 footer：footer 顶行本身是上一段输出的新行，擦除后才是真正的行首。
+    erase_footer_locked();
     bool line_start = at_line_start_;
     for (char c : text) {
       if (line_start && c != '\n') {
@@ -1461,14 +1600,14 @@ void App::emit_indented(std::string_view text, const char* color) {
         line_start = true;
       }
     }
+    const bool ends_with_newline = !out.empty() && out.back() == '\n';
     if (color != nullptr) {
       out = paint(out, color);
     }
-    at_line_start_ = !out.empty() && out.back() == '\n';
+    at_line_start_ = ends_with_newline;
     if (fullscreen_) {
       append_fullscreen(out);
     } else {
-      erase_footer_locked();
       std::cout << out;
       std::cout.flush();
     }
@@ -1703,6 +1842,7 @@ void App::submit() {
     emit_line(paint("Ctrl-K/U 删到行尾/行首  \u00b7  Ctrl-W 删词", c_dim()));
     emit_line(paint("Ctrl-O 展开/折叠工具输出  \u00b7  Ctrl-X 复制上一条回复", c_dim()));
     emit_line(paint("/ 命令  \u00b7  @ 文件补全  \u00b7  ! bash", c_dim()));
+    emit_line(paint("运行中 Enter 发送 steering  \u00b7  Ctrl-C/Esc 中止", c_dim()));
     if (fullscreen_) {
       emit_line(paint(
           "fullscreen：PgUp/PgDn 或滚轮翻阅  \u00b7  点击选择器条目  \u00b7  点击内容回到最新",
@@ -1856,6 +1996,8 @@ void App::submit() {
       return;
     }
     running_ = true;
+    steerable_.store(false, std::memory_order_relaxed);
+    steering_active_.store(false, std::memory_order_relaxed);
     abort_notified_ = false;
     shell_abort_.store(false, std::memory_order_relaxed);
     if (worker_.joinable()) {
@@ -1871,6 +2013,8 @@ void App::submit() {
   }
 
   running_ = true;
+  steerable_.store(true, std::memory_order_relaxed);
+  steering_active_.store(false, std::memory_order_relaxed);
   abort_notified_ = false;
   if (worker_.joinable()) {
     worker_.join();
@@ -1904,19 +2048,39 @@ void App::run_shell(std::string command) {
     std::lock_guard lock(io_);
     clear_working_locked();
   }
+  steerable_.store(false, std::memory_order_relaxed);
+  steering_active_.store(false, std::memory_order_relaxed);
   running_ = false;
   prompt_dirty_.store(true, std::memory_order_relaxed);
   wake_main();
 }
 
 void App::run_agent(std::string text, std::vector<provider::Json> images) {
-  loop_.run(
-      std::move(text), [this](const agent::AgentEvent& event) { render_event(event); }, images);
+  const auto render = [this](const agent::AgentEvent& event) {
+    render_event(event);
+    request_footer_redraw();
+  };
+
+  agent::RunResult result = loop_.run(std::move(text), render, images);
+  // 运行末尾仍有排队消息（例如 steering 恰好在收尾/AgentEnd 时到达）：
+  // 重新入队并继续跑完，避免用户输入被静默丢弃。
+  while (!result.aborted) {
+    for (auto& pending : result.pending_steering) {
+      loop_.steer(std::move(pending));
+    }
+    result.pending_steering.clear();
+    if (loop_.queued_count() == 0) {
+      break;
+    }
+    result = loop_.continue_run(render);
+  }
 
   {
     std::lock_guard lock(io_);
     clear_working_locked();
   }
+  steerable_.store(false, std::memory_order_relaxed);
+  steering_active_.store(false, std::memory_order_relaxed);
   running_ = false;
   prompt_dirty_.store(true, std::memory_order_relaxed);
   wake_main();
@@ -1927,6 +2091,7 @@ void App::render_event(const agent::AgentEvent& event) {
 
   switch (event.kind) {
   case Kind::MessageStart:
+    flush_thinking(true);
     last_delta_channel_.clear();
     markdown_.reset();
     break;
@@ -1940,6 +2105,7 @@ void App::render_event(const agent::AgentEvent& event) {
     break;
   case Kind::MessageDelta:
     if (event.channel == "text") {
+      flush_thinking(true);
       if (last_delta_channel_ == "thinking") {
         ensure_newline();
       }
@@ -1949,11 +2115,13 @@ void App::render_event(const agent::AgentEvent& event) {
       if (last_delta_channel_ == "text") {
         ensure_newline();
       }
-      emit_indented(event.text, c_dim());
+      thinking_pending_.append(event.text);
+      flush_thinking(false);
       last_delta_channel_ = "thinking";
     }
     break;
   case Kind::MessageEnd:
+    flush_thinking(true);
     last_delta_channel_.clear();
     if (event.message.value("role", "") == "assistant") {
       ensure_newline();
@@ -1963,6 +2131,7 @@ void App::render_event(const agent::AgentEvent& event) {
     }
     break;
   case Kind::ToolStart: {
+    flush_thinking(true);
     last_delta_channel_.clear();
     emit_text(markdown_.flush());
     markdown_.reset();
@@ -2043,6 +2212,7 @@ void App::render_event(const agent::AgentEvent& event) {
     break;
   }
   case Kind::AgentEnd: {
+    flush_thinking(true);
     emit_text(markdown_.flush());
     markdown_.reset();
     ensure_newline();
@@ -2128,12 +2298,16 @@ int App::run() {
       char buffer[64];
       while (::read(wake_read_, buffer, sizeof(buffer)) > 0) {
       }
-      if (prompt_dirty_.exchange(false, std::memory_order_relaxed) && !running_) {
+      if (prompt_dirty_.exchange(false, std::memory_order_relaxed) &&
+          (!running_ || (steerable_.load(std::memory_order_relaxed) &&
+                         steering_active_.load(std::memory_order_relaxed)))) {
         draw_footer();
       }
     }
 
-    if (g_resize_pending.exchange(false, std::memory_order_relaxed) && !running_) {
+    if (g_resize_pending.exchange(false, std::memory_order_relaxed) &&
+        (!running_ || (steerable_.load(std::memory_order_relaxed) &&
+                       steering_active_.load(std::memory_order_relaxed)))) {
       draw_footer();
     }
 

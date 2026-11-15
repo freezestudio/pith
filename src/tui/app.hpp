@@ -56,6 +56,11 @@ private:
   void submit();
   void handle_key(const Key& key);
   void handle_idle_key(const Key& key);
+  // 运行中编辑输入框并把 Enter 作为 steering 发送给 agent。
+  void handle_steering_key(const Key& key);
+  void submit_steering();
+  void request_footer_redraw();
+  void flush_thinking(bool force);
   void handle_mouse(const MouseEvent& event);
   void open_external_editor();
   void copy_last_message();
@@ -124,6 +129,8 @@ private:
   Theme theme_;
   Keybindings keybindings_;
   std::string last_delta_channel_;
+  // thinking 增量按行缓冲，避免 steering footer 重绘把半行截断。
+  std::string thinking_pending_;
 
   RawTerminal terminal_;
   LineEditor editor_;
@@ -189,6 +196,10 @@ private:
   // 鼠标按下时命中的脚注目标；释放时若同一目标则激活。
   FooterHit mouse_pressed_;
   std::atomic_bool running_{false};
+  // 当前 worker 是否接受 steering（agent run 为 true，shell/分支切换为 false）。
+  std::atomic_bool steerable_{false};
+  // 运行中用户已开始输入；用于决定是否在 regular 模式重绘输入区。
+  std::atomic_bool steering_active_{false};
   std::atomic_bool shell_abort_{false};
   bool quit_ = false;
   bool abort_notified_ = false;

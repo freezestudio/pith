@@ -93,12 +93,23 @@ pith @README.md "总结这个项目"
 - 文件索引在首次输入 `@` 时构建，跳过 `.git`、`node_modules`、`build*`、
   `CMakeFiles` 等目录。
 
+### 运行中 steering
+
+agent 运行期间输入区仍然可编辑（regular 模式会临时接管底部 footer，输入前缀变为 `↳`）：
+
+- `Enter` 把当前输入作为 steering 发送；输入清空并回显一行 `↳ queued: …`。
+- steering 在下一个轮次边界被消费：工具批之间、或本轮 assistant 结束后。
+- 已经派发的工具不会被打断；需要立即停止请用 `Ctrl-C` / `Esc`。
+- 恰好在本轮收尾时到达的 steering 会自动再跑一轮，不会静默留在队列里。
+- `!bash` 与 `/tree` 分支切换运行中不可 steering，按键会被忽略。
+- fullscreen 模式下输入行始终可见；regular 模式在开始输入后才显示底部输入区。
+
 ## 四、按键
 
 | 按键 | 行为 |
 |---|---|
-| `Enter` | 提交；补全菜单打开时应用/执行选中项 |
-| `Ctrl-C` | 空闲：清空输入；运行中：中止当前轮 |
+| `Enter` | 空闲：提交；运行中：把输入作为 steering 发送给 agent |
+| `Ctrl-C` | 空闲：清空输入；运行中：中止当前轮（steering 已排队时同样中止） |
 | `Ctrl-D` | 空输入时退出；否则删除光标处字符 |
 | `←` / `→` | 左右移动（UTF-8 安全） |
 | `Ctrl-B` / `Ctrl-F` | 同左/右 |
@@ -204,8 +215,10 @@ src/tui/
 - 围栏代码按语言做基础语法着色（C/C++/Rust/Go/JS/TS/Python/Shell 等关键字、
   数字、字符串、注释）。
 - 不完整行在消息结束/工具调用前 flush，避免丢字。
-- thinking 增量以暗色输出；thinking → text 切换时自动换行。
-- 状态栏指标在空闲时按会话累计 usage 与当前上下文估算实时更新；运行中不重绘。
+- thinking 增量按行缓冲后以暗色缩进输出（避免 steering 重绘截断半行）；
+  thinking → text 切换时自动换行。
+- 状态栏指标按会话累计 usage 与当前上下文估算更新；fullscreen 与运行中 steering
+  输入区会实时重绘，regular 模式默认仍只在空闲时刷新。
 - `NO_COLOR` 环境变量可关闭 ANSI 颜色。
 
 ## 七、测试
@@ -230,12 +243,17 @@ tmux capture-pane -p -t pi
 2026-11-14 实测：`/` 菜单、`@src/` 文件补全、`!pwd`、`/thinking low`、`/model`
 热切换、bash/read 工具渲染、Ctrl-C 中止、状态栏 token 统计均正常。
 
+2026-11-15 实测（本地假 OpenAI SSE 服务 + tmux，regular/fullscreen 各一次）：
+流式输出中键入 steering 并回车，second request 的 messages 含该文本，队列回显与
+`STEER-ACK` 正常，token/cost 统计更新。
+
 ## 八、限制
 
-- regular 模式下运行中不保持固定状态栏；fullscreen 模式底部 footer 固定。
+- regular 模式运行中默认不保持 footer；开始输入 steering 后临时显示并持续重绘。
+  fullscreen 模式底部 footer 固定。
 - regular 模式终端 resize 后旧输入区可能留下少量分隔线残影；fullscreen 无此问题。
 - 没有鼠标、搜索、主题、图片、LaTeX。
-- 运行中除 Ctrl-C 外不接收输入（暂不支持边跑边 steer；该能力在 RPC 模式可用）。
+- 运行中 steering 只支持单行文本；图片附件、补全、历史与斜杠命令需等本轮结束。
 - 不支持多行编辑；粘贴内容折叠为单行。
 - 不做完整 Markdown（表格合并单元格、脚注、LaTeX 等仍不支持）。
 - 斜杠命令：`/exit`、`/model`（选择器）、`/thinking`、`/compact`、`/session`、
