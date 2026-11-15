@@ -92,6 +92,10 @@ public:
   // 线程安全快照：复制全部 message entry 的原始 message 对象。
   // 供 RPC 等跨线程读取；普通访问器仍假设单线程。
   [[nodiscard]] std::vector<Json> message_snapshot() const;
+
+  // 线程安全快照：所有消耗 token 的 usage 对象（assistant message、
+  // compaction、branch_summary），顺序与文件一致。用于 token/cost 汇总。
+  [[nodiscard]] std::vector<Json> usage_snapshot() const;
   [[nodiscard]] std::size_t message_count() const;
 
   // 追加一条 entry。

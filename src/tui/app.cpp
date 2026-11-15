@@ -237,20 +237,13 @@ std::size_t App::usable_width() const {
 
 StatusInfo App::status_info() const {
   StatusInfo info;
-  const std::vector<agent::Json> messages = session_.message_snapshot();
-  for (const auto& message : messages) {
-    if (message.value("role", "") != "assistant") {
-      continue;
-    }
-    const auto usage = message.find("usage");
-    if (usage == message.end() || !usage->is_object()) {
-      continue;
-    }
-    info.input_tokens += usage->value("input", std::int64_t{0});
-    info.output_tokens += usage->value("output", std::int64_t{0});
-    info.cache_read_tokens += usage->value("cacheRead", std::int64_t{0});
-    const auto cost = usage->find("cost");
-    if (cost != usage->end() && cost->is_object()) {
+  // assistant 消息 + compaction/branch_summary，均为线程安全快照。
+  for (const auto& usage : session_.usage_snapshot()) {
+    info.input_tokens += usage.value("input", std::int64_t{0});
+    info.output_tokens += usage.value("output", std::int64_t{0});
+    info.cache_read_tokens += usage.value("cacheRead", std::int64_t{0});
+    const auto cost = usage.find("cost");
+    if (cost != usage.end() && cost->is_object()) {
       info.cost += cost->value("total", 0.0);
     }
   }
@@ -934,7 +927,8 @@ void App::run_branch_switch(std::string target_id, bool summarize) {
 
   context::BranchSummaryResult summary;
   if (summarize && !abandoned.empty()) {
-    summary = context::summarize_branch(*runtime_.provider, abandoned, &shell_abort_);
+    summary = context::summarize_branch(*runtime_.provider, abandoned, &shell_abort_,
+                                        loop_.options().compaction.cost_rates);
   }
 
   if (summary.aborted || shell_abort_.load(std::memory_order_relaxed)) {

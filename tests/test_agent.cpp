@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
@@ -742,6 +743,38 @@ std::shared_ptr<MockTool> make_probed_tool(const std::string& name, OverlapProbe
   return tool;
 }
 
+void test_usage_cost() {
+  TempDir dir;
+  auto session = pi::session::Session::create(dir.path / "cost.jsonl", "/tmp");
+  ToolRegistry tools;
+  MockProvider provider;
+  provider.handler = [](const ChatRequest&, const std::atomic_bool*) {
+    ChatResult result = text_reply("ok");
+    result.usage.input_tokens = 1'000'000;
+    result.usage.output_tokens = 500'000;
+    result.usage.cache_read_tokens = 250'000;
+    result.usage.total_tokens = 1'750'000;
+    return result;
+  };
+
+  AgentOptions options;
+  options.cost_rates = pi::provider::CostRates{1.5, 2.5, 0.1, 0.2};
+  AgentLoop loop(provider, session, tools, options);
+  const auto result = loop.run("计费", {});
+  check(result.completed, "cost: 完成");
+
+  const auto branch = session.active_branch();
+  check(branch.size() == 2, "cost: 会话两条");
+  if (branch.size() == 2) {
+    const auto& usage = branch[1]->message().raw()["usage"];
+    check(usage["cost"].is_object(), "cost: usage.cost 对象");
+    check(std::abs(usage["cost"].value("input", 0.0) - 1.5) < 1e-9, "cost: agent input");
+    check(std::abs(usage["cost"].value("output", 0.0) - 1.25) < 1e-9, "cost: agent output");
+    check(std::abs(usage["cost"].value("cacheRead", 0.0) - 0.025) < 1e-9, "cost: agent cacheRead");
+    check(std::abs(usage["cost"].value("total", 0.0) - 2.775) < 1e-9, "cost: agent total");
+  }
+}
+
 void test_parallel_tool_batch() {
   TempDir dir;
   auto session = pi::session::Session::create(dir.path / "parallel.jsonl", "/tmp");
@@ -988,6 +1021,7 @@ int main() {
   test_abort();
   test_abort_during_tools();
   test_max_turns();
+  test_usage_cost();
   test_parallel_tool_batch();
   test_sequential_tool_batch();
   test_mixed_batch_stays_sequential();

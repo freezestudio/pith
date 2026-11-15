@@ -37,25 +37,14 @@ bool message_has_block(const Json& message, std::string_view type) {
   });
 }
 
-std::int64_t usage_of(const Json& message, std::string_view key) {
-  const auto usage = message.find("usage");
-  if (usage == message.end() || !usage->is_object()) {
-    return 0;
-  }
-  const auto value = usage->find(std::string{key});
-  if (value == usage->end() || !value->is_number()) {
-    return 0;
-  }
-  return value->get<std::int64_t>();
+std::int64_t usage_value(const Json& usage, std::string_view key) {
+  const auto value = usage.find(std::string{key});
+  return value != usage.end() && value->is_number() ? value->get<std::int64_t>() : 0;
 }
 
-double cost_of(const Json& message) {
-  const auto usage = message.find("usage");
-  if (usage == message.end() || !usage->is_object()) {
-    return 0.0;
-  }
-  const auto cost = usage->find("cost");
-  if (cost == usage->end() || !cost->is_object()) {
+double usage_cost(const Json& usage) {
+  const auto cost = usage.find("cost");
+  if (cost == usage.end() || !cost->is_object()) {
     return 0.0;
   }
   const auto total = cost->find("total");
@@ -397,11 +386,6 @@ void Server::cmd_get_session_stats(const std::string& id) {
       ++user_messages;
     } else if (role == "assistant") {
       ++assistant_messages;
-      input += usage_of(message, "input");
-      output += usage_of(message, "output");
-      cache_read += usage_of(message, "cacheRead");
-      cache_write += usage_of(message, "cacheWrite");
-      cost += cost_of(message);
       if (message_has_block(message, "toolCall")) {
         const auto content = message.find("content");
         tool_calls += static_cast<std::size_t>(
@@ -412,6 +396,15 @@ void Server::cmd_get_session_stats(const std::string& id) {
     } else if (role == "toolResult") {
       ++tool_results;
     }
+  }
+
+  // 与 pi 一致：assistant 消息 + compaction / branch_summary 的 usage 都计入。
+  for (const auto& usage : session_.usage_snapshot()) {
+    input += usage_value(usage, "input");
+    output += usage_value(usage, "output");
+    cache_read += usage_value(usage, "cacheRead");
+    cache_write += usage_value(usage, "cacheWrite");
+    cost += usage_cost(usage);
   }
 
   Json tokens = Json{{"input", input},

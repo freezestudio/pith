@@ -86,6 +86,8 @@ struct AgentOptions {
   std::filesystem::path cwd;
   // 当前模型是否支持图片输入。
   bool supports_images = false;
+  // 当前模型单价（USD / 百万 token）；用于写入 assistant usage.cost。
+  provider::CostRates cost_rates;
   // provider 内部重试耗尽后的 agent 级自动重试。
   bool auto_retry = true;
   int auto_retry_max = 3;

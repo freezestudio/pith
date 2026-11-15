@@ -44,7 +44,7 @@ pith --mode rpc --session /tmp/demo.jsonl --cwd ./repo
 | `get_entries` | 按 append 顺序返回 entry；支持 `since` 游标与 `leafId` |
 | `get_tree` | entry 树（entry/children）与 leafId |
 | `get_last_assistant_text` | 最后一条有文本的 assistant 消息，无则 `null` |
-| `get_session_stats` | 消息计数、tool 调用数、token 与 cost、contextUsage 百分比 |
+| `get_session_stats` | 消息计数、tool 调用数、token 与 cost（含 compaction/branch_summary）、contextUsage 百分比 |
 | `compact` | `customInstructions` 可选，同步压缩上下文 |
 | `set_auto_compaction` | `{"enabled": true\|false}` 开关自动压缩 |
 | `set_model` | `provider` + `modelId`，热切换模型并返回模型对象 |

@@ -182,20 +182,22 @@ void ResponsesStreamParser::apply_usage(const Json& response) {
   if (usage == response.end() || !usage->is_object()) {
     return;
   }
-  result_.usage.input_tokens = usage->value("input_tokens", 0);
-  result_.usage.output_tokens = usage->value("output_tokens", 0);
-  result_.usage.total_tokens = usage->value("total_tokens", 0);
+  const auto input = usage->value("input_tokens", std::int64_t{0});
+  result_.usage.output_tokens = usage->value("output_tokens", std::int64_t{0});
+  result_.usage.total_tokens = usage->value("total_tokens", std::int64_t{0});
   if (const auto details = usage->find("input_tokens_details");
       details != usage->end() && details->is_object()) {
-    result_.usage.cache_read_tokens = details->value("cached_tokens", 0);
+    result_.usage.cache_read_tokens = details->value("cached_tokens", std::int64_t{0});
   }
+  // input_tokens 含缓存命中；与 pi 对齐，input 只保留未缓存部分。
+  result_.usage.input_tokens = std::max(std::int64_t{0}, input - result_.usage.cache_read_tokens);
   if (const auto details = usage->find("output_tokens_details");
       details != usage->end() && details->is_object()) {
-    result_.usage.reasoning_tokens = details->value("reasoning_tokens", 0);
+    result_.usage.reasoning_tokens = details->value("reasoning_tokens", std::int64_t{0});
   }
   if (result_.usage.total_tokens == 0) {
     result_.usage.total_tokens =
-        result_.usage.input_tokens + result_.usage.output_tokens + result_.usage.cache_read_tokens;
+        result_.usage.input_tokens + result_.usage.cache_read_tokens + result_.usage.output_tokens;
   }
 }
 

@@ -22,6 +22,8 @@ struct CompactionSettings {
   std::int64_t context_window = 1'000'000;
   std::int64_t reserve_tokens = 16'384;
   std::int64_t keep_recent_tokens = 20'000;
+  // 摘要请求也按当前模型单价计费。
+  provider::CostRates cost_rates;
 };
 
 struct CompactionResult {
@@ -53,6 +55,7 @@ compact_session(session::Session& session, provider::Provider& provider,
 // 对一条被放弃的分支生成摘要；不写会话，由调用方 append_branch_summary。
 [[nodiscard]] BranchSummaryResult
 summarize_branch(provider::Provider& provider, const std::vector<const session::Entry*>& entries,
-                 const std::atomic_bool* cancel = nullptr);
+                 const std::atomic_bool* cancel = nullptr,
+                 const provider::CostRates& cost_rates = {});
 
 } // namespace pi::context

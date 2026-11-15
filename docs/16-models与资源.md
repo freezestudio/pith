@@ -49,6 +49,23 @@
   `input`（text/image）、`cost`。
 - 未知字段忽略；不支持的 api 模型不进入注册表。
 
+### 成本估算
+
+`cost` 的单位是 **USD / 百万 token**。每次 provider 响应后，agent 会用当前模型单价计算并
+写入 assistant message 的 `usage.cost`：
+
+```json
+"cost": {"input": 0.00042, "output": 0.00018, "cacheRead": 0.000003, "cacheWrite": 0.000001, "total": 0.000604}
+```
+
+- `input` 只含未命中缓存的输入 token；`cacheRead` / `cacheWrite` 按各自单价单独计费。
+- 摘要与分支摘要请求同样按当前模型单价计费，写入 compaction / branch_summary entry。
+- TUI 状态栏与 RPC `get_session_stats` 汇总 assistant message、compaction 与
+  branch_summary 的 `cost.total`（`Session::usage_snapshot()`，线程安全）。
+- 只做目录价估算：不支持 provider 回传的账单金额、阶梯价（tiers）与 Anthropic 1h
+  缓存写入的 2x 输入价。
+- 内置默认模型不带价格；没有在 models.json 配置 `cost` 时成本为 0。
+
 ### 选择与优先级
 
 | 来源 | 优先级 |

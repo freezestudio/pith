@@ -307,6 +307,43 @@ void test_compaction(const std::filesystem::path& dir) {
         "firstKeptEntryId 不存在时报错");
 }
 
+void test_usage_snapshot(const std::filesystem::path& dir) {
+  const auto path = dir / "usage.jsonl";
+  auto session = pi::session::Session::create(path, "/tmp/work");
+  session.append_message(pi::session::Json{
+      {"role", "user"},
+      {"content", pi::session::Json::array({pi::session::Json{{"type", "text"}, {"text", "hi"}}})},
+      {"timestamp", 1}});
+  session.append_message(pi::session::Json{
+      {"role", "assistant"},
+      {"content", pi::session::Json::array({pi::session::Json{{"type", "text"}, {"text", "ok"}}})},
+      {"usage", pi::session::Json{{"input", 10}, {"output", 2}, {"cost", {{"total", 0.5}}}}},
+      {"timestamp", 2}});
+
+  const auto compaction =
+      session.append_compaction("摘要", std::string{session.active_leaf().value_or("")}, 100,
+                                pi::session::Json{{"input", 30}, {"cost", {{"total", 0.25}}}});
+  check(!compaction.empty(), "usage: compaction 写入");
+  session.append_branch_summary("分支摘要", compaction, std::nullopt,
+                                pi::session::Json{{"output", 7}, {"cost", {{"total", 0.125}}}});
+
+  const auto usage = session.usage_snapshot();
+  check(usage.size() == 3, "usage: assistant/compaction/branch_summary");
+  if (usage.size() == 3) {
+    check(usage[0].value("input", 0) == 10, "usage: assistant input");
+    check(usage[1].value("input", 0) == 30, "usage: compaction input");
+    check(usage[2].value("output", 0) == 7, "usage: branch summary output");
+    double total = 0.0;
+    for (const auto& item : usage) {
+      total += item.value("cost", pi::session::Json::object()).value("total", 0.0);
+    }
+    check(total == 0.875, "usage: 成本求和");
+  }
+
+  auto reloaded = pi::session::Session::load(path);
+  check(reloaded.usage_snapshot().size() == 3, "usage: 重载后仍可汇总");
+}
+
 void test_errors(const std::filesystem::path& dir) {
   const auto bad_header = dir / "bad-header.jsonl";
   write_file(bad_header, R"({"type":"not_session","version":3,"id":"x","timestamp":"t","cwd":"/"})"
@@ -445,6 +482,7 @@ int main() {
   test_leaf_and_branch_summary(dir.path);
   test_switch_and_branched(dir.path);
   test_compaction(dir.path);
+  test_usage_snapshot(dir.path);
   test_errors(dir.path);
   test_real_pi_sessions();
 

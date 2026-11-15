@@ -460,6 +460,32 @@ std::vector<Json> Session::message_snapshot() const {
   return out;
 }
 
+std::vector<Json> Session::usage_snapshot() const {
+  std::lock_guard lock(mutex_);
+  std::vector<Json> out;
+  for (const auto& entry : entries_) {
+    const Json* usage = nullptr;
+    if (entry.is_message()) {
+      const MessageView message = entry.message();
+      if (message.role() == "assistant") {
+        const auto it = message.raw().find("usage");
+        if (it != message.raw().end() && it->is_object()) {
+          usage = &*it;
+        }
+      }
+    } else if (entry.is("compaction") || entry.is("branch_summary")) {
+      const auto it = entry.raw().find("usage");
+      if (it != entry.raw().end() && it->is_object()) {
+        usage = &*it;
+      }
+    }
+    if (usage != nullptr) {
+      out.push_back(*usage);
+    }
+  }
+  return out;
+}
+
 std::string last_assistant_text(const Session& session) {
   const auto branch = session.active_branch();
   for (auto it = branch.rbegin(); it != branch.rend(); ++it) {

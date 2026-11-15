@@ -713,6 +713,7 @@ RunResult AgentLoop::run_loop(const AgentEventCallback& on_event) {
       continue;
     }
 
+    provider::apply_cost(reply.usage, options_.cost_rates);
     Json assistant_message = reply.to_session_message(session::epoch_millis_now());
     session_.append_message(assistant_message);
 

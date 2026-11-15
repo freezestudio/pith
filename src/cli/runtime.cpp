@@ -481,11 +481,15 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
                                      : agent::ToolExecutionMode::Parallel;
   agent_options.cwd = runtime.cwd;
   agent_options.supports_images = runtime.model.image_input;
+  agent_options.cost_rates =
+      provider::CostRates{runtime.model.cost_input, runtime.model.cost_output,
+                          runtime.model.cost_cache_read, runtime.model.cost_cache_write};
   agent_options.compaction.enabled = options.auto_compaction;
   agent_options.compaction.context_window =
       options.context_window_set ? options.context_window : runtime.model.context_window;
   agent_options.compaction.reserve_tokens = options.reserve_tokens;
   agent_options.compaction.keep_recent_tokens = options.keep_recent_tokens;
+  agent_options.compaction.cost_rates = agent_options.cost_rates;
   agent_options.before_tool = extension::make_before_hook(extension_set.hooks, runtime.cwd);
   agent_options.after_tool = extension::make_after_hook(extension_set.hooks, runtime.cwd);
   runtime.agent_options = std::move(agent_options);
@@ -533,6 +537,9 @@ bool Runtime::switch_model(const std::string& pattern, const std::string& provid
   loop_options.effort = effort;
   loop_options.thinking_level = thinking_level;
   loop_options.supports_images = model.image_input;
+  loop_options.cost_rates = provider::CostRates{model.cost_input, model.cost_output,
+                                                model.cost_cache_read, model.cost_cache_write};
+  loop_options.compaction.cost_rates = loop_options.cost_rates;
   loop_options.compaction.context_window =
       options.context_window_set ? options.context_window : model.context_window;
 

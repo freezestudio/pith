@@ -8,6 +8,39 @@
 
 namespace pi::provider {
 
+namespace {
+
+constexpr double kMillion = 1'000'000.0;
+
+} // namespace
+
+void apply_cost(Usage& usage, const CostRates& rates) {
+  usage.cost_input = static_cast<double>(usage.input_tokens) * rates.input / kMillion;
+  usage.cost_output = static_cast<double>(usage.output_tokens) * rates.output / kMillion;
+  usage.cost_cache_read =
+      static_cast<double>(usage.cache_read_tokens) * rates.cache_read / kMillion;
+  usage.cost_cache_write =
+      static_cast<double>(usage.cache_write_tokens) * rates.cache_write / kMillion;
+  usage.cost =
+      usage.cost_input + usage.cost_output + usage.cost_cache_read + usage.cost_cache_write;
+}
+
+Json usage_to_json(const Usage& usage) {
+  Json out = Json::object();
+  out["input"] = usage.input_tokens;
+  out["output"] = usage.output_tokens;
+  out["cacheRead"] = usage.cache_read_tokens;
+  out["cacheWrite"] = usage.cache_write_tokens;
+  out["reasoning"] = usage.reasoning_tokens;
+  out["totalTokens"] = usage.total_tokens;
+  out["cost"] = Json{{"input", usage.cost_input},
+                     {"output", usage.cost_output},
+                     {"cacheRead", usage.cost_cache_read},
+                     {"cacheWrite", usage.cost_cache_write},
+                     {"total", usage.cost}};
+  return out;
+}
+
 Json ToolCall::parsed_arguments() const {
   if (arguments.empty()) {
     return Json::object();
@@ -48,14 +81,7 @@ Json ChatResult::to_session_message(std::int64_t timestamp_ms) const {
     content.push_back(std::move(block));
   }
 
-  Json usage_json = Json::object();
-  usage_json["input"] = usage.input_tokens;
-  usage_json["output"] = usage.output_tokens;
-  usage_json["cacheRead"] = usage.cache_read_tokens;
-  usage_json["cacheWrite"] = usage.cache_write_tokens;
-  usage_json["reasoning"] = usage.reasoning_tokens;
-  usage_json["totalTokens"] = usage.total_tokens;
-  usage_json["cost"] = Json::object({{"total", usage.cost}});
+  Json usage_json = usage_to_json(usage);
 
   Json message = Json::object();
   message["role"] = "assistant";

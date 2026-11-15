@@ -50,8 +50,8 @@ pith @README.md "总结这个项目"
   固定底部 footer，transcript 在可视区域内滚动；`PgUp`/`PgDn` 翻阅历史。
   fullscreen 启用 SGR 鼠标（`?1000h`/`?1006h`）：滚轮滚动、点击选择器条目
   与点击内容区回到最新；退出时关闭鼠标并恢复 alt-screen。
-- 状态栏：累计 input/output/cacheRead token、上下文占用、上下文窗口、自动压缩、
-  provider / model / thinking。
+- 状态栏：累计 input/output/cacheRead token、目录价成本（`$x.xxx`）、上下文占用、
+  上下文窗口、自动压缩、provider / model / thinking。成本来自 `usage.cost.total`。
 - 用户输入以单空格缩进回显；assistant 文本与 thinking 同样缩进（thinking 为暗色）。
 - 工具调用采用原生 pi 风格：
 

@@ -47,7 +47,8 @@ contextTokens > contextWindow - reserveTokens
   "timestamp": "…",
   "firstKeptEntryId": "abc123",
   "tokensBefore": 150000,
-  "usage": {"input": 30000, "output": 1200, "totalTokens": 31200, "cost": {"total": 0}},
+  "usage": {"input": 30000, "output": 1200, "totalTokens": 31200,
+            "cost": {"input": 0.045, "output": 0.003, "cacheRead": 0, "cacheWrite": 0, "total": 0.048}},
   "summary": "## Goal\n…"
 }
 ```

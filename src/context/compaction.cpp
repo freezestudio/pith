@@ -141,18 +141,6 @@ std::int64_t message_tokens(const session::Entry* entry) {
   return estimate_message_tokens(entry->message().raw());
 }
 
-Json usage_json(const provider::Usage& usage) {
-  Json out = Json::object();
-  out["input"] = usage.input_tokens;
-  out["output"] = usage.output_tokens;
-  out["cacheRead"] = usage.cache_read_tokens;
-  out["cacheWrite"] = usage.cache_write_tokens;
-  out["reasoning"] = usage.reasoning_tokens;
-  out["totalTokens"] = usage.total_tokens;
-  out["cost"] = Json{{"total", usage.cost}};
-  return out;
-}
-
 } // namespace
 
 bool should_compact(const CompactionSettings& settings, std::int64_t context_tokens) {
@@ -239,7 +227,8 @@ CompactionResult compact_session(session::Session& session, provider::Provider& 
   request.messages.push_back(std::move(user));
 
   try {
-    const provider::ChatResult reply = provider.chat(request, {}, cancel);
+    provider::ChatResult reply = provider.chat(request, {}, cancel);
+    provider::apply_cost(reply.usage, settings.cost_rates);
     if (cancel != nullptr && cancel->load()) {
       result.aborted = true;
       return result;
@@ -258,7 +247,7 @@ CompactionResult compact_session(session::Session& session, provider::Provider& 
     }
 
     result.summary = reply.text;
-    result.usage = usage_json(reply.usage);
+    result.usage = provider::usage_to_json(reply.usage);
 
     const std::string first_kept = std::string{entries[cut]->id()};
     result.first_kept_entry_id = first_kept;
@@ -283,7 +272,8 @@ CompactionResult compact_session(session::Session& session, provider::Provider& 
 
 BranchSummaryResult summarize_branch(provider::Provider& provider,
                                      const std::vector<const session::Entry*>& entries,
-                                     const std::atomic_bool* cancel) {
+                                     const std::atomic_bool* cancel,
+                                     const provider::CostRates& cost_rates) {
   BranchSummaryResult result;
   if (cancel != nullptr && cancel->load()) {
     result.aborted = true;
@@ -315,7 +305,8 @@ BranchSummaryResult summarize_branch(provider::Provider& provider,
   request.messages.push_back(std::move(user));
 
   try {
-    const provider::ChatResult reply = provider.chat(request, {}, cancel);
+    provider::ChatResult reply = provider.chat(request, {}, cancel);
+    provider::apply_cost(reply.usage, cost_rates);
     if (cancel != nullptr && cancel->load()) {
       result.aborted = true;
       return result;
@@ -333,7 +324,7 @@ BranchSummaryResult summarize_branch(provider::Provider& provider,
       return result;
     }
     result.summary = reply.text;
-    result.usage = usage_json(reply.usage);
+    result.usage = provider::usage_to_json(reply.usage);
     result.summarized = true;
     return result;
   } catch (const std::exception& e) {

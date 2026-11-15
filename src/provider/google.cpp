@@ -199,14 +199,17 @@ void GoogleStreamParser::parse_usage(const Json& usage) {
   if (!usage.is_object()) {
     return;
   }
-  result_.usage.input_tokens = usage.value("promptTokenCount", 0);
-  result_.usage.output_tokens = usage.value("candidatesTokenCount", 0);
-  result_.usage.cache_read_tokens = usage.value("cachedContentTokenCount", 0);
-  result_.usage.reasoning_tokens = usage.value("thoughtsTokenCount", 0);
-  result_.usage.total_tokens = usage.value("totalTokenCount", 0);
+  // promptTokenCount 含缓存命中；与 pi 一致，input 只保留未缓存部分。
+  const auto prompt = usage.value("promptTokenCount", std::int64_t{0});
+  const auto cached = usage.value("cachedContentTokenCount", std::int64_t{0});
+  result_.usage.input_tokens = std::max(std::int64_t{0}, prompt - cached);
+  result_.usage.cache_read_tokens = cached;
+  result_.usage.output_tokens = usage.value("candidatesTokenCount", std::int64_t{0});
+  result_.usage.reasoning_tokens = usage.value("thoughtsTokenCount", std::int64_t{0});
+  result_.usage.total_tokens = usage.value("totalTokenCount", std::int64_t{0});
   if (result_.usage.total_tokens == 0) {
     result_.usage.total_tokens =
-        result_.usage.input_tokens + result_.usage.output_tokens + result_.usage.cache_read_tokens;
+        result_.usage.input_tokens + result_.usage.cache_read_tokens + result_.usage.output_tokens;
   }
 }
 

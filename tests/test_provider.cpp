@@ -17,6 +17,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -278,6 +279,7 @@ void test_google_parser() {
   }
   check(result.stop_reason == "toolUse", "google: stop reason");
   check(result.usage.total_tokens == 15 && result.usage.cache_read_tokens == 2, "google: usage");
+  check(result.usage.input_tokens == 8, "google: input 不含缓存命中");
   check(count_kind(events, StreamEvent::Kind::TextDelta) == 1, "google: text delta");
   check(count_kind(events, StreamEvent::Kind::ThinkingDelta) == 1, "google: thinking delta");
   check(count_kind(events, StreamEvent::Kind::ToolCallDelta) == 1, "google: tool delta");
@@ -300,9 +302,49 @@ void test_responses_parser() {
   }
   check(result.stop_reason == "toolUse", "responses: stop reason");
   check(result.usage.total_tokens == 25 && result.usage.cache_read_tokens == 3, "responses: usage");
+  check(result.usage.input_tokens == 17, "responses: input 不含缓存命中");
   check(result.response_id == "resp_1", "responses: response id");
   check(count_kind(events, StreamEvent::Kind::TextDelta) == 1, "responses: text delta");
   check(count_kind(events, StreamEvent::Kind::ToolCallDelta) >= 1, "responses: tool delta");
+}
+
+bool near(double a, double b) {
+  return std::abs(a - b) < 1e-9;
+}
+
+void test_cost_helpers() {
+  using pi::provider::CostRates;
+  using pi::provider::Usage;
+
+  Usage usage;
+  usage.input_tokens = 1'000'000;
+  usage.output_tokens = 500'000;
+  usage.cache_read_tokens = 250'000;
+  usage.cache_write_tokens = 10'000;
+
+  const CostRates rates{1.5, 2.5, 0.1, 0.2};
+  check(rates.any(), "cost: 单价非空");
+  pi::provider::apply_cost(usage, rates);
+  check(near(usage.cost_input, 1.5), "cost: input 单价");
+  check(near(usage.cost_output, 1.25), "cost: output 单价");
+  check(near(usage.cost_cache_read, 0.025), "cost: cacheRead 单价");
+  check(near(usage.cost_cache_write, 0.002), "cost: cacheWrite 单价");
+  check(near(usage.cost, 2.777), "cost: total 为四项之和");
+
+  const Json json = pi::provider::usage_to_json(usage);
+  check(json["input"] == 1'000'000 && json["cacheRead"] == 250'000, "cost: token 透传");
+  check(json["cost"].is_object(), "cost: json 对象");
+  check(near(json["cost"].value("input", 0.0), 1.5), "cost: json input");
+  check(near(json["cost"].value("output", 0.0), 1.25), "cost: json output");
+  check(near(json["cost"].value("cacheRead", 0.0), 0.025), "cost: json cacheRead");
+  check(near(json["cost"].value("cacheWrite", 0.0), 0.002), "cost: json cacheWrite");
+  check(near(json["cost"].value("total", 0.0), 2.777), "cost: json total");
+
+  Usage free;
+  free.input_tokens = 100;
+  free.output_tokens = 100;
+  pi::provider::apply_cost(free, CostRates{});
+  check(free.cost == 0.0 && !CostRates{}.any(), "cost: 无单价时为 0");
 }
 
 void test_google_body() {
@@ -561,6 +603,9 @@ void test_session_message() {
   result.usage.output_tokens = 3;
   result.usage.cache_read_tokens = 2;
   result.usage.total_tokens = 15;
+  result.usage.cost_input = 0.001;
+  result.usage.cost_output = 0.002;
+  result.usage.cost = 0.003;
 
   pi::provider::ToolCall call;
   call.index = 0;
@@ -577,6 +622,8 @@ void test_session_message() {
   check(message["usage"]["input"] == 10, "session msg: input");
   check(message["usage"]["cacheRead"] == 2, "session msg: cacheRead");
   check(message["usage"]["totalTokens"] == 15, "session msg: totalTokens");
+  check(message["usage"]["cost"]["input"] == 0.001, "session msg: cost input");
+  check(message["usage"]["cost"]["total"] == 0.003, "session msg: cost total");
   check(message["stopReason"] == "toolUse", "session msg: stopReason");
   check(message["timestamp"] == 123456, "session msg: timestamp");
 
@@ -1000,6 +1047,7 @@ void test_live() {
 
 int main() {
   test_openai_parser();
+  test_cost_helpers();
   test_google_parser();
   test_responses_parser();
   test_google_body();

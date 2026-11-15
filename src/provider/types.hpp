@@ -21,6 +21,18 @@ namespace pi::provider {
 
 using Json = nlohmann::ordered_json;
 
+// 模型单价，单位：USD / 百万 token。来自 models.json，与 pi 的 ModelCost 对齐。
+struct CostRates {
+  double input = 0.0;
+  double output = 0.0;
+  double cache_read = 0.0;
+  double cache_write = 0.0;
+
+  [[nodiscard]] bool any() const noexcept {
+    return input != 0.0 || output != 0.0 || cache_read != 0.0 || cache_write != 0.0;
+  }
+};
+
 struct Usage {
   std::int64_t input_tokens = 0;
   std::int64_t output_tokens = 0;
@@ -28,8 +40,19 @@ struct Usage {
   std::int64_t cache_write_tokens = 0;
   std::int64_t reasoning_tokens = 0;
   std::int64_t total_tokens = 0;
+  // 目录价估算（USD）；cost 为四项之和。
+  double cost_input = 0.0;
+  double cost_output = 0.0;
+  double cost_cache_read = 0.0;
+  double cost_cache_write = 0.0;
   double cost = 0.0;
 };
+
+// 按单价写回 usage.cost_* 与 usage.cost；无单价时全部为 0。
+void apply_cost(Usage& usage, const CostRates& rates);
+
+// pi 会话格式的 usage 对象（token + cost 明细）。
+[[nodiscard]] Json usage_to_json(const Usage& usage);
 
 struct ToolSpec {
   std::string name;

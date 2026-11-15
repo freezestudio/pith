@@ -5,6 +5,7 @@
 #include "provider/types.hpp"
 #include "session/store.hpp"
 
+#include <cmath>
 #include <cstdio>
 #include <filesystem>
 #include <functional>
@@ -137,6 +138,7 @@ void test_compact_session() {
   settings.enabled = true;
   settings.context_window = 10000;
   settings.keep_recent_tokens = 8;
+  settings.cost_rates = pi::provider::CostRates{1.0, 2.0, 0.0, 0.0};
 
   const auto result = pi::context::compact_session(session, provider, settings, "", 500);
   check(result.compacted, "compact: 成功");
@@ -146,6 +148,8 @@ void test_compact_session() {
         "compact: 摘要请求 system");
   check(result.first_kept_entry_id == user_ids[4] || result.first_kept_entry_id == user_ids[5],
         "compact: 切在 user message");
+  check(std::abs(result.usage.value("cost", Json::object()).value("total", 0.0) - 0.00005) < 1e-12,
+        "compact: 摘要 usage 计入成本");
 
   const auto path = session.context_path();
   check(!path.empty() && path.front()->is("compaction"),
