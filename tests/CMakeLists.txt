@@ -42,6 +42,10 @@ add_executable(test_compaction test_compaction.cpp)
 target_link_libraries(test_compaction PRIVATE pi_core)
 add_test(NAME compaction COMMAND test_compaction)
 
+add_executable(test_cache_warmer test_cache_warmer.cpp)
+target_link_libraries(test_cache_warmer PRIVATE pi_core)
+add_test(NAME cache_warmer COMMAND test_cache_warmer)
+
 add_executable(test_models test_models.cpp)
 target_link_libraries(test_models PRIVATE pi_core)
 add_test(NAME models COMMAND test_models)

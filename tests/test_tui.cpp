@@ -418,6 +418,12 @@ void test_completion() {
   resources.templates.push_back(
       pi::context::PromptTemplate{"review", "Review staged changes", "[focus]", "body", {}});
   resources.skills.push_back(pi::context::Skill{"pdf-tools", "Extract text from PDF", {}});
+  resources.mcp_prompts.push_back(
+      pi::context::McpPrompt{"fake",
+                             "greet",
+                             "mcp__fake__greet",
+                             "Greet someone",
+                             {pi::context::McpPromptArgument{"who", "person", true}}});
   const std::vector<std::string> files = {"README.md", "docs/guide.md", "src/", "src/agent/",
                                           "src/main.cpp"};
 
@@ -431,14 +437,20 @@ void test_completion() {
   check(all.has_value(), "completion: / 有命令");
   bool has_review = false;
   bool has_skill = false;
+  bool has_mcp = false;
   if (all.has_value()) {
     for (const auto& item : all->items) {
       has_review = has_review || item.label == "/review";
       has_skill = has_skill || item.label == "/skill:pdf-tools";
+      if (item.label == "/mcp__fake__greet") {
+        has_mcp = item.description.find("<who>") != std::string::npos &&
+                  item.description.find("[mcp:fake]") != std::string::npos;
+      }
     }
   }
   check(has_review, "completion: 包含模板");
   check(has_skill, "completion: 包含 skill");
+  check(has_mcp, "completion: 包含 MCP prompt 与参数提示");
 
   auto at = pi::tui::detect_completion("hello @RE", 9, resources, files);
   check(at.has_value() && at->is_file, "completion: @ 是文件");

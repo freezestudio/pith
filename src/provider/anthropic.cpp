@@ -177,6 +177,43 @@ Json build_anthropic_messages(const std::vector<Json>& pi_messages) {
   return messages;
 }
 
+namespace {
+
+Json cache_control_for(const ChatRequest& request) {
+  if (request.cache_retention == CacheRetention::None) {
+    return Json();
+  }
+  Json control = Json{{"type", "ephemeral"}};
+  if (request.cache_retention == CacheRetention::Long) {
+    control["ttl"] = "1h";
+  }
+  return control;
+}
+
+void apply_message_cache_control(Json& messages, const Json& control) {
+  if (control.is_null() || messages.empty() || !messages.back().is_object()) {
+    return;
+  }
+  Json& last = messages.back();
+  if (last.value("role", "") != "user") {
+    return;
+  }
+  const auto content = last.find("content");
+  if (content == last.end() || !content->is_array() || content->empty()) {
+    return;
+  }
+  Json& block = content->back();
+  if (!block.is_object()) {
+    return;
+  }
+  const std::string type = block.value("type", "");
+  if (type == "text" || type == "image" || type == "tool_result") {
+    block["cache_control"] = control;
+  }
+}
+
+} // namespace
+
 Json build_anthropic_body(const Config& config, const ChatRequest& request) {
   std::string system = request.system;
   for (const auto& message : request.messages) {
@@ -193,16 +230,27 @@ Json build_anthropic_body(const Config& config, const ChatRequest& request) {
     system += text;
   }
 
+  const Json cache_control = cache_control_for(request);
+
   Json body = Json::object();
   body["model"] = config.model;
-  body["messages"] = build_anthropic_messages(request.messages);
+  Json messages = build_anthropic_messages(request.messages);
+  if (!cache_control.is_null()) {
+    apply_message_cache_control(messages, cache_control);
+  }
+  body["messages"] = std::move(messages);
   body["stream"] = true;
   body["thinking"] = Json{{"type", request.thinking ? "enabled" : "disabled"}};
   if (request.thinking && !request.effort.empty()) {
     body["output_config"] = Json{{"effort", request.effort}};
   }
   if (!system.empty()) {
-    body["system"] = std::move(system);
+    if (cache_control.is_null()) {
+      body["system"] = std::move(system);
+    } else {
+      body["system"] = Json::array(
+          {Json{{"type", "text"}, {"text", std::move(system)}, {"cache_control", cache_control}}});
+    }
   }
   if (request.max_tokens > 0) {
     body["max_tokens"] = request.max_tokens;
@@ -219,6 +267,9 @@ Json build_anthropic_body(const Config& config, const ChatRequest& request) {
       item["description"] = tool.description;
       item["input_schema"] = tool.parameters;
       tools.push_back(std::move(item));
+    }
+    if (!cache_control.is_null() && !tools.empty()) {
+      tools.back()["cache_control"] = cache_control;
     }
     body["tools"] = std::move(tools);
   }

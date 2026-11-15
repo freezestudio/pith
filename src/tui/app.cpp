@@ -298,9 +298,12 @@ void App::print_resources() {
   print_wrapped("[Skills]", skills);
 
   std::vector<std::string> prompts;
-  prompts.reserve(resources_.templates.size());
+  prompts.reserve(resources_.templates.size() + resources_.mcp_prompts.size());
   for (const auto& tmpl : resources_.templates) {
     prompts.push_back("/" + tmpl.name);
+  }
+  for (const auto& prompt : resources_.mcp_prompts) {
+    prompts.push_back("/" + prompt.command);
   }
   print_wrapped("[Prompts]", prompts);
 
@@ -723,6 +726,7 @@ void App::apply_model_picker() {
   std::string error;
   model_picker_.active = false;
   if (runtime_.switch_model(pattern, "", loop_.options(), selected, error)) {
+    loop_.cancel_cache_warming();
     model_ = selected.id;
     emit_line(paint("\u2713 model \u2192 " + selected.provider + "/" + selected.id, c_success()));
   } else {
@@ -760,6 +764,7 @@ void App::cycle_model(int delta) {
   provider::ModelInfo selected;
   std::string error;
   if (runtime_.switch_model(pattern, "", loop_.options(), selected, error)) {
+    loop_.cancel_cache_warming();
     model_ = selected.id;
   } else {
     emit_line(paint("\u2717 " + error, c_error()));
@@ -1386,7 +1391,10 @@ void App::handle_key(const Key& key) {
     return;
   }
   if (running_) {
-    if (keybindings_.matches("app.clear", key) || keybindings_.matches("app.interrupt", key)) {
+    const bool cancel_completion =
+        !completion_.items.empty() && keybindings_.matches("tui.select.cancel", key);
+    if (!cancel_completion &&
+        (keybindings_.matches("app.clear", key) || keybindings_.matches("app.interrupt", key))) {
       loop_.abort();
       shell_abort_.store(true, std::memory_order_relaxed);
       notify_abort();
@@ -1406,11 +1414,17 @@ void App::handle_steering_key(const Key& key) {
     return keybindings_.matches(action, key);
   };
 
+  // completion_ 与 editor_ 会被 fullscreen 的 worker 读取，统一在 io_ 下修改。
   const auto edit = [this](void (LineEditor::*operation)()) {
     {
       std::lock_guard lock(io_);
       (editor_.*operation)();
+      refresh_completion();
     }
+    steering_active_.store(true, std::memory_order_relaxed);
+    draw_footer();
+  };
+  const auto redraw = [this] {
     steering_active_.store(true, std::memory_order_relaxed);
     draw_footer();
   };
@@ -1419,10 +1433,46 @@ void App::handle_steering_key(const Key& key) {
     {
       std::lock_guard lock(io_);
       editor_.insert(key.text);
+      refresh_completion();
     }
-    steering_active_.store(true, std::memory_order_relaxed);
-    draw_footer();
+    redraw();
     return;
+  }
+
+  if (!completion_.items.empty()) {
+    if (match("tui.select.up")) {
+      {
+        std::lock_guard lock(io_);
+        move_completion(-1);
+      }
+      redraw();
+      return;
+    }
+    if (match("tui.select.down")) {
+      {
+        std::lock_guard lock(io_);
+        move_completion(1);
+      }
+      redraw();
+      return;
+    }
+    if (match("tui.input.tab") || match("tui.select.confirm")) {
+      {
+        std::lock_guard lock(io_);
+        apply_selected_completion();
+        refresh_completion();
+      }
+      redraw();
+      return;
+    }
+    if (match("tui.select.cancel")) {
+      {
+        std::lock_guard lock(io_);
+        completion_ = CompletionState{};
+      }
+      redraw();
+      return;
+    }
   }
 
   if (match("tui.input.submit")) {
@@ -1448,6 +1498,18 @@ void App::handle_steering_key(const Key& key) {
     edit(&LineEditor::delete_to_start);
   } else if (match("tui.editor.deleteToLineEnd")) {
     edit(&LineEditor::delete_to_end);
+  } else if (match("tui.editor.historyPrevious") || match("tui.editor.cursorUp")) {
+    {
+      std::lock_guard lock(io_);
+      editor_.history_prev();
+    }
+    redraw();
+  } else if (match("tui.editor.historyNext") || match("tui.editor.cursorDown")) {
+    {
+      std::lock_guard lock(io_);
+      editor_.history_next();
+    }
+    redraw();
   }
 }
 
@@ -1467,7 +1529,17 @@ void App::submit_steering() {
     return;
   }
 
-  loop_.steer(text);
+  std::string payload = text;
+  std::string expand_error;
+  if (auto expanded = context::expand_input(trimmed, resources_, &expand_error)) {
+    payload = std::move(*expanded);
+  } else if (!expand_error.empty()) {
+    emit_line(paint("\u2717 " + expand_error, c_error()));
+    editor_.set_text(text, text.size());
+    draw_footer();
+    return;
+  }
+  loop_.steer(std::move(payload));
   emit_line(paint(" \u21b3 queued: " +
                       clip(one_line(trimmed), usable_width() > 16 ? usable_width() - 12 : 4),
                   c_dim()));
@@ -1970,6 +2042,7 @@ void App::submit() {
     provider::ModelInfo selected;
     std::string error;
     if (runtime_.switch_model(pattern, "", loop_.options(), selected, error)) {
+      loop_.cancel_cache_warming();
       model_ = selected.id;
       emit_line(paint("\u2713 model \u2192 " + selected.provider + "/" + selected.id, c_success()));
     } else {
@@ -2008,8 +2081,14 @@ void App::submit() {
     return;
   }
 
-  if (auto expanded = context::expand_input(text, resources_)) {
+  std::string expand_error;
+  if (auto expanded = context::expand_input(text, resources_, &expand_error)) {
     text = std::move(*expanded);
+  } else if (!expand_error.empty()) {
+    emit_line(paint("\u2717 " + expand_error, c_error()));
+    editor_.set_text(text, text.size());
+    command_handled = true;
+    return;
   }
 
   running_ = true;

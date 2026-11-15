@@ -36,6 +36,54 @@ std::string canonical_api(std::string api) {
   return api;
 }
 
+struct CacheResolution {
+  provider::CacheRetention retention = provider::CacheRetention::None;
+  std::int64_t ttl_ms = 0;
+};
+
+CacheResolution resolve_cache(const Options& options, const context::Settings& settings,
+                              const provider::ModelInfo& model) {
+  std::string retention = options.cache_retention;
+  if (!options.cache_retention_set && !settings.cache_retention.empty()) {
+    retention = settings.cache_retention;
+  }
+  if (retention.empty()) {
+    // Anthropic 有显式 cache_control；其他 provider 只有在声明了 promptCache
+    // 时才启用空闲预热（缓存本身可能由 provider 自动管理）。
+    if (model.api == "anthropic-messages" || model.prompt_cache_short > 0) {
+      retention = "short";
+    } else if (model.prompt_cache_long > 0) {
+      retention = "long";
+    } else {
+      retention = "none";
+    }
+  }
+  if (retention == "long" && model.prompt_cache_long <= 0) {
+    retention = model.prompt_cache_short > 0 ? "short" : "none";
+  }
+
+  CacheResolution out;
+  if (retention == "short") {
+    out.retention = provider::CacheRetention::Short;
+    out.ttl_ms = model.prompt_cache_short > 0 ? model.prompt_cache_short * 1000 : 0;
+  } else if (retention == "long") {
+    out.retention = provider::CacheRetention::Long;
+    out.ttl_ms = model.prompt_cache_long * 1000;
+  }
+  return out;
+}
+
+bool cache_warming_enabled(const Options& options, const context::Settings& settings) {
+  std::string mode = options.cache_warming;
+  if (!options.cache_warming_set && !settings.cache_warming.empty()) {
+    mode = settings.cache_warming;
+  }
+  if (mode.empty()) {
+    mode = "idle";
+  }
+  return mode != "off";
+}
+
 std::string normalize_thinking_effort(std::string_view level) {
   if (level == "minimal" || level == "low") {
     return "low";
@@ -381,6 +429,31 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
   for (const auto& tool : runtime.mcp->tools()) {
     runtime.tools->add(tool);
   }
+  for (const auto& info : runtime.mcp->prompts()) {
+    context::McpPrompt prompt;
+    prompt.server = info.server;
+    prompt.name = info.name;
+    prompt.command = info.command;
+    prompt.description = info.description;
+    for (const auto& argument : info.arguments) {
+      prompt.arguments.push_back(
+          context::McpPromptArgument{argument.name, argument.description, argument.required});
+    }
+    runtime.resources.mcp_prompts.push_back(std::move(prompt));
+  }
+  if (!runtime.resources.mcp_prompts.empty()) {
+    const std::shared_ptr<mcp::Manager> manager = runtime.mcp;
+    runtime.resources.expand_mcp_prompt =
+        [manager](const context::McpPrompt& prompt,
+                  const std::vector<std::pair<std::string, std::string>>& arguments,
+                  std::string& error) -> std::optional<std::string> {
+      provider::Json object = provider::Json::object();
+      for (const auto& [name, value] : arguments) {
+        object[name] = value;
+      }
+      return manager->get_prompt(prompt.server, prompt.name, object, error);
+    };
+  }
   for (const auto& warning : warnings) {
     std::fprintf(stderr, "pith: %s\n", warning.c_str());
   }
@@ -484,6 +557,11 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
   agent_options.cost_rates =
       provider::CostRates{runtime.model.cost_input, runtime.model.cost_output,
                           runtime.model.cost_cache_read, runtime.model.cost_cache_write};
+  const CacheResolution cache = resolve_cache(options, runtime.settings, runtime.model);
+  agent_options.cache_retention = cache.retention;
+  agent_options.cache_ttl_ms = cache.ttl_ms;
+  agent_options.cache_warming.enabled = cache.retention != provider::CacheRetention::None &&
+                                        cache_warming_enabled(options, runtime.settings);
   agent_options.compaction.enabled = options.auto_compaction;
   agent_options.compaction.context_window =
       options.context_window_set ? options.context_window : runtime.model.context_window;
@@ -540,6 +618,11 @@ bool Runtime::switch_model(const std::string& pattern, const std::string& provid
   loop_options.cost_rates = provider::CostRates{model.cost_input, model.cost_output,
                                                 model.cost_cache_read, model.cost_cache_write};
   loop_options.compaction.cost_rates = loop_options.cost_rates;
+  const CacheResolution cache = resolve_cache(options, settings, model);
+  loop_options.cache_retention = cache.retention;
+  loop_options.cache_ttl_ms = cache.ttl_ms;
+  loop_options.cache_warming.enabled =
+      cache.retention != provider::CacheRetention::None && cache_warming_enabled(options, settings);
   loop_options.compaction.context_window =
       options.context_window_set ? options.context_window : model.context_window;
 

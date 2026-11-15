@@ -13,6 +13,7 @@
 // steer()/follow_up()/abort() 可从其他线程调用。
 
 #include "agent/tool.hpp"
+#include "context/cache_warmer.hpp"
 #include "context/compaction.hpp"
 #include "provider/provider.hpp"
 #include "session/store.hpp"
@@ -88,6 +89,10 @@ struct AgentOptions {
   bool supports_images = false;
   // 当前模型单价（USD / 百万 token）；用于写入 assistant usage.cost。
   provider::CostRates cost_rates;
+  // prompt cache：请求级保留档位、TTL 与空闲预热策略。
+  provider::CacheRetention cache_retention = provider::CacheRetention::None;
+  std::int64_t cache_ttl_ms = 0;
+  context::CacheWarmingSettings cache_warming;
   // provider 内部重试耗尽后的 agent 级自动重试。
   bool auto_retry = true;
   int auto_retry_max = 3;
@@ -150,6 +155,8 @@ public:
   void abort();
   // 仅取消正在进行的自动重试等待（不中止整个任务）。
   void abort_retry();
+  // 模型切换等场景：停止空闲预热，避免用旧模型/旧前缀继续续期。
+  void cancel_cache_warming();
   // abort 后再次运行前调用。
   void clear_abort();
 
@@ -206,11 +213,16 @@ private:
                                                    const std::string& custom_instructions,
                                                    const AgentEventCallback& on_event);
   [[nodiscard]] bool maybe_compact_threshold(const AgentEventCallback& on_event);
+  void arm_cache_warmer();
 
   provider::Provider& provider_;
   session::Session& session_;
   ToolRegistry& tools_;
   AgentOptions options_;
+  context::CacheWarmer cache_warmer_;
+  // 最近一次成功请求的前缀与 prompt 大小，用于空闲 cache warming。
+  std::optional<provider::ChatRequest> cache_request_;
+  std::int64_t cache_prompt_tokens_ = 0;
 
   mutable std::mutex mutex_;
   std::vector<std::string> steering_;

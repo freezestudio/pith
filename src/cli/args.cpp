@@ -30,6 +30,14 @@ bool is_tool_execution_mode(std::string_view value) {
   return value == "parallel" || value == "sequential";
 }
 
+bool is_cache_retention(std::string_view value) {
+  return value == "none" || value == "short" || value == "long";
+}
+
+bool is_cache_warming_mode(std::string_view value) {
+  return value == "off" || value == "idle";
+}
+
 std::string normalize_effort(std::string_view value) {
   if (value == "minimal" || value == "low") {
     return "low";
@@ -356,6 +364,36 @@ ParseResult parse_args(int argc, char** argv) {
         continue;
       }
     }
+    {
+      std::string text;
+      if ((matched = take_value("--cache-retention", text)) != 0) {
+        if (matched < 0) {
+          return result;
+        }
+        if (!is_cache_retention(text)) {
+          result.error = "--cache-retention 只支持 none/short/long";
+          return result;
+        }
+        options.cache_retention = text;
+        options.cache_retention_set = true;
+        continue;
+      }
+    }
+    {
+      std::string text;
+      if ((matched = take_value("--cache-warming", text)) != 0) {
+        if (matched < 0) {
+          return result;
+        }
+        if (!is_cache_warming_mode(text)) {
+          result.error = "--cache-warming 只支持 off/idle";
+          return result;
+        }
+        options.cache_warming = text;
+        options.cache_warming_set = true;
+        continue;
+      }
+    }
     if ((matched = take_value("--mode", options.mode)) != 0) {
       if (matched < 0) {
         return result;
@@ -666,6 +704,9 @@ std::string help_text() {
   --tool-execution <mode>
                           工具批次执行方式：parallel（默认）/ sequential；
                           只有整批工具都声明为并行时才真正并发
+  --cache-retention <mode>
+                          prompt cache 档位：none/short/long；Anthropic 默认 short
+  --cache-warming <mode>  空闲缓存预热：off/idle，默认 idle
   --no-thinking           关闭思考模式
   --thinking <level>      off/minimal/low/medium/high/xhigh/max
   --effort <level>        --thinking 的别名，默认 high

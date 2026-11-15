@@ -70,6 +70,12 @@ struct Options {
   // 工具批次执行方式：parallel（默认）/ sequential。
   std::string tool_execution = "parallel";
   bool tool_execution_set = false;
+  // prompt cache：none/short/long；空表示按模型 API 选择默认值。
+  std::string cache_retention;
+  bool cache_retention_set = false;
+  // 空闲 cache warming：off/idle。
+  std::string cache_warming;
+  bool cache_warming_set = false;
   std::vector<std::string> skill_paths;
   std::vector<std::string> prompt_template_paths;
   std::vector<std::string> extension_paths;

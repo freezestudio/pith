@@ -65,6 +65,14 @@ Settings load_settings(const std::filesystem::path& agent_dir) {
   if (tool_execution == "parallel" || tool_execution == "sequential") {
     settings.tool_execution = tool_execution;
   }
+  const std::string cache_retention = raw.value("cacheRetention", "");
+  if (cache_retention == "none" || cache_retention == "short" || cache_retention == "long") {
+    settings.cache_retention = cache_retention;
+  }
+  const std::string cache_warming = raw.value("cacheWarming", "");
+  if (cache_warming == "off" || cache_warming == "idle") {
+    settings.cache_warming = cache_warming;
+  }
   settings.theme = raw.value("theme", "");
   if (const auto extensions = raw.find("extensions");
       extensions != raw.end() && extensions->is_array()) {

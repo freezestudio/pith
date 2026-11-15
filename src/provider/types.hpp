@@ -21,6 +21,9 @@ namespace pi::provider {
 
 using Json = nlohmann::ordered_json;
 
+// prompt cache 保留档位。None 表示不发送缓存控制；Long 使用 provider 的 1h TTL。
+enum class CacheRetention { None, Short, Long };
+
 // 模型单价，单位：USD / 百万 token。来自 models.json，与 pi 的 ModelCost 对齐。
 struct CostRates {
   double input = 0.0;
@@ -98,6 +101,8 @@ struct ChatRequest {
   // 0 表示使用服务端默认值。
   std::int64_t max_tokens = 0;
   std::optional<double> temperature;
+  // Anthropic 等支持显式 prompt cache 的 provider 使用；其他 provider 忽略。
+  CacheRetention cache_retention = CacheRetention::None;
 };
 
 struct ChatResult {

@@ -344,7 +344,86 @@ std::string format_skills_prompt(const std::vector<Skill>& skills) {
   return out;
 }
 
-std::optional<std::string> expand_input(std::string_view input, const Resources& resources) {
+namespace {
+
+std::optional<std::vector<std::pair<std::string, std::string>>>
+map_mcp_arguments(const McpPrompt& prompt, const std::vector<std::string>& tokens,
+                  std::string& error) {
+  if (prompt.arguments.empty()) {
+    if (!tokens.empty()) {
+      error = "MCP prompt /" + prompt.command + " 不接受参数";
+      return std::nullopt;
+    }
+    return std::vector<std::pair<std::string, std::string>>{};
+  }
+
+  bool any_equals = false;
+  bool all_equals = true;
+  for (const auto& token : tokens) {
+    if (token.find('=') == std::string::npos) {
+      all_equals = false;
+    } else {
+      any_equals = true;
+    }
+  }
+  if (any_equals && !all_equals) {
+    error = "参数不能混用 key=value 与位置参数";
+    return std::nullopt;
+  }
+
+  std::unordered_map<std::string, std::string> provided;
+  if (all_equals && !tokens.empty()) {
+    for (const auto& token : tokens) {
+      const std::size_t equals = token.find('=');
+      const std::string key = token.substr(0, equals);
+      if (key.empty()) {
+        error = "无效参数: " + token;
+        return std::nullopt;
+      }
+      bool known = false;
+      for (const auto& argument : prompt.arguments) {
+        if (argument.name == key) {
+          known = true;
+          break;
+        }
+      }
+      if (!known) {
+        error = "未知参数: " + key;
+        return std::nullopt;
+      }
+      if (provided.contains(key)) {
+        error = "参数重复: " + key;
+        return std::nullopt;
+      }
+      provided[key] = token.substr(equals + 1);
+    }
+  } else {
+    if (tokens.size() > prompt.arguments.size()) {
+      error = "参数过多（最多 " + std::to_string(prompt.arguments.size()) + " 个）";
+      return std::nullopt;
+    }
+    for (std::size_t i = 0; i < tokens.size(); ++i) {
+      provided[prompt.arguments[i].name] = tokens[i];
+    }
+  }
+
+  std::vector<std::pair<std::string, std::string>> arguments;
+  for (const auto& argument : prompt.arguments) {
+    const auto it = provided.find(argument.name);
+    if (it != provided.end()) {
+      arguments.emplace_back(argument.name, it->second);
+    } else if (argument.required) {
+      error = "缺少必填参数: " + argument.name;
+      return std::nullopt;
+    }
+  }
+  return arguments;
+}
+
+} // namespace
+
+std::optional<std::string> expand_input(std::string_view input, const Resources& resources,
+                                        std::string* error) {
   if (!input.starts_with("/")) {
     return std::nullopt;
   }
@@ -379,6 +458,33 @@ std::optional<std::string> expand_input(std::string_view input, const Resources&
     }
     const std::vector<std::string> args = split_args(rest);
     return substitute(prompt.body, args);
+  }
+
+  for (const auto& prompt : resources.mcp_prompts) {
+    if (prompt.command != name) {
+      continue;
+    }
+    if (!resources.expand_mcp_prompt) {
+      if (error != nullptr) {
+        *error = "MCP prompt 不可用（server 未启动）";
+      }
+      return std::nullopt;
+    }
+    const std::vector<std::string> tokens = split_args(rest);
+    std::string map_error;
+    const auto arguments = map_mcp_arguments(prompt, tokens, map_error);
+    if (!arguments) {
+      if (error != nullptr) {
+        *error = std::move(map_error);
+      }
+      return std::nullopt;
+    }
+    std::string call_error;
+    auto text = resources.expand_mcp_prompt(prompt, *arguments, call_error);
+    if (!text && error != nullptr) {
+      *error = std::move(call_error);
+    }
+    return text;
   }
   return std::nullopt;
 }

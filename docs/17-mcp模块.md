@@ -1,7 +1,7 @@
 # mcp：stdio / streamable HTTP 客户端
 
-> M4 的 MCP 部分：从 `mcp.json` 启动 stdio server，把 MCP tools 暴露给 agent。
-> MCP prompts 与 OAuth 尚未实现。
+> 从 `mcp.json` 启动 stdio / streamable HTTP server，把 MCP tools 暴露给 agent，
+> 并把 MCP prompts 暴露为斜杠命令。OAuth 尚未实现。
 
 ## 一、配置
 
@@ -45,7 +45,8 @@
 2. `notifications/initialized`
 3. `tools/list`（支持 `nextCursor` 分页）
 4. 每个工具注册为 `mcp__<server>__<tool>`
-5. `tools/call` 按需调用
+5. `prompts/list`（声明 `prompts` capability 时，支持分页）
+6. `tools/call` / `prompts/get` 按需调用
 
 stdio 使用换行分隔 JSON-RPC；请求 id 自增，后台读线程按 id 关联响应，通知（无 id）忽略。
 工具调用超时 300s，握手/列表 20s。
@@ -71,7 +72,44 @@ HTTP 使用 streamable HTTP：
 - 工具名冲突时保留第一个，并打印警告。
 - MCP 工具自动进入 system prompt 的 `<tools>` 列表与 agent 工具注册表。
 
-## 四、生命周期与取消
+## 四、Prompts（斜杠命令）
+
+声明 `prompts` capability 的 server，其 prompts 会出现在 `/` 补全里，命令名为：
+
+```
+/mcp__<server>__<prompt>
+```
+
+例如：
+
+```text
+ /mcp__fake__gr
+ → /mcp__fake__greet <who> [style] — Greet someone [mcp:fake]
+```
+
+参数规则：
+
+- 位置参数按 `prompts/list` 声明的顺序映射：`/mcp__fake__greet Ada brief`。
+- 也支持 `key=value`：`/mcp__fake__greet who=Ada style=brief`。
+- 必填参数缺失、未知参数、参数过多都会在发送前报错。
+- 含空格的参数用引号：`/mcp__fake__greet "Ada Lovelace"`.
+
+`prompts/get` 返回的 messages 会拼成一段带来源标记的文本再发送给模型：
+
+```text
+<mcp_prompt server="fake" name="greet">
+[user]
+Hello Ada (brief)
+[assistant]
+Hi!
+</mcp_prompt>
+```
+
+- CLI `-p`、TUI 提交、TUI 运行中 steering、RPC `prompt`/`steer` 都走同一套展开逻辑。
+- RPC `get_commands` 会列出 MCP prompt（`source: "mcp"`）。
+- 命令名中的空格/斜杠/控制字符替换为 `_`；同名命令保留第一个并警告。
+
+## 五、生命周期与取消
 
 - stdio：每个 server 独立子进程（`setsid`），stdin/stdout 走管道；stderr 继承。
 - HTTP：无长连接；每次请求独立 POST，session id 复用。
@@ -79,7 +117,7 @@ HTTP 使用 streamable HTTP：
 - 工具执行支持 `ToolContext.abort`：发送 `notifications/cancelled` 并返回错误。
 - 启动失败、解析失败、工具列表失败只警告并跳过该 server，不影响主流程。
 
-## 四之二、Resources
+## 六、Resources
 
 server 在 initialize 中声明 `resources` capability 时，自动注册三个只读工具：
 
@@ -93,7 +131,7 @@ server 在 initialize 中声明 `resources` capability 时，自动注册三个�
 - 读取结果支持 `contents[].text` 与 `contents[].blob`（二进制仅显示 mime/长度）。
 - 这些工具标记为只读（当前 Tool 接口没有额外的 permission hint）。
 
-## 五、CLI / 接口
+## 七、CLI / 接口
 
 ```bash
 pith --no-mcp
@@ -124,7 +162,7 @@ pith mcp remove <server>                  # [-l] 操作 ./.pi/mcp.json
 - `call` 失败（MCP `isError` 或连接错误）退出码 1，参数/用法错误退出码 2。
 - 管理命令不检查项目 trust；运行时仍按 trust 规则决定是否加载项目配置。
 
-## 六、测试
+## 八、测试
 
 ```bash
 ./build/tests/test_mcp
@@ -140,18 +178,25 @@ ctest --test-dir build --output-on-failure
 - 项目配置禁用/重新启用
 - HTTP initialize/tools/list/tools/call（JSON 与 SSE 响应、session id）
 - resources/list、resources/templates/list、resources/read 与三个通用工具
+- prompts/list、prompts/get、多 role 消息拼接、参数映射与错误
 
 真实冒烟：
 
 ```
 $ pith -p "请调用 mcp__fake__echo ..."
 echo: HELLO
+
+# prompt 作为斜杠命令（请求体里是展开后的 <mcp_prompt> 文本）
+$ pith -p "/mcp__fake__greet Ada brief"
+Hello Ada (brief)
 ```
 
-## 七、限制
+## 九、限制
 
 - HTTP 只支持 streamable HTTP（POST + JSON/SSE 响应）；旧 SSE transport 不支持。
-- 不支持 MCP prompts、sampling、roots、elicitation。
+- 不支持 MCP sampling、roots、elicitation。
+- prompts 在启动时发现，不处理 `listChanged` 通知；新增 prompt 需重启。
+- prompts/get 在 TUI 主线程同步执行（20s 超时），过慢的 server 会短暂阻塞输入。
 - `pith mcp` 未实现 OAuth 登录与 server 健康检查/自动重连。
 - resources 只支持 list/templates/read；资源内容中的二进制不落盘。
 - 不支持 OAuth；HTTP 鉴权仅静态/`${ENV}` headers。

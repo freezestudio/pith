@@ -75,7 +75,8 @@ AgentEvent agent_end_event(std::string reason, std::string error) {
 
 AgentLoop::AgentLoop(provider::Provider& provider, session::Session& session, ToolRegistry& tools,
                      AgentOptions options)
-    : provider_(provider), session_(session), tools_(tools), options_(std::move(options)) {}
+    : provider_(provider), session_(session), tools_(tools), options_(std::move(options)),
+      cache_warmer_(provider) {}
 
 void AgentLoop::steer(std::string text) {
   std::lock_guard lock(mutex_);
@@ -193,8 +194,24 @@ bool looks_like_context_overflow(std::string_view message) {
 } // namespace
 
 CompactionOutcome AgentLoop::compact(std::string custom_instructions, AgentEventCallback on_event) {
+  cancel_cache_warming();
   const CompactionOutcome outcome = compact_internal("manual", custom_instructions, on_event);
   return outcome;
+}
+
+void AgentLoop::cancel_cache_warming() {
+  cache_warmer_.cancel();
+  cache_request_.reset();
+  cache_prompt_tokens_ = 0;
+}
+
+void AgentLoop::arm_cache_warmer() {
+  if (!cache_request_ || options_.cache_retention == provider::CacheRetention::None ||
+      options_.cache_ttl_ms <= 0 || !options_.cache_warming.enabled) {
+    return;
+  }
+  cache_warmer_.arm(*cache_request_, cache_prompt_tokens_, options_.cache_ttl_ms,
+                    options_.cost_rates, options_.cache_warming);
 }
 
 std::int64_t AgentLoop::estimated_context_tokens() const {
@@ -211,6 +228,7 @@ std::int64_t AgentLoop::estimated_context_tokens() const {
 CompactionOutcome AgentLoop::compact_internal(const std::string& reason,
                                               const std::string& custom_instructions,
                                               const AgentEventCallback& on_event) {
+  cancel_cache_warming();
   CompactionOutcome outcome;
 
   {
@@ -312,6 +330,7 @@ provider::ChatRequest AgentLoop::build_request() const {
     request.messages.push_back(entry->message().raw());
   }
   request.tools = tools_.specs();
+  request.cache_retention = options_.cache_retention;
   return request;
 }
 
@@ -517,11 +536,15 @@ RunResult AgentLoop::run(std::string user_text, AgentEventCallback on_event,
     emit(on_event, agent_end_event("error", result.error));
     return result;
   }
+  cancel_cache_warming();
   abort_retry_.store(false, std::memory_order_relaxed);
   append_user_message(user_text, on_event, images);
   running_.store(true, std::memory_order_relaxed);
   RunResult result = run_loop(on_event);
   running_.store(false, std::memory_order_relaxed);
+  if (!result.aborted) {
+    arm_cache_warmer();
+  }
   return result;
 }
 
@@ -531,10 +554,14 @@ RunResult AgentLoop::continue_run(AgentEventCallback on_event) {
     event.kind = AgentEvent::Kind::AgentStart;
     emit(on_event, event);
   }
+  cancel_cache_warming();
   abort_retry_.store(false, std::memory_order_relaxed);
   running_.store(true, std::memory_order_relaxed);
   RunResult result = run_loop(on_event);
   running_.store(false, std::memory_order_relaxed);
+  if (!result.aborted) {
+    arm_cache_warmer();
+  }
   return result;
 }
 
@@ -599,6 +626,7 @@ RunResult AgentLoop::run_loop(const AgentEventCallback& on_event) {
     bool restart_turn = false;
     while (true) {
       bool streamed = false;
+      cache_warmer_.cancel();
       try {
         reply = provider_.chat(
             request,
@@ -714,6 +742,9 @@ RunResult AgentLoop::run_loop(const AgentEventCallback& on_event) {
     }
 
     provider::apply_cost(reply.usage, options_.cost_rates);
+    cache_request_ = request;
+    cache_prompt_tokens_ =
+        reply.usage.input_tokens + reply.usage.cache_read_tokens + reply.usage.cache_write_tokens;
     Json assistant_message = reply.to_session_message(session::epoch_millis_now());
     session_.append_message(assistant_message);
 

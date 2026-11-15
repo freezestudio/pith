@@ -1,4 +1,4 @@
-// 测试用 MCP stdio server：实现 initialize / tools/list / tools/call。
+// 测试用 MCP stdio server：实现 initialize / tools / resources / prompts。
 #include "provider/types.hpp"
 
 #include <cstdlib>
@@ -25,10 +25,11 @@ Json handle(const Json& request) {
   response["id"] = *id;
 
   if (method == "initialize") {
-    response["result"] =
-        Json{{"protocolVersion", "2024-11-05"},
-             {"capabilities", Json{{"tools", Json::object()}, {"resources", Json::object()}}},
-             {"serverInfo", Json{{"name", "fake"}, {"version", "1.0"}}}};
+    response["result"] = Json{{"protocolVersion", "2024-11-05"},
+                              {"capabilities", Json{{"tools", Json::object()},
+                                                    {"resources", Json::object()},
+                                                    {"prompts", Json::object()}}},
+                              {"serverInfo", Json{{"name", "fake"}, {"version", "1.0"}}}};
     return response;
   }
   if (method == "tools/list") {
@@ -62,6 +63,48 @@ Json handle(const Json& request) {
                                                              {"mimeType", "text/plain"},
                                                              {"text", "resource body"}}})}};
     return response;
+  }
+  if (method == "prompts/list") {
+    response["result"] = Json{
+        {"prompts",
+         Json::array(
+             {Json{{"name", "greet"},
+                   {"description", "Greet someone"},
+                   {"arguments",
+                    Json::array(
+                        {Json{{"name", "who"}, {"description", "person"}, {"required", true}},
+                         Json{{"name", "style"}, {"description", "tone"}, {"required", false}}})}},
+              Json{{"name", "noargs"}, {"description", "No arguments"}}})}};
+    return response;
+  }
+  if (method == "prompts/get") {
+    const Json params = request.value("params", Json::object());
+    const std::string name = params.value("name", "");
+    const Json arguments = params.value("arguments", Json::object());
+    if (name == "greet") {
+      const std::string who = arguments.value("who", "");
+      const std::string style = arguments.value("style", "cordial");
+      if (who.empty()) {
+        response["error"] = Json{{"code", -32602}, {"message", "missing who"}};
+        return response;
+      }
+      response["result"] =
+          Json{{"description", "greeting"},
+               {"messages",
+                Json::array({Json{{"role", "user"},
+                                  {"content", Json{{"type", "text"},
+                                                   {"text", "Hello " + who + " (" + style + ")"}}}},
+                             Json{{"role", "assistant"},
+                                  {"content", Json{{"type", "text"}, {"text", "Hi!"}}}}})}};
+      return response;
+    }
+    if (name == "noargs") {
+      response["result"] = Json{
+          {"messages",
+           Json::array({Json{{"role", "user"},
+                             {"content", Json{{"type", "text"}, {"text", "no-args-prompt"}}}}})}};
+      return response;
+    }
   }
   if (method == "tools/call") {
     const Json params = request.value("params", Json::object());

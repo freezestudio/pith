@@ -225,6 +225,41 @@ void test_mcp_stdio() {
         Json::parse(R"({"server":"fake","uri":"file:///a.txt"})"), ToolContext{});
     check(!result.is_error && result.text == "resource body", "mcp: resources/read");
   }
+
+  check(manager->prompts().size() == 2, "mcp: 加载 prompts");
+  const auto* greet = [&]() -> const pi::mcp::PromptInfo* {
+    for (const auto& prompt : manager->prompts()) {
+      if (prompt.name == "greet") {
+        return &prompt;
+      }
+    }
+    return nullptr;
+  }();
+  check(greet != nullptr, "mcp: greet prompt");
+  if (greet != nullptr) {
+    check(greet->server == "fake", "mcp: prompt server");
+    check(greet->command == "mcp__fake__greet", "mcp: prompt 命令名");
+    check(greet->arguments.size() == 2 && greet->arguments[0].name == "who" &&
+              greet->arguments[0].required,
+          "mcp: prompt 参数");
+  }
+
+  std::string prompt_error;
+  const auto greeting =
+      manager->get_prompt("fake", "greet", Json{{"who", "Ada"}, {"style", "brief"}}, prompt_error);
+  check(greeting.has_value(), "mcp: prompts/get 成功");
+  if (greeting) {
+    check(greeting->find("<mcp_prompt") != std::string::npos, "mcp: prompt 包装");
+    check(greeting->find("Hello Ada (brief)") != std::string::npos, "mcp: prompt 参数替换");
+    check(greeting->find("[assistant]") != std::string::npos, "mcp: prompt 多 role");
+  }
+  const auto noargs = manager->get_prompt("fake", "noargs", Json::object(), prompt_error);
+  check(noargs.has_value() && noargs->find("no-args-prompt") != std::string::npos,
+        "mcp: 无参数 prompt");
+  const auto unknown = manager->get_prompt("missing", "greet", Json::object(), prompt_error);
+  check(!unknown.has_value() && prompt_error.find("未知 MCP server") != std::string::npos,
+        "mcp: 未知 server 报错");
+
   manager->stop();
 }
 

@@ -579,6 +579,31 @@ void test_anthropic_request() {
 
   const Json messages = pi::provider::build_anthropic_messages({assistant, result1, result2});
   check(messages.size() == 2, "anthropic: 连续 toolResult 合并为一条 user");
+  ChatRequest cached = request;
+  cached.messages.push_back(assistant);
+  cached.messages.push_back(result1);
+  cached.tools.push_back(pi::provider::ToolSpec{
+      "get_weather", "天气", Json::parse(R"({"type":"object","properties":{}})")});
+  cached.cache_retention = pi::provider::CacheRetention::Short;
+  const Json cached_body = pi::provider::build_anthropic_body(config, cached);
+  check(cached_body["system"].is_array(), "anthropic cache: system 变为数组");
+  check(cached_body["system"][0]["cache_control"]["type"] == "ephemeral",
+        "anthropic cache: system cache_control");
+  check(!cached_body["system"][0]["cache_control"].contains("ttl"),
+        "anthropic cache: short 无 ttl");
+  check(cached_body["messages"].back()["content"].back().contains("cache_control"),
+        "anthropic cache: 最后一条 user 消息");
+  check(cached_body["tools"].back().contains("cache_control"), "anthropic cache: 最后一个工具");
+
+  cached.cache_retention = pi::provider::CacheRetention::Long;
+  const Json long_body = pi::provider::build_anthropic_body(config, cached);
+  check(long_body["system"][0]["cache_control"]["ttl"] == "1h", "anthropic cache: long ttl");
+
+  cached.cache_retention = pi::provider::CacheRetention::None;
+  const Json uncached_body = pi::provider::build_anthropic_body(config, cached);
+  check(uncached_body["system"].is_string(), "anthropic cache: none 保持字符串 system");
+  check(!uncached_body["messages"].back()["content"].back().contains("cache_control"),
+        "anthropic cache: none 无 message cache_control");
   if (messages.size() == 2) {
     check(messages[0]["content"][0]["type"] == "thinking", "anthropic: thinking 块");
     check(messages[0]["content"][0]["signature"] == "sig-1", "anthropic: thinking 签名");

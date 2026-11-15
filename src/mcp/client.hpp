@@ -15,6 +15,7 @@
 #include <filesystem>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <thread>
 #include <unordered_map>
@@ -57,6 +58,21 @@ struct CallResult {
   bool is_error = false;
 };
 
+struct PromptArgument {
+  std::string name;
+  std::string description;
+  bool required = false;
+};
+
+struct PromptInfo {
+  std::string server;
+  std::string name;
+  std::string description;
+  std::vector<PromptArgument> arguments;
+  // 暴露给斜杠命令的名字（不含前导 /）：mcp__<server>__<prompt>。
+  std::string command;
+};
+
 class Client {
 public:
   ~Client();
@@ -74,6 +90,10 @@ public:
 
   [[nodiscard]] const std::string& name() const noexcept { return name_; }
   [[nodiscard]] bool resources_capable() const noexcept { return resources_capable_; }
+  [[nodiscard]] bool prompts_capable() const noexcept { return prompts_capable_; }
+  [[nodiscard]] agent::Json list_prompts(const std::string& cursor, const std::atomic_bool* abort);
+  [[nodiscard]] agent::Json get_prompt(const std::string& name, const agent::Json& arguments,
+                                       const std::atomic_bool* abort);
   [[nodiscard]] agent::Json list_resources(const std::string& cursor,
                                            const std::atomic_bool* abort);
   [[nodiscard]] agent::Json list_resource_templates(const std::string& cursor,
@@ -100,11 +120,13 @@ private:
   std::vector<std::pair<std::string, std::string>> headers_;
   std::string session_id_;
   bool resources_capable_ = false;
+  bool prompts_capable_ = false;
   pid_t pid_ = -1;
   int to_child_ = -1;
   int from_child_ = -1;
   std::atomic_bool closed_{false};
-  std::int64_t next_id_ = 1;
+  std::atomic<std::int64_t> next_id_{1};
+  std::mutex session_mutex_;
 
   std::mutex write_mutex_;
   std::mutex pending_mutex_;
@@ -127,6 +149,12 @@ public:
   [[nodiscard]] const std::vector<std::shared_ptr<agent::Tool>>& tools() const noexcept {
     return tools_;
   }
+  [[nodiscard]] const std::vector<PromptInfo>& prompts() const noexcept { return prompts_; }
+
+  // 调用 prompts/get 并把返回消息拼成一段文本；失败时设置 error 并返回 nullopt。
+  [[nodiscard]] std::optional<std::string>
+  get_prompt(const std::string& server, const std::string& name, const agent::Json& arguments,
+             std::string& error, const std::atomic_bool* abort = nullptr);
 
   void stop();
 
@@ -135,6 +163,7 @@ private:
 
   std::vector<std::shared_ptr<Client>> clients_;
   std::vector<std::shared_ptr<agent::Tool>> tools_;
+  std::vector<PromptInfo> prompts_;
 };
 
 } // namespace pi::mcp

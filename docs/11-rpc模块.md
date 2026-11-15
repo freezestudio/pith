@@ -34,8 +34,8 @@ pith --mode rpc --session /tmp/demo.jsonl --cwd ./repo
 
 | 命令 | 说明 |
 |---|---|
-| `prompt` | `message` 必填；空闲时启动一轮，运行中需带 `streamingBehavior` |
-| `steer` | `message` 必填，加入 steering 队列 |
+| `prompt` | `message` 必填；展开模板/skill/MCP prompt 后启动一轮，运行中需带 `streamingBehavior` |
+| `steer` | `message` 必填，展开模板/skill/MCP prompt 后加入 steering 队列 |
 | `follow_up` | `message` 必填，加入 follow-up 队列 |
 | `abort` | 中止当前任务，等待空闲后返回 |
 | `clear_queue` | 清空两个队列并返回文本 |
@@ -66,7 +66,7 @@ pith --mode rpc --session /tmp/demo.jsonl --cwd ./repo
 | `abort_retry` | 取消当前自动重试等待（不中止整个任务） |
 | `set_steering_mode` | `mode` 为 `all` 或 `one-at-a-time` |
 | `set_follow_up_mode` | `mode` 为 `all` 或 `one-at-a-time` |
-| `get_commands` | 返回 prompt templates 与 skills 的 `{name,description,source,sourceInfo}` |
+| `get_commands` | 返回 prompt templates、skills 与 MCP prompts 的 `{name,description,source,sourceInfo}` |
 
 `prompt` 的响应：
 

@@ -150,6 +150,10 @@ ModelInfo model_from_json(const Json& value, const std::string& provider,
     model.cost_cache_read = double_or(*cost, "cacheRead", 0.0);
     model.cost_cache_write = double_or(*cost, "cacheWrite", 0.0);
   }
+  if (const auto cache = value.find("promptCache"); cache != value.end() && cache->is_object()) {
+    model.prompt_cache_short = number_or(*cache, "short", 0);
+    model.prompt_cache_long = number_or(*cache, "long", 0);
+  }
   if (!is_supported_api(model.api)) {
     warnings.push_back("models.json: 跳过 " + provider + "/" + model.id +
                        "（不支持的 api: " + model.api + "）");

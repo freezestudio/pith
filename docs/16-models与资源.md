@@ -28,7 +28,8 @@
           "maxTokens": 4096,
           "reasoning": true,
           "input": ["text", "image"],
-          "cost": {"input": 1.5, "output": 2.5, "cacheRead": 0.1, "cacheWrite": 0.2}
+          "cost": {"input": 1.5, "output": 2.5, "cacheRead": 0.1, "cacheWrite": 0.2},
+          "promptCache": {"short": 300, "long": 3600}
         }
       ]
     },
@@ -46,7 +47,7 @@
 - provider 无 `models` 时，只覆盖已知 provider 的 `baseUrl` / `apiKey`。
 - `apiKey` 支持字面量、`$ENV`、`${ENV}`；不支持 `!command`。
 - 模型字段：`id`、`name`、`api`、`baseUrl`、`reasoning`、`contextWindow`、`maxTokens`、
-  `input`（text/image）、`cost`。
+  `input`（text/image）、`cost`、`promptCache`。
 - 未知字段忽略；不支持的 api 模型不进入注册表。
 
 ### 成本估算
@@ -65,6 +66,41 @@
 - 只做目录价估算：不支持 provider 回传的账单金额、阶梯价（tiers）与 Anthropic 1h
   缓存写入的 2x 输入价。
 - 内置默认模型不带价格；没有在 models.json 配置 `cost` 时成本为 0。
+
+### prompt cache 与 cache warming
+
+`promptCache` 声明缓存条目的存活时间（秒）：
+
+```json
+"promptCache": {"short": 300, "long": 3600}
+```
+
+- Anthropic：`cache_control: {"type":"ephemeral"}` 打在 system、最后一个工具与最后一条
+  user 消息上；`long` 档使用 `"ttl": "1h"`（要求模型支持 `promptCache.long`）。
+- OpenAI 兼容 / DeepSeek / Gemini：使用 provider 的自动前缀缓存，不发送显式控制；
+  usage 里的 `cacheRead` / `cacheWrite` 照常统计。
+- 保留档位：
+
+```bash
+pith --cache-retention short   # none / short / long
+# settings.json: {"cacheRetention": "short"}
+```
+
+  未显式设置时，Anthropic 或声明了 `promptCache` 的模型默认 `short`，其他模型默认 `none`。
+  非 Anthropic provider 不发送显式缓存控制，但 provider 的自动前缀缓存仍然生效。
+- 空闲预热：
+
+```bash
+pith --cache-warming idle      # off / idle，默认 idle
+# settings.json: {"cacheWarming": "idle"}
+```
+
+  一轮 agent 结束后，若模型有 `promptCache` TTL、配置了 `cost`，且按 pi 的
+  `evaluateCacheWarming` 估算能在下一次请求前省下至少 $0.05，则在该 TTL 的 90%（至少留
+  10 秒）后用同一前缀重放一次 `max_tokens=1` 的请求，让缓存继续存活。
+  TTL 不超过 10 秒不调度；真实请求开始前会取消预热；模型切换也会取消。
+- 只在 idle 模式做预热（没有 streaming 模式）；预热请求的 usage 不写入会话，因此不会
+  出现在 token/cost 统计里。
 
 ### 选择与优先级
 

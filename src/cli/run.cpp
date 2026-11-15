@@ -205,8 +205,12 @@ int run_cli(const Options& options) {
     return exit_code;
   }
 
-  if (auto expanded = pi::context::expand_input(prompt, runtime->resources)) {
+  std::string expand_error;
+  if (auto expanded = pi::context::expand_input(prompt, runtime->resources, &expand_error)) {
     prompt = std::move(*expanded);
+  } else if (!expand_error.empty()) {
+    std::fprintf(stderr, "pith: %s\n", expand_error.c_str());
+    return 2;
   }
 
   pi::agent::AgentLoop loop(*runtime->provider, *runtime->session, *runtime->tools,

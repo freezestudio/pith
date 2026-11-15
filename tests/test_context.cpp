@@ -272,7 +272,9 @@ void test_settings_and_trust() {
     "defaultModel": "deepseek-v4-pro",
     "defaultThinkingLevel": "minimal",
     "tuiMode": "regular",
-    "toolExecution": "sequential"
+    "toolExecution": "sequential",
+    "cacheRetention": "long",
+    "cacheWarming": "off"
   })json");
   const auto settings = pi::context::load_settings(agent);
   check(settings.loaded, "settings: 加载");
@@ -281,6 +283,8 @@ void test_settings_and_trust() {
   check(settings.default_thinking_level == "minimal", "settings: thinking");
   check(settings.tui_mode == "regular", "settings: tui mode");
   check(settings.tool_execution == "sequential", "settings: tool execution");
+  check(settings.cache_retention == "long", "settings: cache retention");
+  check(settings.cache_warming == "off", "settings: cache warming");
   check(pi::context::valid_thinking_level("minimal"), "settings: 合法 thinking");
   check(!pi::context::valid_thinking_level("nope"), "settings: 非法 thinking");
 

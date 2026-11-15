@@ -288,6 +288,17 @@ std::optional<CompletionState> detect_completion(std::string_view text, std::siz
       item.description = "[skill] " + skill.description;
       all.push_back(std::move(item));
     }
+    for (const auto& prompt : resources.mcp_prompts) {
+      std::string hint;
+      for (const auto& argument : prompt.arguments) {
+        hint += argument.required ? " <" + argument.name + ">" : " [" + argument.name + "]";
+      }
+      CompletionItem item;
+      item.value = "/" + prompt.command;
+      item.label = item.value;
+      item.description = hint + " — " + prompt.description + " [mcp:" + prompt.server + "]";
+      all.push_back(std::move(item));
+    }
     state.items = filter_commands(all, state.query);
     if (state.items.empty()) {
       return std::nullopt;

@@ -183,6 +183,21 @@ void test_thinking_and_files() {
         "args: --tool-execution=parallel");
   result = parse({"--tool-execution", "nope", "hi"});
   check(!result.error.empty(), "args: 非法 --tool-execution");
+  result = parse({"--cache-retention", "short", "hi"});
+  check(result.error.empty() && result.options.cache_retention_set &&
+            result.options.cache_retention == "short",
+        "args: --cache-retention");
+  result = parse({"--cache-retention=long", "hi"});
+  check(result.error.empty() && result.options.cache_retention == "long",
+        "args: --cache-retention=long");
+  result = parse({"--cache-retention", "forever", "hi"});
+  check(!result.error.empty(), "args: 非法 --cache-retention");
+  result = parse({"--cache-warming", "off", "hi"});
+  check(result.error.empty() && result.options.cache_warming_set &&
+            result.options.cache_warming == "off",
+        "args: --cache-warming");
+  result = parse({"--cache-warming=nope", "hi"});
+  check(!result.error.empty(), "args: 非法 --cache-warming");
 
   result = parse({"--models", "deepseek/*,*sonnet*", "hi"});
   check(result.options.models.size() == 2 && result.options.models[0] == "deepseek/*",

@@ -27,6 +27,84 @@ namespace {
 
 using pi::agent::Json;
 
+std::string prompt_text(const Json& content) {
+  if (content.is_string()) {
+    return content.get<std::string>();
+  }
+  if (content.is_object()) {
+    const std::string type = content.value("type", "");
+    if (type == "text") {
+      return content.value("text", "");
+    }
+    if (type == "image") {
+      return "[image " + content.value("mimeType", std::string{"unknown"}) + "]";
+    }
+    if (type == "audio") {
+      return "[audio " + content.value("mimeType", std::string{"unknown"}) + "]";
+    }
+    if (type == "resource") {
+      const auto resource = content.find("resource");
+      if (resource != content.end() && resource->is_object()) {
+        return resource->value("text", resource->value("uri", std::string{"[resource]"}));
+      }
+      return "[resource]";
+    }
+    return content.value("text", content.value("uri", ""));
+  }
+  if (content.is_array()) {
+    std::string out;
+    for (const auto& block : content) {
+      const std::string text = prompt_text(block);
+      if (text.empty()) {
+        continue;
+      }
+      if (!out.empty()) {
+        out.push_back('\n');
+      }
+      out += text;
+    }
+    return out;
+  }
+  return {};
+}
+
+std::string xml_escape(std::string_view text) {
+  std::string out;
+  out.reserve(text.size());
+  for (char c : text) {
+    switch (c) {
+    case '&':
+      out += "&amp;";
+      break;
+    case '<':
+      out += "&lt;";
+      break;
+    case '>':
+      out += "&gt;";
+      break;
+    case '"':
+      out += "&quot;";
+      break;
+    default:
+      out.push_back(c);
+    }
+  }
+  return out;
+}
+
+std::string command_component(std::string_view text) {
+  std::string out;
+  out.reserve(text.size());
+  for (char c : text) {
+    if (c == ' ' || c == '\t' || c == '/' || static_cast<unsigned char>(c) < 0x20) {
+      out.push_back('_');
+    } else {
+      out.push_back(c);
+    }
+  }
+  return out;
+}
+
 constexpr std::int64_t kHandshakeTimeoutMs = 20'000;
 constexpr std::int64_t kToolCallTimeoutMs = 300'000;
 
@@ -341,7 +419,7 @@ Json Client::http_request(const std::string& method, Json params, std::int64_t t
     throw std::runtime_error("MCP HTTP server 未配置 url: " + name_);
   }
 
-  const std::int64_t id = next_id_++;
+  const std::int64_t id = next_id_.fetch_add(1);
   Json message = Json::object();
   message["jsonrpc"] = "2.0";
   message["id"] = id;
@@ -356,8 +434,13 @@ Json Client::http_request(const std::string& method, Json params, std::int64_t t
         "Content-Type: application/json",
         "Accept: application/json, text/event-stream",
     };
-    if (!session_id_.empty()) {
-      headers.push_back("Mcp-Session-Id: " + session_id_);
+    std::string session;
+    {
+      std::lock_guard lock(session_mutex_);
+      session = session_id_;
+    }
+    if (!session.empty()) {
+      headers.push_back("Mcp-Session-Id: " + session);
     }
     for (const auto& [key, value] : headers_) {
       headers.push_back(key + ": " + value);
@@ -393,6 +476,7 @@ Json Client::http_request(const std::string& method, Json params, std::int64_t t
       throw std::runtime_error("MCP HTTP 响应过大: " + name_);
     }
     if (const std::string session = response.header("mcp-session-id"); !session.empty()) {
+      std::lock_guard lock(session_mutex_);
       session_id_ = session;
     }
 
@@ -482,8 +566,13 @@ void Client::http_notification(const std::string& method, Json params) {
       "Content-Type: application/json",
       "Accept: application/json, text/event-stream",
   };
-  if (!session_id_.empty()) {
-    headers.push_back("Mcp-Session-Id: " + session_id_);
+  std::string session;
+  {
+    std::lock_guard lock(session_mutex_);
+    session = session_id_;
+  }
+  if (!session.empty()) {
+    headers.push_back("Mcp-Session-Id: " + session);
   }
   for (const auto& [key, value] : headers_) {
     headers.push_back(key + ": " + value);
@@ -494,8 +583,9 @@ void Client::http_notification(const std::string& method, Json params) {
   if (!response.ok()) {
     throw std::runtime_error(provider::describe_http_error(response));
   }
-  if (const std::string session = response.header("mcp-session-id"); !session.empty()) {
-    session_id_ = session;
+  if (const std::string new_session = response.header("mcp-session-id"); !new_session.empty()) {
+    std::lock_guard lock(session_mutex_);
+    session_id_ = new_session;
   }
 }
 
@@ -517,6 +607,7 @@ std::shared_ptr<Client> Client::start(const ServerConfig& config,
       if (const auto capabilities = init.find("capabilities");
           capabilities != init.end() && capabilities->is_object()) {
         client->resources_capable_ = capabilities->contains("resources");
+        client->prompts_capable_ = capabilities->contains("prompts");
       }
       client->http_notification("notifications/initialized", nullptr);
       return client;
@@ -588,6 +679,7 @@ std::shared_ptr<Client> Client::start(const ServerConfig& config,
     if (const auto capabilities = init.find("capabilities");
         capabilities != init.end() && capabilities->is_object()) {
       client->resources_capable_ = capabilities->contains("resources");
+      client->prompts_capable_ = capabilities->contains("prompts");
     }
     client->write_line(Json{{"jsonrpc", "2.0"}, {"method", "notifications/initialized"}}.dump());
     return client;
@@ -619,6 +711,24 @@ std::vector<Json> Client::list_tools() {
     cursor = next;
   }
   return tools;
+}
+
+Json Client::list_prompts(const std::string& cursor, const std::atomic_bool* abort) {
+  Json params = Json::object();
+  if (!cursor.empty()) {
+    params["cursor"] = cursor;
+  }
+  return request("prompts/list", std::move(params), kHandshakeTimeoutMs, abort);
+}
+
+Json Client::get_prompt(const std::string& name, const Json& arguments,
+                        const std::atomic_bool* abort) {
+  Json params = Json::object();
+  params["name"] = name;
+  if (arguments.is_object() && !arguments.empty()) {
+    params["arguments"] = arguments;
+  }
+  return request("prompts/get", std::move(params), kHandshakeTimeoutMs, abort);
 }
 
 CallResult Client::call_tool(const std::string& name, const Json& arguments,
@@ -994,7 +1104,125 @@ std::shared_ptr<Manager> Manager::start(const std::filesystem::path& agent_dir,
     manager->tools_.push_back(std::make_shared<ListResourceTemplatesTool>(resource_clients));
     manager->tools_.push_back(std::make_shared<ReadResourceTool>(std::move(resource_clients)));
   }
+
+  std::unordered_map<std::string, bool> used_prompts;
+  for (const auto& client : manager->clients_) {
+    if (!client || !client->prompts_capable()) {
+      continue;
+    }
+    std::string cursor;
+    try {
+      while (true) {
+        const Json result = client->list_prompts(cursor, nullptr);
+        if (const auto list = result.find("prompts"); list != result.end() && list->is_array()) {
+          for (const auto& item : *list) {
+            if (!item.is_object()) {
+              continue;
+            }
+            const std::string name = item.value("name", "");
+            if (name.empty()) {
+              continue;
+            }
+            PromptInfo prompt;
+            prompt.server = client->name();
+            prompt.name = name;
+            prompt.description =
+                item.value("description", "MCP prompt " + name + " from " + prompt.server);
+            prompt.command =
+                "mcp__" + command_component(prompt.server) + "__" + command_component(prompt.name);
+            if (used_prompts.contains(prompt.command)) {
+              warnings.push_back("mcp: prompt 命令冲突，跳过 /" + prompt.command);
+              continue;
+            }
+            if (const auto arguments = item.find("arguments");
+                arguments != item.end() && arguments->is_array()) {
+              for (const auto& argument : *arguments) {
+                if (!argument.is_object()) {
+                  continue;
+                }
+                PromptArgument parsed;
+                parsed.name = argument.value("name", "");
+                if (parsed.name.empty()) {
+                  continue;
+                }
+                parsed.description = argument.value("description", "");
+                parsed.required = argument.value("required", false);
+                prompt.arguments.push_back(std::move(parsed));
+              }
+            }
+            used_prompts[prompt.command] = true;
+            manager->prompts_.push_back(std::move(prompt));
+          }
+        }
+        const std::string next = result.value("nextCursor", "");
+        if (next.empty() || next == cursor) {
+          break;
+        }
+        cursor = next;
+      }
+    } catch (const std::exception& e) {
+      warnings.push_back("mcp: 列出 prompts 失败 " + client->name() + ": " + e.what());
+    }
+  }
   return manager;
+}
+
+std::optional<std::string> Manager::get_prompt(const std::string& server, const std::string& name,
+                                               const Json& arguments, std::string& error,
+                                               const std::atomic_bool* abort) {
+  std::shared_ptr<Client> target;
+  for (const auto& client : clients_) {
+    if (client && client->name() == server) {
+      target = client;
+      break;
+    }
+  }
+  if (!target) {
+    error = "未知 MCP server: " + server;
+    return std::nullopt;
+  }
+  if (abort != nullptr && abort->load(std::memory_order_relaxed)) {
+    error = "已中止";
+    return std::nullopt;
+  }
+
+  try {
+    const Json result = target->get_prompt(name, arguments, abort);
+    const auto messages = result.find("messages");
+    if (messages == result.end() || !messages->is_array() || messages->empty()) {
+      error = "MCP prompt 没有返回消息";
+      return std::nullopt;
+    }
+
+    std::string out =
+        "<mcp_prompt server=\"" + xml_escape(server) + "\" name=\"" + xml_escape(name) + "\">\n";
+    bool has_content = false;
+    for (const auto& message : *messages) {
+      if (!message.is_object()) {
+        continue;
+      }
+      const std::string role = message.value("role", "user");
+      const std::string text = prompt_text(message.value("content", Json::object()));
+      if (text.empty()) {
+        continue;
+      }
+      out += "[" + role + "]\n" + text + "\n";
+      has_content = true;
+    }
+    if (!has_content) {
+      error = "MCP prompt 返回了空内容";
+      return std::nullopt;
+    }
+    out += "</mcp_prompt>";
+    return out;
+  } catch (const std::exception& e) {
+    if (abort != nullptr && abort->load(std::memory_order_relaxed)) {
+      error = "已中止";
+    } else {
+      error = std::string{"MCP prompts/get 失败: "} + e.what();
+    }
+    return std::nullopt;
+  }
 }
 
 void Manager::stop() {

@@ -17,12 +17,12 @@ pi（https://pi.dev）核心功能的 C++ 移植版。可执行文件名为 `pit
 - [x] provider（OpenAI 兼容 + Anthropic + Responses + Gemini + Azure + Bedrock，含重试）
 - [x] 上下文（默认 system prompt、AGENTS.md/CLAUDE.md、system/model/thinking 转录条目）
 - [x] 长会话（token 估算、自动/手动 compaction、溢出/长度恢复、provider 重试）
-- [x] 模型注册表（models.json、`--provider/--model/--models/--list-models`、TUI `/model` 与 Ctrl+P、RPC `set_model` 热切换、按单价统计成本）
+- [x] 模型注册表（models.json、`--provider/--model/--models/--list-models`、TUI `/model` 与 Ctrl+P、RPC `set_model` 热切换、按单价统计成本、prompt cache + 空闲预热）
 - [x] Skills 与 prompt templates（发现、system prompt、`/skill:name` 与模板展开）
-- [x] MCP stdio / streamable HTTP（tools + resources，`mcp__server__tool`；`pith mcp list/tools/resources/call/add/remove`）
+- [x] MCP stdio / streamable HTTP（tools + resources + prompts，`mcp__server__tool` 与 `/mcp__server__prompt`；`pith mcp list/tools/resources/call/add/remove`）
 - [x] 工具七件套（read/write/edit/bash/grep/find/ls，含单测与真实闭环；只读工具按批并行，`--tool-execution` 可切换）
 - [x] 工具白/黑名单（`--tools` / `--exclude-tools` / `--no-tools` / `--no-builtin-tools`）
-- [x] settings / project trust（settings.json 默认模型/thinking、trust.json、`--approve`、`/trust`）
+- [x] settings / project trust（settings.json 默认模型/thinking/toolExecution/cache、trust.json、`--approve`、`/trust`）
 - [x] JSON 扩展（自定义工具、斜杠命令、before/after tool hooks、trust 门控）
 - [x] 图片输入（CLI `@image`、TUI `/image`、read 图片、vision provider image block，含单测与真实编码验证）
 - [x] TUI 主题（内置 dark/light、JSON 主题、`--theme/--use-theme`、settings/trust）

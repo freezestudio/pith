@@ -55,7 +55,8 @@ void test_models() {
             "maxTokens": 4096,
             "reasoning": true,
             "input": ["text", "image"],
-            "cost": {"input": 1.5, "output": 2.5, "cacheRead": 0.1, "cacheWrite": 0.2}
+            "cost": {"input": 1.5, "output": 2.5, "cacheRead": 0.1, "cacheWrite": 0.2},
+            "promptCache": {"short": 300, "long": 3600}
           }
         ]
       },
@@ -80,6 +81,8 @@ void test_models() {
     check(ollama.model->reasoning, "models: reasoning");
     check(ollama.model->image_input, "models: image input");
     check(ollama.model->cost_input == 1.5, "models: cost");
+    check(ollama.model->prompt_cache_short == 300, "models: promptCache short");
+    check(ollama.model->prompt_cache_long == 3600, "models: promptCache long");
     check(ollama.thinking_level.empty(), "models: 非 thinking 后缀");
   }
 

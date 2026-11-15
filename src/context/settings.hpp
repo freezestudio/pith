@@ -19,6 +19,10 @@ struct Settings {
   std::string tui_mode;
   // parallel / sequential；空表示未配置。
   std::string tool_execution;
+  // none / short / long；空表示按模型 API 选择默认值。
+  std::string cache_retention;
+  // off / idle；空表示 idle。
+  std::string cache_warming;
   std::string theme;
   std::vector<std::string> extensions;
   bool loaded = false;

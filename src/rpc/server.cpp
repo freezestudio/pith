@@ -51,8 +51,9 @@ double usage_cost(const Json& usage) {
   return total != cost->end() && total->is_number() ? total->get<double>() : 0.0;
 }
 
-std::string expand_message(std::string message, const context::Resources& resources) {
-  if (auto expanded = context::expand_input(message, resources)) {
+std::string expand_message(std::string message, const context::Resources& resources,
+                           std::string& error) {
+  if (auto expanded = context::expand_input(message, resources, &error)) {
     return std::move(*expanded);
   }
   return message;
@@ -251,7 +252,11 @@ void Server::cmd_prompt(const Json& command, const std::string& id) {
     return;
   }
 
-  message = expand_message(std::move(message), resources_);
+  message = expand_message(std::move(message), resources_, error);
+  if (!error.empty()) {
+    respond_error(id, "prompt", error);
+    return;
+  }
 
   std::string behavior;
   const auto behavior_it = command.find("streamingBehavior");
@@ -291,7 +296,11 @@ void Server::cmd_steer(const Json& command, const std::string& id, bool follow_u
     return;
   }
 
-  message = expand_message(std::move(message), resources_);
+  message = expand_message(std::move(message), resources_, error);
+  if (!error.empty()) {
+    respond_error(id, name, error);
+    return;
+  }
   if (follow_up) {
     loop_.follow_up(std::move(message));
   } else {
@@ -568,6 +577,7 @@ void Server::cmd_set_model(const Json& command, const std::string& id) {
     respond_error(id, "set_model", error);
     return;
   }
+  loop_.cancel_cache_warming();
   meta_.provider = selected.provider;
   meta_.model = selected.id;
   meta_.api = selected.api;
@@ -847,6 +857,7 @@ void Server::cmd_cycle_model(const std::string& id) {
     }
     return;
   }
+  loop_.cancel_cache_warming();
   meta_.provider = selected.provider;
   meta_.model = selected.id;
   meta_.api = selected.api;
@@ -993,6 +1004,16 @@ void Server::cmd_get_commands(const std::string& id) {
                             {"source", "skill"},
                             {"sourceInfo", Json{{"path", skill.file_path.generic_string()},
                                                 {"source", "local"},
+                                                {"scope", "user"},
+                                                {"origin", "top-level"}}}});
+  }
+  for (const auto& prompt : resources_.mcp_prompts) {
+    commands.push_back(Json{{"name", prompt.command},
+                            {"description", prompt.description},
+                            {"source", "mcp"},
+                            {"sourceInfo", Json{{"server", prompt.server},
+                                                {"prompt", prompt.name},
+                                                {"source", "mcp"},
                                                 {"scope", "user"},
                                                 {"origin", "top-level"}}}});
   }

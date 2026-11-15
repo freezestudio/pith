@@ -44,7 +44,7 @@ pith @README.md "总结这个项目"
 ↑2.3k ↓45 R3.1k CH57.0% $0.000 570k/1M (auto)   (deepseek) deepseek-flash • high
 ```
 
-- 启动时列出已加载的 Context / Skills / Prompts / MCP 工具数。
+- 启动时列出已加载的 Context / Skills / Prompts（含 MCP prompts）/ MCP 工具数。
 - regular 模式：输入区上下分隔线，输出追加到终端 scrollback。
 - fullscreen 模式（`--tui-mode fullscreen` 或 `settings.tuiMode`）：alt-screen +
   固定底部 footer，transcript 在可视区域内滚动；`PgUp`/`PgDn` 翻阅历史。
@@ -84,7 +84,8 @@ pith @README.md "总结这个项目"
   (1/2)
 ```
 
-- `/`：内置命令、prompt templates、skills（`/skill:name`）与 JSON 扩展命令。
+- `/`：内置命令、prompt templates、skills（`/skill:name`）、MCP prompts
+  （`/mcp__server__prompt`）与 JSON 扩展命令。
 - `@`：当前 cwd 的文件与目录；目录带 `/`，再次补全进入下一级。
 - `↑` / `↓` 移动选择，`Tab` 应用，`Esc` 关闭。
 - `Enter`：
@@ -102,6 +103,8 @@ agent 运行期间输入区仍然可编辑（regular 模式会临时接管底部
 - 已经派发的工具不会被打断；需要立即停止请用 `Ctrl-C` / `Esc`。
 - 恰好在本轮收尾时到达的 steering 会自动再跑一轮，不会静默留在队列里。
 - `!bash` 与 `/tree` 分支切换运行中不可 steering，按键会被忽略。
+- 运行中输入同样支持 `Tab` 补全（`/` 命令、MCP prompts、`@` 文件）与 `↑`/`↓` 历史；
+  补全打开时 `Enter` 先应用补全，`Esc` 先关闭补全而不是中止任务。
 - fullscreen 模式下输入行始终可见；regular 模式在开始输入后才显示底部输入区。
 
 ## 四、按键
@@ -245,7 +248,8 @@ tmux capture-pane -p -t pi
 
 2026-11-15 实测（本地假 OpenAI SSE 服务 + tmux，regular/fullscreen 各一次）：
 流式输出中键入 steering 并回车，second request 的 messages 含该文本，队列回显与
-`STEER-ACK` 正常，token/cost 统计更新。
+`STEER-ACK` 正常，token/cost 统计更新；运行中用 `Tab` 补全 `/mcp__fake__greet` 并
+发送，second request 含 MCP prompt 展开后的文本。
 
 ## 八、限制
 
@@ -253,7 +257,8 @@ tmux capture-pane -p -t pi
   fullscreen 模式底部 footer 固定。
 - regular 模式终端 resize 后旧输入区可能留下少量分隔线残影；fullscreen 无此问题。
 - 没有鼠标、搜索、主题、图片、LaTeX。
-- 运行中 steering 只支持单行文本；图片附件、补全、历史与斜杠命令需等本轮结束。
+- 运行中 steering 只支持单行文本；图片附件与内置斜杠命令（`/model` 等）需等本轮结束。
+  运行中按 `/` 只会作为普通文本或 prompt 模板展开，不会执行内置命令。
 - 不支持多行编辑；粘贴内容折叠为单行。
 - 不做完整 Markdown（表格合并单元格、脚注、LaTeX 等仍不支持）。
 - 斜杠命令：`/exit`、`/model`（选择器）、`/thinking`、`/compact`、`/session`、

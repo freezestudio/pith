@@ -108,6 +108,72 @@ All args: $@. Second: $2.
   check(disabled.skills.empty() && disabled.templates.empty(), "resources: 可关闭");
 }
 
+void test_mcp_prompt_expansion() {
+  pi::context::Resources resources;
+  pi::context::McpPrompt prompt;
+  prompt.server = "fake";
+  prompt.name = "greet";
+  prompt.command = "mcp__fake__greet";
+  prompt.description = "Greet";
+  prompt.arguments = {pi::context::McpPromptArgument{"who", "person", true},
+                      pi::context::McpPromptArgument{"style", "tone", false}};
+  resources.mcp_prompts.push_back(prompt);
+
+  std::vector<std::pair<std::string, std::string>> seen;
+  resources.expand_mcp_prompt = [&](const pi::context::McpPrompt&,
+                                    const std::vector<std::pair<std::string, std::string>>& args,
+                                    std::string&) -> std::optional<std::string> {
+    seen = args;
+    return "<mcp>expanded</mcp>";
+  };
+
+  std::string error;
+  auto out = pi::context::expand_input("/mcp__fake__greet Ada brief", resources, &error);
+  check(out.has_value() && error.empty(), "mcp prompt: 位置参数展开");
+  check(seen.size() == 2 && seen[0].first == "who" && seen[0].second == "Ada" &&
+            seen[1].first == "style" && seen[1].second == "brief",
+        "mcp prompt: 参数映射");
+
+  seen.clear();
+  out = pi::context::expand_input("/mcp__fake__greet who=Ada style=warm", resources, &error);
+  check(out.has_value() && seen.size() == 2 && seen[1].second == "warm", "mcp prompt: key=value");
+
+  error.clear();
+  out = pi::context::expand_input("/mcp__fake__greet style=warm", resources, &error);
+  check(!out.has_value() && error.find("缺少必填参数") != std::string::npos,
+        "mcp prompt: 缺少必填参数");
+
+  error.clear();
+  out = pi::context::expand_input("/mcp__fake__greet who=Ada nope=x", resources, &error);
+  check(!out.has_value() && error.find("未知参数") != std::string::npos, "mcp prompt: 未知参数");
+
+  error.clear();
+  out = pi::context::expand_input("/mcp__fake__greet Ada brief extra", resources, &error);
+  check(!out.has_value() && error.find("参数过多") != std::string::npos, "mcp prompt: 参数过多");
+
+  error.clear();
+  out = pi::context::expand_input("/mcp__fake__greet Ada=1", resources, &error);
+  check(!out.has_value() && !error.empty(), "mcp prompt: 混用参数报错");
+
+  pi::context::McpPrompt noargs;
+  noargs.command = "mcp__fake__noargs";
+  resources.mcp_prompts.push_back(noargs);
+  error.clear();
+  out = pi::context::expand_input("/mcp__fake__noargs x", resources, &error);
+  check(!out.has_value() && error.find("不接受参数") != std::string::npos,
+        "mcp prompt: 不接受参数");
+
+  resources.expand_mcp_prompt = {};
+  error.clear();
+  out = pi::context::expand_input("/mcp__fake__greet Ada", resources, &error);
+  check(!out.has_value() && error.find("不可用") != std::string::npos,
+        "mcp prompt: 未注入 expander");
+
+  error.clear();
+  out = pi::context::expand_input("/not-a-command", resources, &error);
+  check(!out.has_value() && error.empty(), "mcp prompt: 未知命令不报错");
+}
+
 void test_explicit_paths() {
   TempDir dir;
   write_file(dir.path / "extra" / "my-skill" / "SKILL.md",
@@ -129,6 +195,7 @@ void test_explicit_paths() {
 
 int main() {
   test_resources();
+  test_mcp_prompt_expansion();
   test_explicit_paths();
 
   if (g_failures != 0) {
