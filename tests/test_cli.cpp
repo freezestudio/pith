@@ -207,6 +207,13 @@ void test_thinking_and_files() {
         "args: --permission-mode=deny");
   result = parse({"--permission-mode", "maybe", "hi"});
   check(!result.error.empty(), "args: 非法 --permission-mode");
+  result = parse({"--sandbox", "workspace", "hi"});
+  check(result.error.empty() && result.options.sandbox_set && result.options.sandbox == "workspace",
+        "args: --sandbox");
+  result = parse({"--sandbox=off", "hi"});
+  check(result.error.empty() && result.options.sandbox == "off", "args: --sandbox=off");
+  result = parse({"--sandbox", "chroot", "hi"});
+  check(!result.error.empty(), "args: 非法 --sandbox");
 
   result = parse({"--models", "deepseek/*,*sonnet*", "hi"});
   check(result.options.models.size() == 2 && result.options.models[0] == "deepseek/*",

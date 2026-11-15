@@ -137,6 +137,9 @@ std::string format_status_line(const StatusInfo& info, std::size_t width) {
   if (!info.thinking.empty()) {
     right += " \u2022 " + info.thinking;
   }
+  if (!info.sandbox.empty()) {
+    right += " \u2022 " + info.sandbox;
+  }
 
   const std::size_t left_width = width_of(left);
   const std::size_t right_width = width_of(right);

@@ -12,6 +12,7 @@
 #include "tool/grep.hpp"
 #include "tool/ls.hpp"
 #include "tool/read.hpp"
+#include "tool/sandbox.hpp"
 #include "tool/write.hpp"
 
 #include <chrono>
@@ -246,6 +247,95 @@ void test_edit_fuzzy_and_diff() {
   check(!result.is_error, "edit fuzzy: 多行块");
   check(read_file(dir.path / "multi.txt") == "keep\nnew one\nnew two\nkeep2\n",
         "edit fuzzy: 多行块结果");
+}
+
+void test_sandbox_policy() {
+  TempDir dir;
+  const auto root = dir.path / "ws";
+  std::filesystem::create_directories(root);
+  const auto outside = dir.path / "outside.txt";
+  pi::tool::SandboxConfig sandbox;
+  sandbox.workspace_only = true;
+  sandbox.root = std::filesystem::canonical(root);
+
+  auto ctx = context_for(root);
+  ctx.sandbox = sandbox;
+
+  pi::tool::WriteTool write;
+  auto result = write.execute(Json{{"path", "inside.txt"}, {"content", "ok\n"}}, ctx);
+  check(!result.is_error, "sandbox: 工作区内写入允许");
+  result = write.execute(Json{{"path", outside.string()}, {"content", "bad\n"}}, ctx);
+  check(result.is_error && result.text.find("不在工作区沙箱内") != std::string::npos,
+        "sandbox: 工作区外写入拒绝");
+  check(!std::filesystem::exists(outside), "sandbox: 外部文件未创建");
+
+  result = write.execute(Json{{"path", "../escape.txt"}, {"content", "bad\n"}}, ctx);
+  check(result.is_error, "sandbox: .. 逃逸拒绝");
+
+  const auto link = root / "link";
+  std::error_code ec;
+  std::filesystem::create_directory_symlink(dir.path, link, ec);
+  if (!ec) {
+    result = write.execute(Json{{"path", "link/symlink-escape.txt"}, {"content", "bad\n"}}, ctx);
+    check(result.is_error, "sandbox: symlink 逃逸拒绝");
+    check(!std::filesystem::exists(dir.path / "symlink-escape.txt"), "sandbox: symlink 未写出");
+  }
+
+  pi::tool::EditTool edit;
+  write_file(root / "edit.txt", "old\n");
+  result =
+      edit.execute(Json{{"path", "edit.txt"},
+                        {"edits", Json::array({Json{{"oldText", "old"}, {"newText", "new"}}})}},
+                   ctx);
+  check(!result.is_error && read_file(root / "edit.txt") == "new\n", "sandbox: 编辑工作区内文件");
+
+  pi::tool::ReadTool read;
+  const auto read_outside = read.execute(Json{{"path", outside.string()}}, ctx);
+  check(read_outside.is_error, "sandbox: 外部文件不存在");
+
+  check(pi::tool::sandbox_backend_name(sandbox) != "none", "sandbox: backend 名称");
+  std::string temp_error;
+  const auto temp = pi::tool::ensure_sandbox_temp_dir(sandbox, temp_error);
+  check(temp_error.empty() && temp == std::filesystem::canonical(root) / ".pith-tmp",
+        "sandbox: 临时目录在工作区内");
+}
+
+void test_bash_sandbox() {
+#if defined(__APPLE__)
+  TempDir dir;
+  const auto root = dir.path / "ws";
+  std::filesystem::create_directories(root);
+  const auto outside = dir.path / "bash-outside.txt";
+  pi::tool::SandboxConfig sandbox;
+  sandbox.workspace_only = true;
+  sandbox.root = std::filesystem::canonical(root);
+  if (pi::tool::sandbox_backend_name(sandbox) == "unavailable") {
+    return;
+  }
+
+  auto ctx = context_for(root);
+  ctx.sandbox = sandbox;
+  pi::tool::BashTool bash;
+  const std::string command = "echo inside > inside.txt; echo outside > " + outside.string() +
+                              "; printf 'TMP=%s' \"$TMPDIR\"";
+  const auto result = bash.execute(Json{{"command", command}}, ctx);
+  check(result.text.find("Operation not permitted") != std::string::npos,
+        "bash sandbox: 外部写入被拒绝");
+  check(read_file(root / "inside.txt") == "inside\n", "bash sandbox: 工作区内写入成功");
+  check(!std::filesystem::exists(outside), "bash sandbox: 外部文件未创建");
+  check(result.text.find("TMP=" + std::filesystem::canonical(root / ".pith-tmp").native()) !=
+            std::string::npos,
+        "bash sandbox: TMPDIR 指向工作区");
+
+  // off 模式不受影响。
+  pi::tool::BashTool plain;
+  auto plain_ctx = context_for(root);
+  plain_ctx.sandbox = pi::tool::SandboxConfig{};
+  const auto free = plain.execute(Json{{"command", "echo free > " + outside.string()}}, plain_ctx);
+  check(!free.is_error && std::filesystem::exists(outside), "bash sandbox: off 模式不限制");
+#else
+  (void)0;
+#endif
 }
 
 void test_diff() {
@@ -660,6 +750,8 @@ int main() {
   test_edit_semantics();
   test_edit_fuzzy_and_diff();
   test_diff();
+  test_sandbox_policy();
+  test_bash_sandbox();
   test_read_limits();
   test_truncate();
   test_bash();

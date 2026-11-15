@@ -578,6 +578,17 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
     (void)agent::parse_permission_mode(permission_text, permission_mode);
   }
   agent_options.permission.default_mode = permission_mode;
+
+  std::string sandbox_mode = options.sandbox;
+  if (!options.sandbox_set && !runtime.settings.sandbox.empty()) {
+    sandbox_mode = runtime.settings.sandbox;
+  }
+  if (sandbox_mode == "workspace") {
+    std::error_code sandbox_ec;
+    const auto sandbox_root = std::filesystem::weakly_canonical(runtime.cwd, sandbox_ec);
+    agent_options.sandbox.workspace_only = true;
+    agent_options.sandbox.root = sandbox_ec ? runtime.cwd : sandbox_root;
+  }
   for (const auto& [pattern, mode_text] : runtime.settings.permission_tools) {
     agent::PermissionMode rule_mode = agent::PermissionMode::Allow;
     if (agent::parse_permission_mode(mode_text, rule_mode)) {

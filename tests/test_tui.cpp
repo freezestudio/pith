@@ -622,6 +622,11 @@ void test_format() {
   check(line.find("(auto)") != std::string::npos, "status: auto compact");
   check(line.find("(deepseek) deepseek-flash \u2022 high") != std::string::npos, "status: model");
 
+  StatusInfo sandboxed = info;
+  sandboxed.sandbox = "workspace";
+  check(format_status_line(sandboxed, 110).find("\u2022 workspace") != std::string::npos,
+        "status: sandbox");
+
   const auto diff =
       pi::tui::format_diff_preview("--- a/f.txt\n+++ b/f.txt\n@@ -1 +1 @@\n-old\n+new\n", 10);
   check(diff.size() == 3 && diff[0] == "@@ -1 +1 @@" && diff[1] == "-old" && diff[2] == "+new",

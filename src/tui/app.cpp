@@ -267,6 +267,7 @@ StatusInfo App::status_info() const {
   info.provider = runtime_.model.provider;
   info.model = model_;
   info.thinking = loop_.options().thinking ? loop_.options().thinking_level : "off";
+  info.sandbox = loop_.options().sandbox.workspace_only ? "workspace" : std::string{};
   return info;
 }
 

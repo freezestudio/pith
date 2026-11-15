@@ -1,6 +1,7 @@
 #include "tool/bash.hpp"
 
 #include "tool/fs.hpp"
+#include "tool/sandbox.hpp"
 
 #include <fcntl.h>
 #include <poll.h>
@@ -128,6 +129,23 @@ agent::ToolResult BashTool::execute_with_updates(const agent::Json& arguments,
     timeout_seconds = static_cast<int>(requested);
   }
 
+  const bool sandboxed = tool::sandbox_enabled(context.sandbox);
+  const std::string backend =
+      sandboxed ? tool::sandbox_backend_name(context.sandbox) : std::string{"none"};
+  if (sandboxed && backend == "unavailable") {
+    return agent::ToolResult{"工作区沙箱后端不可用（macOS 需要 /usr/bin/sandbox-exec）", true,
+                             agent::Json::object()};
+  }
+  std::string temp_error;
+  const std::filesystem::path sandbox_temp =
+      sandboxed ? tool::ensure_sandbox_temp_dir(context.sandbox, temp_error)
+                : std::filesystem::path{};
+  if (sandboxed && !temp_error.empty()) {
+    return agent::ToolResult{temp_error, true, agent::Json::object()};
+  }
+  const std::string profile =
+      sandboxed ? tool::sandbox_exec_profile(context.sandbox) : std::string{};
+
   int pipe_fds[2];
   if (::pipe(pipe_fds) != 0) {
     return agent::ToolResult{"创建管道失败", true, agent::Json::object()};
@@ -153,6 +171,26 @@ agent::ToolResult BashTool::execute_with_updates(const agent::Json& arguments,
     ::dup2(pipe_fds[1], STDERR_FILENO);
     ::close(pipe_fds[0]);
     ::close(pipe_fds[1]);
+    if (sandboxed && !sandbox_temp.empty()) {
+      const std::string tmp = sandbox_temp.native();
+      ::setenv("TMPDIR", tmp.c_str(), 1);
+      ::setenv("TMP", tmp.c_str(), 1);
+      ::setenv("TEMP", tmp.c_str(), 1);
+    }
+    if (sandboxed && backend == "sandbox-exec") {
+      ::execl("/usr/bin/sandbox-exec", "sandbox-exec", "-p", profile.c_str(), "/bin/bash", "-c",
+              command.c_str(), static_cast<char*>(nullptr));
+      _exit(126);
+    }
+    if (sandboxed) {
+      std::string sandbox_error;
+      if (!tool::apply_bash_sandbox(context.sandbox, sandbox_error)) {
+        const std::string message = "sandbox: " + sandbox_error + "\n";
+        const ssize_t ignored = ::write(STDERR_FILENO, message.data(), message.size());
+        (void)ignored;
+        _exit(126);
+      }
+    }
     ::execl("/bin/bash", "bash", "-c", command.c_str(), static_cast<char*>(nullptr));
     _exit(127);
   }

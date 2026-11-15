@@ -364,6 +364,8 @@ void Server::cmd_get_state(const std::string& id) {
   data["messageCount"] = session_.message_count();
   data["pendingMessageCount"] = loop_.queued_count();
   data["autoCompactionEnabled"] = loop_.options().compaction.enabled;
+  data["sandbox"] = loop_.options().sandbox.workspace_only ? "workspace" : "off";
+  data["sandboxBackend"] = tool::sandbox_backend_name(loop_.options().sandbox);
   data["contextTokens"] = loop_.estimated_context_tokens();
   data["contextWindow"] = loop_.options().compaction.context_window;
   respond(id, "get_state", std::move(data));

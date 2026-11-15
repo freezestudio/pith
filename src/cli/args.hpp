@@ -79,6 +79,9 @@ struct Options {
   // 工具权限默认模式：allow/ask/deny。
   std::string permission_mode;
   bool permission_mode_set = false;
+  // 工作区沙箱：off / workspace。
+  std::string sandbox = "off";
+  bool sandbox_set = false;
   std::vector<std::string> skill_paths;
   std::vector<std::string> prompt_template_paths;
   std::vector<std::string> extension_paths;

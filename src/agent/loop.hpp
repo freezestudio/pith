@@ -87,6 +87,8 @@ struct AgentOptions {
   ToolExecutionMode tool_execution = ToolExecutionMode::Parallel;
   // 工具的工作目录；空表示进程当前目录。
   std::filesystem::path cwd;
+  // workspace 写入边界 / bash 沙箱。
+  tool::SandboxConfig sandbox;
   // 当前模型是否支持图片输入。
   bool supports_images = false;
   // 当前模型单价（USD / 百万 token）；用于写入 assistant usage.cost。

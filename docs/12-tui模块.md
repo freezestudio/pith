@@ -52,7 +52,8 @@ pith @README.md "总结这个项目"
   与点击内容区回到最新；退出时关闭鼠标并恢复 alt-screen。
 - 状态栏：累计 input/output/cacheRead/cacheWrite token、最近一次请求的 cache 命中率
   （`CHxx.x%`）、目录价成本（`$x.xxx`）、上下文占用比例/窗口、自动压缩、
-  provider / model / thinking。成本来自 `usage.cost.total`，包含 compaction / warm usage。
+  provider / model / thinking；`workspace` 沙箱时右侧追加 `• workspace`。成本来自
+  `usage.cost.total`，包含 compaction / warm usage。
 - 用户输入以单空格缩进回显；assistant 文本与 thinking 同样缩进（thinking 为暗色）。
 - 工具调用采用原生 pi 风格：
 

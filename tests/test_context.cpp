@@ -278,7 +278,8 @@ void test_settings_and_trust() {
     "permissions": {
       "default": "ask",
       "tools": {"bash": "ask", "write": "deny"}
-    }
+    },
+    "sandbox": "workspace"
   })json");
   const auto settings = pi::context::load_settings(agent);
   check(settings.loaded, "settings: 加载");
@@ -293,6 +294,7 @@ void test_settings_and_trust() {
   check(settings.permission_tools.size() == 2 && settings.permission_tools[0].first == "bash" &&
             settings.permission_tools[0].second == "ask",
         "settings: permission rules");
+  check(settings.sandbox == "workspace", "settings: sandbox");
   check(pi::context::valid_thinking_level("minimal"), "settings: 合法 thinking");
   check(!pi::context::valid_thinking_level("nope"), "settings: 非法 thinking");
 

@@ -2,6 +2,7 @@
 
 #include "tool/diff.hpp"
 #include "tool/fs.hpp"
+#include "tool/sandbox.hpp"
 
 #include "util/utf8.hpp"
 
@@ -517,6 +518,9 @@ agent::ToolResult EditTool::execute(const agent::Json& arguments,
   }
 
   const auto path = resolve_path(raw_path, context.cwd);
+  if (const auto denied = check_write_path(path, context.sandbox)) {
+    return agent::ToolResult{*denied, true, agent::Json::object()};
+  }
   std::string error;
   std::string text = read_text_file(path, error);
   if (!error.empty()) {

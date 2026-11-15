@@ -72,6 +72,7 @@ add_library(pi_core STATIC
   src/tool/grep.cpp
   src/tool/ls.cpp
   src/tool/read.cpp
+  src/tool/sandbox.cpp
   src/tool/walk.cpp
   src/tool/write.cpp
   src/tui/app.cpp

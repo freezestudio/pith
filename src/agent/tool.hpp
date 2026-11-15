@@ -6,6 +6,7 @@
 // src/tool/ 下实现并注册。工具永远拿到"不可信参数"，必须自行校验。
 
 #include "provider/types.hpp"
+#include "tool/sandbox.hpp"
 
 #include <atomic>
 #include <filesystem>
@@ -43,6 +44,7 @@ struct ToolResult {
 struct ToolContext {
   std::filesystem::path cwd;
   const std::atomic_bool* abort = nullptr;
+  tool::SandboxConfig sandbox;
 };
 
 // 工具执行过程中的增量输出（bash 等）。回调在工具执行线程同步调用。

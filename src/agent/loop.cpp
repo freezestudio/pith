@@ -640,6 +640,7 @@ RunResult AgentLoop::run_loop(const AgentEventCallback& on_event) {
   ToolContext context;
   context.cwd = options_.cwd.empty() ? std::filesystem::current_path() : options_.cwd;
   context.abort = &abort_;
+  context.sandbox = options_.sandbox;
 
   bool overflow_recovered = false;
 

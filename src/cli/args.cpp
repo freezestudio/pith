@@ -42,6 +42,10 @@ bool is_permission_mode(std::string_view value) {
   return value == "allow" || value == "ask" || value == "deny";
 }
 
+bool is_sandbox_mode(std::string_view value) {
+  return value == "off" || value == "workspace";
+}
+
 std::string normalize_effort(std::string_view value) {
   if (value == "minimal" || value == "low") {
     return "low";
@@ -413,6 +417,21 @@ ParseResult parse_args(int argc, char** argv) {
         continue;
       }
     }
+    {
+      std::string text;
+      if ((matched = take_value("--sandbox", text)) != 0) {
+        if (matched < 0) {
+          return result;
+        }
+        if (!is_sandbox_mode(text)) {
+          result.error = "--sandbox 只支持 off/workspace";
+          return result;
+        }
+        options.sandbox = text;
+        options.sandbox_set = true;
+        continue;
+      }
+    }
     if ((matched = take_value("--mode", options.mode)) != 0) {
       if (matched < 0) {
         return result;
@@ -728,6 +747,7 @@ std::string help_text() {
   --cache-warming <mode>  空闲缓存预热：off/idle，默认 idle
   --permission-mode <mode>
                           工具权限默认模式：allow/ask/deny，默认 allow
+  --sandbox <mode>        工作区沙箱：off/workspace；workspace 限制写路径与 bash
   --no-thinking           关闭思考模式
   --thinking <level>      off/minimal/low/medium/high/xhigh/max
   --effort <level>        --thinking 的别名，默认 high

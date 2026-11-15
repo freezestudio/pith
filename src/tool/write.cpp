@@ -1,6 +1,7 @@
 #include "tool/write.hpp"
 
 #include "tool/fs.hpp"
+#include "tool/sandbox.hpp"
 
 #include <fstream>
 #include <system_error>
@@ -35,6 +36,9 @@ agent::ToolResult WriteTool::execute(const agent::Json& arguments,
   const std::string content = arguments["content"].get<std::string>();
 
   const auto path = resolve_path(raw_path, context.cwd);
+  if (const auto denied = check_write_path(path, context.sandbox)) {
+    return agent::ToolResult{*denied, true, agent::Json::object()};
+  }
 
   std::error_code ec;
   if (path.has_parent_path()) {

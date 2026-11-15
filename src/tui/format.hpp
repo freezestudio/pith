@@ -27,6 +27,8 @@ struct StatusInfo {
   std::string provider;
   std::string model;
   std::string thinking;
+  // 空表示未启用；workspace 显示在工作区沙箱中。
+  std::string sandbox;
 };
 
 // 1000 进制，小写 k/M，去掉多余的 .0。

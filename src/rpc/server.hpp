@@ -61,6 +61,7 @@ struct Meta {
   std::int64_t max_tokens = 0;
   bool reasoning = false;
   bool image_input = false;
+  std::string sandbox;
 };
 
 class Server {

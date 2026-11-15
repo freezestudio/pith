@@ -27,6 +27,8 @@ struct Settings {
   // 工具权限默认模式与规则（pattern → mode）。
   std::string permission_mode;
   std::vector<std::pair<std::string, std::string>> permission_tools;
+  // off / workspace。
+  std::string sandbox;
   std::string theme;
   std::vector<std::string> extensions;
   bool loaded = false;
