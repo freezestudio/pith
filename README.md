@@ -13,14 +13,14 @@ pi（https://pi.dev）核心功能的 C++ 移植版。可执行文件名为 `pit
 - [x] UTF-8 显示宽度（CJK / emoji / 组合字符，含单测）
 - [x] 会话树（JSONL v3，读写/分支/逐字节兼容；`--session <id>`、`--fork`、`/tree` 分支切换与 summary）
 - [x] 会话命名与 `--session-id`（session_info、TUI `/name`、RPC `set_session_name`）
-- [x] agent loop（多轮工具闭环、steering/follow-up/abort，含单测与真实端到端）
+- [x] agent loop（多轮工具闭环、只读工具并行执行、steering/follow-up/abort，含单测与真实端到端）
 - [x] provider（OpenAI 兼容 + Anthropic + Responses + Gemini + Azure + Bedrock，含重试）
 - [x] 上下文（默认 system prompt、AGENTS.md/CLAUDE.md、system/model/thinking 转录条目）
 - [x] 长会话（token 估算、自动/手动 compaction、溢出/长度恢复、provider 重试）
 - [x] 模型注册表（models.json、`--provider/--model/--models/--list-models`、TUI `/model` 与 Ctrl+P、RPC `set_model` 热切换）
 - [x] Skills 与 prompt templates（发现、system prompt、`/skill:name` 与模板展开）
 - [x] MCP stdio / streamable HTTP（tools + resources，`mcp__server__tool`；`pith mcp list/tools/resources/call/add/remove`）
-- [x] 工具七件套（read/write/edit/bash/grep/find/ls，含单测与真实闭环）
+- [x] 工具七件套（read/write/edit/bash/grep/find/ls，含单测与真实闭环；只读工具按批并行，`--tool-execution` 可切换）
 - [x] 工具白/黑名单（`--tools` / `--exclude-tools` / `--no-tools` / `--no-builtin-tools`）
 - [x] settings / project trust（settings.json 默认模型/thinking、trust.json、`--approve`、`/trust`）
 - [x] JSON 扩展（自定义工具、斜杠命令、before/after tool hooks、trust 门控）

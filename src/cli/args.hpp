@@ -67,6 +67,9 @@ struct Options {
   bool no_builtin_tools = false;
   std::vector<std::string> tool_allow;
   std::vector<std::string> tool_exclude;
+  // 工具批次执行方式：parallel（默认）/ sequential。
+  std::string tool_execution = "parallel";
+  bool tool_execution_set = false;
   std::vector<std::string> skill_paths;
   std::vector<std::string> prompt_template_paths;
   std::vector<std::string> extension_paths;

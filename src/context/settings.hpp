@@ -17,6 +17,8 @@ struct Settings {
   std::string default_model;
   std::string default_thinking_level;
   std::string tui_mode;
+  // parallel / sequential；空表示未配置。
+  std::string tool_execution;
   std::string theme;
   std::vector<std::string> extensions;
   bool loaded = false;

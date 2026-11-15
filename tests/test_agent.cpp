@@ -3,12 +3,15 @@
 #include "provider/types.hpp"
 #include "session/store.hpp"
 
+#include <algorithm>
 #include <chrono>
+#include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -29,6 +32,7 @@ using pi::agent::AgentLoop;
 using pi::agent::AgentOptions;
 using pi::agent::Tool;
 using pi::agent::ToolContext;
+using pi::agent::ToolExecutionMode;
 using pi::agent::ToolRegistry;
 using pi::agent::ToolResult;
 using pi::provider::ChatRequest;
@@ -94,6 +98,10 @@ public:
         R"({"type":"object","properties":{"text":{"type":"string"}},"required":["text"]})");
   }
 
+  [[nodiscard]] pi::agent::ToolExecutionMode execution_mode() const noexcept override {
+    return mode;
+  }
+
   ToolResult execute(const Json& arguments, const ToolContext&) override {
     ++calls;
     last_arguments = arguments;
@@ -106,6 +114,7 @@ public:
   std::function<void()> hook;
   int calls = 0;
   Json last_arguments = Json::object();
+  pi::agent::ToolExecutionMode mode = pi::agent::ToolExecutionMode::Sequential;
 
 private:
   std::string name_;
@@ -698,6 +707,187 @@ bool has_tool_result(const pi::session::Session& session) {
   return false;
 }
 
+// 检测同一批工具是否真的并发：进入 execute 后等 500ms 看是否有第二个工具同时活跃。
+struct OverlapProbe {
+  std::mutex mutex;
+  std::condition_variable cv;
+  int active = 0;
+  int max_active = 0;
+
+  void enter() {
+    std::lock_guard lock(mutex);
+    ++active;
+    max_active = std::max(max_active, active);
+    cv.notify_all();
+  }
+  void wait_peer() {
+    std::unique_lock lock(mutex);
+    cv.wait_for(lock, std::chrono::milliseconds(500), [this] { return active >= 2; });
+  }
+  void leave() {
+    std::lock_guard lock(mutex);
+    --active;
+  }
+};
+
+std::shared_ptr<MockTool> make_probed_tool(const std::string& name, OverlapProbe& probe,
+                                           ToolExecutionMode mode) {
+  auto tool = std::make_shared<MockTool>(name);
+  tool->mode = mode;
+  tool->hook = [&probe] {
+    probe.enter();
+    probe.wait_peer();
+    probe.leave();
+  };
+  return tool;
+}
+
+void test_parallel_tool_batch() {
+  TempDir dir;
+  auto session = pi::session::Session::create(dir.path / "parallel.jsonl", "/tmp");
+  ToolRegistry tools;
+  OverlapProbe probe;
+  auto alpha = make_probed_tool("alpha", probe, ToolExecutionMode::Parallel);
+  auto beta = make_probed_tool("beta", probe, ToolExecutionMode::Parallel);
+  MockTool* alpha_raw = alpha.get();
+  MockTool* beta_raw = beta.get();
+  tools.add(alpha);
+  tools.add(beta);
+
+  MockProvider provider;
+  int requests = 0;
+  provider.handler = [&](const ChatRequest&, const std::atomic_bool*) {
+    if (requests++ == 0) {
+      return tool_reply({make_call(0, "call_1", "alpha", R"({"text":"一"})"),
+                         make_call(1, "call_2", "beta", R"({"text":"二"})")});
+    }
+    return text_reply("完成");
+  };
+
+  AgentLoop loop(provider, session, tools, AgentOptions{});
+  std::vector<AgentEvent> events;
+  const auto result = loop.run("并行", [&](const AgentEvent& event) { events.push_back(event); });
+
+  check(result.completed, "parallel: 完成");
+  check(alpha_raw->calls == 1 && beta_raw->calls == 1, "parallel: 两个工具都执行");
+  check(probe.max_active == 2, "parallel: 两个工具并发执行");
+
+  const auto branch = session.active_branch();
+  check(session.size() == 5, "parallel: user/assistant/2×toolResult/assistant");
+  if (branch.size() == 5) {
+    check(branch[2]->message().text() == "echo: 一", "parallel: 结果顺序与 toolCall 一致");
+    check(branch[3]->message().text() == "echo: 二", "parallel: 第二个结果顺序");
+  }
+
+  check(count_events(events, AgentEvent::Kind::ToolStart) == 2, "parallel: 两个 ToolStart");
+  check(count_events(events, AgentEvent::Kind::ToolEnd) == 2, "parallel: 两个 ToolEnd");
+  std::size_t last_start = 0;
+  std::size_t first_end = events.size();
+  for (std::size_t i = 0; i < events.size(); ++i) {
+    if (events[i].kind == AgentEvent::Kind::ToolStart) {
+      last_start = i;
+    }
+    if (events[i].kind == AgentEvent::Kind::ToolEnd && first_end == events.size()) {
+      first_end = i;
+    }
+  }
+  check(last_start < first_end, "parallel: 先派发整批 ToolStart，再收尾 ToolEnd");
+}
+
+void test_sequential_tool_batch() {
+  TempDir dir;
+  auto session = pi::session::Session::create(dir.path / "sequential.jsonl", "/tmp");
+  ToolRegistry tools;
+  OverlapProbe probe;
+  tools.add(make_probed_tool("alpha", probe, ToolExecutionMode::Parallel));
+  tools.add(make_probed_tool("beta", probe, ToolExecutionMode::Parallel));
+
+  MockProvider provider;
+  int requests = 0;
+  provider.handler = [&](const ChatRequest&, const std::atomic_bool*) {
+    if (requests++ == 0) {
+      return tool_reply({make_call(0, "call_1", "alpha", R"({"text":"一"})"),
+                         make_call(1, "call_2", "beta", R"({"text":"二"})")});
+    }
+    return text_reply("完成");
+  };
+
+  AgentOptions options;
+  options.tool_execution = ToolExecutionMode::Sequential;
+  AgentLoop loop(provider, session, tools, options);
+  const auto result = loop.run("串行", {});
+
+  check(result.completed, "sequential: 完成");
+  check(probe.max_active == 1, "sequential: 不并发");
+}
+
+void test_mixed_batch_stays_sequential() {
+  TempDir dir;
+  auto session = pi::session::Session::create(dir.path / "mixed.jsonl", "/tmp");
+  ToolRegistry tools;
+  OverlapProbe probe;
+  tools.add(make_probed_tool("alpha", probe, ToolExecutionMode::Parallel));
+  tools.add(make_probed_tool("gamma", probe, ToolExecutionMode::Sequential));
+
+  MockProvider provider;
+  int requests = 0;
+  provider.handler = [&](const ChatRequest&, const std::atomic_bool*) {
+    if (requests++ == 0) {
+      return tool_reply({make_call(0, "call_1", "alpha", R"({"text":"一"})"),
+                         make_call(1, "call_2", "gamma", R"({"text":"二"})")});
+    }
+    return text_reply("完成");
+  };
+
+  AgentLoop loop(provider, session, tools, AgentOptions{});
+  const auto result = loop.run("混合", {});
+
+  check(result.completed, "mixed: 完成");
+  check(probe.max_active == 1, "mixed: 含串行工具时整批串行");
+}
+
+void test_parallel_before_hook_denial() {
+  TempDir dir;
+  auto session = pi::session::Session::create(dir.path / "deny.jsonl", "/tmp");
+  ToolRegistry tools;
+  OverlapProbe probe;
+  auto alpha = make_probed_tool("alpha", probe, ToolExecutionMode::Parallel);
+  auto beta = make_probed_tool("beta", probe, ToolExecutionMode::Parallel);
+  MockTool* beta_raw = beta.get();
+  tools.add(alpha);
+  tools.add(beta);
+
+  MockProvider provider;
+  int requests = 0;
+  provider.handler = [&](const ChatRequest&, const std::atomic_bool*) {
+    if (requests++ == 0) {
+      return tool_reply({make_call(0, "call_1", "alpha", R"({"text":"一"})"),
+                         make_call(1, "call_2", "beta", R"({"text":"二"})")});
+    }
+    return text_reply("完成");
+  };
+
+  AgentOptions options;
+  options.before_tool = [](const std::string& tool, const Json&) -> std::optional<std::string> {
+    if (tool == "beta") {
+      return "被策略拒绝";
+    }
+    return std::nullopt;
+  };
+  AgentLoop loop(provider, session, tools, options);
+  const auto result = loop.run("拒绝", {});
+
+  check(result.completed, "deny: 完成");
+  check(beta_raw->calls == 0, "deny: 被拒绝的工具不执行");
+  const auto branch = session.active_branch();
+  check(branch.size() == 5, "deny: 会话完整");
+  if (branch.size() == 5) {
+    check(!branch[2]->message().is_error(), "deny: 第一个工具正常");
+    check(branch[3]->message().is_error(), "deny: 第二个工具标记错误");
+    check(branch[3]->message().text() == "被策略拒绝", "deny: 拒绝原因");
+  }
+}
+
 void test_live_agent() {
   const char* key = std::getenv("DEEPSEEK_API_KEY");
   const char* enabled = std::getenv("PITH_LIVE_TESTS");
@@ -798,6 +988,10 @@ int main() {
   test_abort();
   test_abort_during_tools();
   test_max_turns();
+  test_parallel_tool_batch();
+  test_sequential_tool_batch();
+  test_mixed_batch_stays_sequential();
+  test_parallel_before_hook_denial();
   test_live_agent();
 
   if (g_failures != 0) {

@@ -61,6 +61,10 @@ Settings load_settings(const std::filesystem::path& agent_dir) {
     settings.default_thinking_level = level;
   }
   settings.tui_mode = raw.value("tuiMode", "");
+  const std::string tool_execution = raw.value("toolExecution", "");
+  if (tool_execution == "parallel" || tool_execution == "sequential") {
+    settings.tool_execution = tool_execution;
+  }
   settings.theme = raw.value("theme", "");
   if (const auto extensions = raw.find("extensions");
       extensions != raw.end() && extensions->is_array()) {

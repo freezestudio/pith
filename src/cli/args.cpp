@@ -26,6 +26,10 @@ bool is_thinking_level(std::string_view value) {
          value == "high" || value == "xhigh" || value == "max";
 }
 
+bool is_tool_execution_mode(std::string_view value) {
+  return value == "parallel" || value == "sequential";
+}
+
 std::string normalize_effort(std::string_view value) {
   if (value == "minimal" || value == "low") {
     return "low";
@@ -337,6 +341,21 @@ ParseResult parse_args(int argc, char** argv) {
         continue;
       }
     }
+    {
+      std::string text;
+      if ((matched = take_value("--tool-execution", text)) != 0) {
+        if (matched < 0) {
+          return result;
+        }
+        if (!is_tool_execution_mode(text)) {
+          result.error = "--tool-execution 只支持 parallel/sequential";
+          return result;
+        }
+        options.tool_execution = text;
+        options.tool_execution_set = true;
+        continue;
+      }
+    }
     if ((matched = take_value("--mode", options.mode)) != 0) {
       if (matched < 0) {
         return result;
@@ -644,6 +663,9 @@ std::string help_text() {
   --tools, -t <list>      工具白名单（逗号分隔，支持 * ? 与 +name/-name）
   --exclude-tools, -xt <list>
                           工具黑名单（逗号分隔，作用于全部工具）
+  --tool-execution <mode>
+                          工具批次执行方式：parallel（默认）/ sequential；
+                          只有整批工具都声明为并行时才真正并发
   --no-thinking           关闭思考模式
   --thinking <level>      off/minimal/low/medium/high/xhigh/max
   --effort <level>        --thinking 的别名，默认 high

@@ -82,6 +82,21 @@ void test_registry() {
   check(registry.find("nope") == nullptr, "registry: 未知工具返回空");
   check(registry.specs().size() == 7, "registry: specs 数量");
 
+  using pi::agent::ToolExecutionMode;
+  check(registry.find("read")->execution_mode() == ToolExecutionMode::Parallel,
+        "registry: read 并行");
+  check(registry.find("grep")->execution_mode() == ToolExecutionMode::Parallel,
+        "registry: grep 并行");
+  check(registry.find("find")->execution_mode() == ToolExecutionMode::Parallel,
+        "registry: find 并行");
+  check(registry.find("ls")->execution_mode() == ToolExecutionMode::Parallel, "registry: ls 并行");
+  check(registry.find("bash")->execution_mode() == ToolExecutionMode::Sequential,
+        "registry: bash 串行");
+  check(registry.find("edit")->execution_mode() == ToolExecutionMode::Sequential,
+        "registry: edit 串行");
+  check(registry.find("write")->execution_mode() == ToolExecutionMode::Sequential,
+        "registry: write 串行");
+
   registry.retain(
       [](const pi::agent::Tool& tool) { return tool.name() == "read" || tool.name() == "bash"; });
   check(registry.size() == 2, "registry: retain 后数量");

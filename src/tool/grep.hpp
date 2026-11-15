@@ -12,6 +12,9 @@ public:
   [[nodiscard]] std::string_view name() const noexcept override { return "grep"; }
   [[nodiscard]] std::string_view description() const noexcept override;
   [[nodiscard]] agent::Json parameters() const override;
+  [[nodiscard]] agent::ToolExecutionMode execution_mode() const noexcept override {
+    return agent::ToolExecutionMode::Parallel;
+  }
   agent::ToolResult execute(const agent::Json& arguments,
                             const agent::ToolContext& context) override;
 };

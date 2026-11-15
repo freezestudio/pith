@@ -21,6 +21,11 @@ namespace pi::agent {
 
 using Json = provider::Json;
 
+// 同一批 tool call 的执行方式：
+//   - Sequential：前一个执行完才准备/执行下一个（默认，兼容有副作用的工具）；
+//   - Parallel：整批先顺序准备（校验 + before hook），再并发执行。
+enum class ToolExecutionMode { Sequential, Parallel };
+
 struct ToolResult {
   ToolResult() = default;
   ToolResult(std::string text_, bool is_error_ = false, Json details_ = Json::object(),
@@ -48,6 +53,12 @@ public:
   [[nodiscard]] virtual std::string_view description() const noexcept = 0;
   // JSON Schema，顶层必须是 object。
   [[nodiscard]] virtual Json parameters() const = 0;
+
+  // 是否允许与其他工具并发执行。只读或线程安全的工具可返回 Parallel；
+  // 默认 Sequential，避免扩展/MCP 等有副作用或非线程安全的实现被并发调用。
+  [[nodiscard]] virtual ToolExecutionMode execution_mode() const noexcept {
+    return ToolExecutionMode::Sequential;
+  }
 
   virtual ToolResult execute(const Json& arguments, const ToolContext& context) = 0;
 };

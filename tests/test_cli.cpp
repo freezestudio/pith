@@ -174,6 +174,15 @@ void test_thinking_and_files() {
   result = parse({"-t", "read", "-xt", "bash", "hi"});
   check(result.options.tool_allow.size() == 1 && result.options.tool_exclude.size() == 1,
         "args: -t/-xt");
+  result = parse({"--tool-execution", "sequential", "hi"});
+  check(result.error.empty() && result.options.tool_execution_set &&
+            result.options.tool_execution == "sequential",
+        "args: --tool-execution sequential");
+  result = parse({"--tool-execution=parallel", "hi"});
+  check(result.error.empty() && result.options.tool_execution == "parallel",
+        "args: --tool-execution=parallel");
+  result = parse({"--tool-execution", "nope", "hi"});
+  check(!result.error.empty(), "args: 非法 --tool-execution");
 
   result = parse({"--models", "deepseek/*,*sonnet*", "hi"});
   check(result.options.models.size() == 2 && result.options.models[0] == "deepseek/*",

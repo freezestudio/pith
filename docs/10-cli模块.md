@@ -81,6 +81,7 @@ pith --list-sessions
 | `--no-builtin-tools`, `-nbt` | 禁用内置工具，保留 MCP/自定义工具 |
 | `--tools`, `-t <list>` | 工具白名单，逗号分隔；支持 `*`/`?` 与 `+name`/`-name` |
 | `--exclude-tools`, `-xt <list>` | 工具黑名单，作用于全部工具 |
+| `--tool-execution <mode>` | 整批工具执行方式：`parallel`（默认）/ `sequential` |
 | `--no-thinking` | 关闭思考模式 |
 | `--thinking <level>` | `off/minimal/low/medium/high/xhigh/max`；`minimal/low` 映射 low，`xhigh/max` 映射 max |
 | `--effort <level>` | `--thinking` 的别名，默认 `high` |
@@ -116,7 +117,8 @@ pith --list-sessions
 ### settings / trust
 
 - `~/.pi/agent/settings.json` 支持 `defaultProvider`、`defaultModel`、
-  `defaultThinkingLevel`、`tuiMode`、`theme`、`extensions`（路径数组）。CLI 与会话记录优先于 settings。
+  `defaultThinkingLevel`、`tuiMode`、`toolExecution`、`theme`、`extensions`（路径数组）。
+  CLI 与会话记录优先于 settings。
 - `~/.pi/agent/trust.json` 为 `{"<绝对路径>": true|false}`，从 cwd 向上取最近条目。
 - 项目存在 `.pi` 配置或 AGENTS/CLAUDE 时，默认不加载；使用 `--approve` 或 TUI
   `/trust` 保存信任后重启。

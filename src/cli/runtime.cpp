@@ -471,6 +471,14 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
   agent_options.effort = effort;
   agent_options.thinking_level = thinking_level;
   agent_options.max_turns = options.max_turns;
+  std::string tool_execution = options.tool_execution;
+  if (!options.tool_execution_set && runtime.settings.loaded &&
+      !runtime.settings.tool_execution.empty()) {
+    tool_execution = runtime.settings.tool_execution;
+  }
+  agent_options.tool_execution = tool_execution == "sequential"
+                                     ? agent::ToolExecutionMode::Sequential
+                                     : agent::ToolExecutionMode::Parallel;
   agent_options.cwd = runtime.cwd;
   agent_options.supports_images = runtime.model.image_input;
   agent_options.compaction.enabled = options.auto_compaction;

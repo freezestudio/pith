@@ -271,7 +271,8 @@ void test_settings_and_trust() {
     "defaultProvider": "deepseek",
     "defaultModel": "deepseek-v4-pro",
     "defaultThinkingLevel": "minimal",
-    "tuiMode": "regular"
+    "tuiMode": "regular",
+    "toolExecution": "sequential"
   })json");
   const auto settings = pi::context::load_settings(agent);
   check(settings.loaded, "settings: 加载");
@@ -279,6 +280,7 @@ void test_settings_and_trust() {
   check(settings.default_model == "deepseek-v4-pro", "settings: model");
   check(settings.default_thinking_level == "minimal", "settings: thinking");
   check(settings.tui_mode == "regular", "settings: tui mode");
+  check(settings.tool_execution == "sequential", "settings: tool execution");
   check(pi::context::valid_thinking_level("minimal"), "settings: 合法 thinking");
   check(!pi::context::valid_thinking_level("nope"), "settings: 非法 thinking");
 
