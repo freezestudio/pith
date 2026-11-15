@@ -112,12 +112,19 @@ std::string format_status_line(const StatusInfo& info, std::size_t width) {
   if (info.cache_read_tokens > 0) {
     left += " R" + format_short_count(info.cache_read_tokens);
   }
-  left += " CH" + percent_text(info.context_tokens, info.context_window) + "%";
+  if (info.cache_write_tokens > 0) {
+    left += " W" + format_short_count(info.cache_write_tokens);
+  }
+  if (info.cache_hit_percent >= 0.0) {
+    char hit[32];
+    std::snprintf(hit, sizeof(hit), " CH%.1f%%", info.cache_hit_percent);
+    left += hit;
+  }
   char cost[32];
   std::snprintf(cost, sizeof(cost), " $%.3f", info.cost);
   left += cost;
-  left +=
-      " " + format_short_count(info.context_tokens) + "/" + format_short_count(info.context_window);
+  left += " " + percent_text(info.context_tokens, info.context_window) + "%/" +
+          format_short_count(info.context_window);
   if (info.auto_compaction) {
     left += " (auto)";
   }
@@ -214,6 +221,38 @@ std::string format_duration(double seconds) {
     std::snprintf(buffer, sizeof(buffer), "%.1fs", seconds);
   }
   return buffer;
+}
+
+std::vector<std::string> format_diff_preview(std::string_view diff, std::size_t max_lines) {
+  std::vector<std::string> lines;
+  if (diff.empty() || max_lines == 0) {
+    return lines;
+  }
+  std::size_t start = 0;
+  std::size_t skipped = 0;
+  while (start < diff.size()) {
+    const std::size_t newline = diff.find('\n', start);
+    const std::string_view line = newline == std::string_view::npos
+                                      ? diff.substr(start)
+                                      : diff.substr(start, newline - start);
+    start = newline == std::string_view::npos ? diff.size() : newline + 1;
+    if (line.starts_with("--- ") || line.starts_with("+++ ")) {
+      continue;
+    }
+    if (lines.size() >= max_lines) {
+      ++skipped;
+      continue;
+    }
+    std::string text{line};
+    if (!text.empty() && text.back() == '\r') {
+      text.pop_back();
+    }
+    lines.push_back(std::move(text));
+  }
+  if (skipped > 0) {
+    lines.push_back("\u2026 (" + std::to_string(skipped) + " more diff lines)");
+  }
+  return lines;
 }
 
 std::string format_output_preview(std::string_view text, std::size_t max_lines,

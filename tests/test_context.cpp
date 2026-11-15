@@ -274,7 +274,11 @@ void test_settings_and_trust() {
     "tuiMode": "regular",
     "toolExecution": "sequential",
     "cacheRetention": "long",
-    "cacheWarming": "off"
+    "cacheWarming": "off",
+    "permissions": {
+      "default": "ask",
+      "tools": {"bash": "ask", "write": "deny"}
+    }
   })json");
   const auto settings = pi::context::load_settings(agent);
   check(settings.loaded, "settings: 加载");
@@ -285,6 +289,10 @@ void test_settings_and_trust() {
   check(settings.tool_execution == "sequential", "settings: tool execution");
   check(settings.cache_retention == "long", "settings: cache retention");
   check(settings.cache_warming == "off", "settings: cache warming");
+  check(settings.permission_mode == "ask", "settings: permission mode");
+  check(settings.permission_tools.size() == 2 && settings.permission_tools[0].first == "bash" &&
+            settings.permission_tools[0].second == "ask",
+        "settings: permission rules");
   check(pi::context::valid_thinking_level("minimal"), "settings: 合法 thinking");
   check(!pi::context::valid_thinking_level("nope"), "settings: 非法 thinking");
 

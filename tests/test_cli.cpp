@@ -198,6 +198,15 @@ void test_thinking_and_files() {
         "args: --cache-warming");
   result = parse({"--cache-warming=nope", "hi"});
   check(!result.error.empty(), "args: 非法 --cache-warming");
+  result = parse({"--permission-mode", "ask", "hi"});
+  check(result.error.empty() && result.options.permission_mode_set &&
+            result.options.permission_mode == "ask",
+        "args: --permission-mode");
+  result = parse({"--permission-mode=deny", "hi"});
+  check(result.error.empty() && result.options.permission_mode == "deny",
+        "args: --permission-mode=deny");
+  result = parse({"--permission-mode", "maybe", "hi"});
+  check(!result.error.empty(), "args: 非法 --permission-mode");
 
   result = parse({"--models", "deepseek/*,*sonnet*", "hi"});
   check(result.options.models.size() == 2 && result.options.models[0] == "deepseek/*",

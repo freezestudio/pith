@@ -17,6 +17,7 @@
 #include "tui/theme.hpp"
 
 #include <atomic>
+#include <condition_variable>
 #include <filesystem>
 #include <mutex>
 #include <string>
@@ -61,6 +62,10 @@ private:
   void submit_steering();
   void request_footer_redraw();
   void flush_thinking(bool force);
+  // 权限确认：worker 阻塞等待主线程按键。
+  bool confirm_tool_call(const std::string& tool, const provider::Json& args,
+                         const std::string& reason, const std::atomic_bool* abort);
+  void handle_permission_key(const Key& key);
   void handle_mouse(const MouseEvent& event);
   void open_external_editor();
   void copy_last_message();
@@ -131,6 +136,12 @@ private:
   std::string last_delta_channel_;
   // thinking 增量按行缓冲，避免 steering footer 重绘把半行截断。
   std::string thinking_pending_;
+  // 工具流式输出（bash 等）：按行缓冲，超限后停止渲染。
+  std::string tool_stream_id_;
+  std::string tool_stream_pending_;
+  std::size_t tool_stream_lines_ = 0;
+  bool tool_streamed_ = false;
+  bool tool_stream_truncated_ = false;
 
   RawTerminal terminal_;
   LineEditor editor_;
@@ -200,6 +211,14 @@ private:
   std::atomic_bool steerable_{false};
   // 运行中用户已开始输入；用于决定是否在 regular 模式重绘输入区。
   std::atomic_bool steering_active_{false};
+  // 权限确认状态。pending 为原子供主循环判断；字段由 io_ 保护。
+  std::atomic_bool permission_pending_{false};
+  std::mutex permission_mutex_;
+  std::condition_variable permission_cv_;
+  bool permission_answer_ = false;
+  std::string permission_tool_;
+  std::string permission_reason_;
+  provider::Json permission_args_ = provider::Json::object();
   std::atomic_bool shell_abort_{false};
   bool quit_ = false;
   bool abort_notified_ = false;

@@ -54,6 +54,7 @@ AgentStart
     MessageDelta × N       channel = text / thinking / tool
     MessageEnd             (完整 assistant 消息)
     ToolStart              (id/name/arguments；并发批先派发整批)
+    ToolUpdate             (bash 等流式工具的增量文本；仅串行批)
     ToolEnd                (完整 toolResult 消息；仍按 toolCall 顺序)
   TurnStart ...
   MessageEnd               (steering / follow-up 的 user 消息)
@@ -80,6 +81,8 @@ public:
 ```
 
 - 参数永远来自模型，按不可信输入校验；非法 JSON 在 agent 层拦下，不调用工具。
+- 权限策略在 before hook 之前执行：`allow` 继续、`deny` 直接生成错误结果、`ask`
+  通过 `confirm_tool` 交互确认；没有确认回调时按拒绝处理。
 - `execution_mode()` 决定一批 tool call 能否并发：只有整批工具都返回 `Parallel` 才
   并发；任一工具返回 `Sequential`、或整批只有 1 个调用时，走串行路径。内置
   `read/grep/find/ls` 声明并行，`write/edit/bash` 与扩展/MCP 工具默认串行。

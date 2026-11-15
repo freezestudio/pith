@@ -133,9 +133,10 @@ toolsAdded: read write edit bash grep find ls
 
 ## 七、限制
 
-- 没有 project trust 交互，项目 AGENTS.md 默认直接加载；可用 `-nc` 关闭。
-- 尚未实现 pi 的 `docs` 与 `skills` section。
+- project trust 已接入：项目 AGENTS/CLAUDE/.pi 资源默认不加载，需 `-a` 或 `/trust`。
+- `skills` section 已实现；`docs`（pi 自身文档）section 未实现。
 - 恢复已有会话时使用**当前**提示词渲染请求；若与转录不同会追加补丁，但不会重放历史
   system 更新给 provider（provider 只收到一份完整 system）。
-- 没有 token 估算与 compaction；长会话仍会溢出。
-- 上下文文件只支持 AGENTS/CLAUDE，不含 `.pi/AGENTS.md` 等扩展位置。
+- token 估算与 compaction 已实现（见 `docs/15-compaction模块.md`）。
+- 上下文文件按 agent 目录 + cwd 祖先链发现 AGENTS.override.md/AGENTS.md/CLAUDE.md；
+  不含 pi 的额外 `docs/` 资源。

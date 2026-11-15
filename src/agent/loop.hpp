@@ -12,6 +12,7 @@
 //
 // steer()/follow_up()/abort() 可从其他线程调用。
 
+#include "agent/permission.hpp"
 #include "agent/tool.hpp"
 #include "context/cache_warmer.hpp"
 #include "context/compaction.hpp"
@@ -36,6 +37,7 @@ struct AgentEvent {
     MessageDelta,
     MessageEnd,
     ToolStart,
+    ToolUpdate,
     ToolEnd,
     CompactionStart,
     CompactionEnd,
@@ -99,6 +101,12 @@ struct AgentOptions {
   std::int64_t auto_retry_base_ms = 1000;
   std::int64_t auto_retry_max_delay_ms = 30000;
   context::CompactionSettings compaction;
+  // 工具权限策略；ask 由 confirm_tool 交互确认。
+  PermissionPolicy permission;
+  using ToolConfirmCallback =
+      std::function<bool(const std::string& tool, const Json& arguments, const std::string& reason,
+                         const std::atomic_bool* abort)>;
+  ToolConfirmCallback confirm_tool;
   // 扩展 hooks：返回非空字符串表示拒绝该工具调用。
   std::function<std::optional<std::string>(const std::string& tool, const Json& args)> before_tool;
   std::function<void(const std::string& tool, const Json& args, const ToolResult& result)>
@@ -188,7 +196,8 @@ private:
   void append_tool_result(const provider::ToolCall& call, const ToolResult& result,
                           const AgentEventCallback& on_event);
   [[nodiscard]] ToolResult execute_tool(const provider::ToolCall& call, const Json& arguments,
-                                        const ToolContext& context);
+                                        const ToolContext& context,
+                                        const ToolUpdateCallback& on_update = {});
 
   // 一批 tool call 的执行入口；内部按 execution_mode 选择串行/并发。
   void execute_tool_batch(const std::vector<provider::ToolCall>& calls, const ToolContext& context,
@@ -214,6 +223,8 @@ private:
                                                    const AgentEventCallback& on_event);
   [[nodiscard]] bool maybe_compact_threshold(const AgentEventCallback& on_event);
   void arm_cache_warmer();
+  [[nodiscard]] bool tool_denied_by_permission(const std::string& tool, const Json& arguments,
+                                               std::string& reason);
 
   provider::Provider& provider_;
   session::Session& session_;
@@ -223,6 +234,8 @@ private:
   // 最近一次成功请求的前缀与 prompt 大小，用于空闲 cache warming。
   std::optional<provider::ChatRequest> cache_request_;
   std::int64_t cache_prompt_tokens_ = 0;
+  std::string cache_provider_;
+  std::string cache_model_;
 
   mutable std::mutex mutex_;
   std::vector<std::string> steering_;

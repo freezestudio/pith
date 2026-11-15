@@ -136,6 +136,10 @@ public:
                                std::filesystem::path cwd) const;
 
   // 分支摘要：挂在 target 节点下，成为新的 leaf；summary 可为空字符串。
+  // 非消息 usage 条目（如 cache_warm），与 pi 的 UsageEntry 兼容。
+  std::string append_usage(std::string kind, std::string provider, std::string model, Json usage,
+                           std::optional<std::string> parent_id = std::nullopt);
+
   std::string append_branch_summary(std::string summary, std::string from_id,
                                     std::optional<std::string> parent_id = std::nullopt,
                                     Json usage = Json::object());

@@ -114,6 +114,11 @@ CacheWarmingOutcome CacheWarmer::last_outcome() const {
   return last_outcome_;
 }
 
+void CacheWarmer::set_on_warmed(WarmedCallback callback) {
+  std::lock_guard lock(mutex_);
+  on_warmed_ = std::move(callback);
+}
+
 void CacheWarmer::worker(std::int64_t delay_ms) {
   std::unique_lock lock(mutex_);
   if (cv_.wait_for(lock, std::chrono::milliseconds(delay_ms), [this] { return stop_; })) {
@@ -130,9 +135,17 @@ void CacheWarmer::worker(std::int64_t delay_ms) {
 
   CacheWarmingOutcome outcome = replay(request, &abort_warm_);
 
-  lock.lock();
-  in_flight_ = false;
-  last_outcome_ = std::move(outcome);
+  WarmedCallback callback;
+  {
+    lock.lock();
+    in_flight_ = false;
+    last_outcome_ = outcome;
+    callback = on_warmed_;
+    lock.unlock();
+  }
+  if (callback) {
+    callback(outcome);
+  }
 }
 
 CacheWarmingOutcome CacheWarmer::replay(const provider::ChatRequest& request,

@@ -17,6 +17,9 @@ struct StatusInfo {
   std::int64_t input_tokens = 0;
   std::int64_t output_tokens = 0;
   std::int64_t cache_read_tokens = 0;
+  std::int64_t cache_write_tokens = 0;
+  // 最近一次请求的 cacheRead / (input + cacheRead + cacheWrite)；无数据时为 -1。
+  double cache_hit_percent = -1.0;
   double cost = 0.0;
   std::int64_t context_tokens = 0;
   std::int64_t context_window = 0;
@@ -36,6 +39,10 @@ struct StatusInfo {
 [[nodiscard]] std::string format_tool_header(std::string_view name, const provider::Json& args);
 
 [[nodiscard]] std::string format_duration(double seconds);
+
+// unified diff 预览：去掉 ---/+++ 头，最多 max_lines 行；超出追加一行省略提示。
+[[nodiscard]] std::vector<std::string> format_diff_preview(std::string_view diff,
+                                                           std::size_t max_lines = 12);
 
 // 工具输出预览：最多 max_lines 行、每行 max_columns 个码点；超出加 `…`。
 [[nodiscard]] std::string format_output_preview(std::string_view text, std::size_t max_lines = 6,

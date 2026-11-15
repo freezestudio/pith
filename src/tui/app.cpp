@@ -196,6 +196,10 @@ App::App(agent::AgentLoop& loop, session::Session& session, cli::Runtime& runtim
   color_ = std::getenv("NO_COLOR") == nullptr;
   markdown_.set_color(color_);
   markdown_.set_theme(theme_);
+  loop_.options().confirm_tool = [this](const std::string& tool, const provider::Json& args,
+                                        const std::string& reason, const std::atomic_bool* abort) {
+    return confirm_tool_call(tool, args, reason, abort);
+  };
 }
 
 App::~App() {
@@ -239,9 +243,18 @@ StatusInfo App::status_info() const {
   StatusInfo info;
   // assistant 消息 + compaction/branch_summary，均为线程安全快照。
   for (const auto& usage : session_.usage_snapshot()) {
-    info.input_tokens += usage.value("input", std::int64_t{0});
+    const std::int64_t input = usage.value("input", std::int64_t{0});
+    const std::int64_t cache_read = usage.value("cacheRead", std::int64_t{0});
+    const std::int64_t cache_write = usage.value("cacheWrite", std::int64_t{0});
+    info.input_tokens += input;
     info.output_tokens += usage.value("output", std::int64_t{0});
-    info.cache_read_tokens += usage.value("cacheRead", std::int64_t{0});
+    info.cache_read_tokens += cache_read;
+    info.cache_write_tokens += cache_write;
+    const std::int64_t prompt = input + cache_read + cache_write;
+    if (prompt > 0) {
+      info.cache_hit_percent =
+          static_cast<double>(cache_read) * 100.0 / static_cast<double>(prompt);
+    }
     const auto cost = usage.find("cost");
     if (cost != usage.end() && cost->is_object()) {
       info.cost += cost->value("total", 0.0);
@@ -504,6 +517,21 @@ std::vector<std::string> App::footer_lines(std::size_t width, std::size_t& curso
     push(paint("  (" + std::to_string(tree_picker_.selected + 1) + "/" +
                    std::to_string(tree_picker_.items.size()) + ")",
                c_dim()));
+  }
+
+  if (permission_pending_.load(std::memory_order_relaxed)) {
+    std::string detail = permission_tool_;
+    if (permission_args_.is_object()) {
+      const std::string command = permission_args_.value("command", "");
+      const std::string path = permission_args_.value("path", "");
+      if (!command.empty()) {
+        detail += ": " + one_line(command);
+      } else if (!path.empty()) {
+        detail += ": " + path;
+      }
+    }
+    detail = clip_display(" \u26a0 " + detail + "  [" + permission_reason_ + "]  y/N", width);
+    push(paint(detail, c_warning()));
   }
 
   std::string cwd_line = cwd_.native();
@@ -1390,6 +1418,10 @@ void App::handle_key(const Key& key) {
     handle_mouse(key.mouse);
     return;
   }
+  if (permission_pending_.load(std::memory_order_relaxed)) {
+    handle_permission_key(key);
+    return;
+  }
   if (running_) {
     const bool cancel_completion =
         !completion_.items.empty() && keybindings_.matches("tui.select.cancel", key);
@@ -1406,6 +1438,78 @@ void App::handle_key(const Key& key) {
     return;
   }
   handle_idle_key(key);
+}
+
+bool App::confirm_tool_call(const std::string& tool, const provider::Json& args,
+                            const std::string& reason, const std::atomic_bool* abort) {
+  {
+    std::lock_guard lock(permission_mutex_);
+    permission_answer_ = false;
+  }
+  {
+    std::lock_guard lock(io_);
+    permission_tool_ = tool;
+    permission_reason_ = reason;
+    permission_args_ = args;
+  }
+  permission_pending_.store(true, std::memory_order_relaxed);
+  prompt_dirty_.store(true, std::memory_order_relaxed);
+  wake_main();
+
+  std::unique_lock wait_lock(permission_mutex_);
+  while (!permission_answer_) {
+    if (abort != nullptr && abort->load(std::memory_order_relaxed)) {
+      break;
+    }
+    permission_cv_.wait_for(wait_lock, std::chrono::milliseconds(50));
+  }
+  const bool allowed = permission_answer_;
+  permission_answer_ = false;
+  wait_lock.unlock();
+
+  permission_pending_.store(false, std::memory_order_relaxed);
+  {
+    std::lock_guard lock(io_);
+    permission_tool_.clear();
+    permission_reason_.clear();
+    permission_args_ = provider::Json::object();
+  }
+  prompt_dirty_.store(true, std::memory_order_relaxed);
+  wake_main();
+  return allowed && (abort == nullptr || !abort->load(std::memory_order_relaxed));
+}
+
+void App::handle_permission_key(const Key& key) {
+  bool allow = false;
+  bool decided = false;
+  if (key.kind == Key::Kind::Char && (key.text == "y" || key.text == "Y")) {
+    allow = true;
+    decided = true;
+  } else if ((key.kind == Key::Kind::Char && (key.text == "n" || key.text == "N")) ||
+             key.kind == Key::Kind::Escape) {
+    decided = true;
+  } else if (key.kind == Key::Kind::CtrlC) {
+    loop_.abort();
+    decided = true;
+  }
+  if (!decided) {
+    return;
+  }
+
+  permission_pending_.store(false, std::memory_order_relaxed);
+  {
+    std::lock_guard lock(permission_mutex_);
+    permission_answer_ = allow;
+  }
+  permission_cv_.notify_all();
+  {
+    std::lock_guard lock(io_);
+    permission_tool_.clear();
+    permission_reason_.clear();
+    permission_args_ = provider::Json::object();
+  }
+  prompt_dirty_.store(true, std::memory_order_relaxed);
+  draw_footer();
 }
 
 void App::handle_steering_key(const Key& key) {
@@ -2211,12 +2315,44 @@ void App::render_event(const agent::AgentEvent& event) {
     break;
   case Kind::ToolStart: {
     flush_thinking(true);
+    tool_stream_id_ = event.tool_call_id;
+    tool_stream_pending_.clear();
+    tool_stream_lines_ = 0;
+    tool_streamed_ = false;
+    tool_stream_truncated_ = false;
     last_delta_channel_.clear();
     emit_text(markdown_.flush());
     markdown_.reset();
     ensure_newline();
     const std::string header = format_tool_header(event.tool_name, event.tool_arguments);
     emit_line(" " + clip(one_line(header), usable_width() > 2 ? usable_width() - 2 : 40));
+    break;
+  }
+  case Kind::ToolUpdate: {
+    if (event.tool_call_id != tool_stream_id_ || tool_stream_truncated_) {
+      break;
+    }
+    tool_streamed_ = true;
+    tool_stream_pending_.append(event.text);
+    std::string ready;
+    while (true) {
+      const std::size_t newline = tool_stream_pending_.find('\n');
+      if (newline == std::string::npos) {
+        break;
+      }
+      ready.append(tool_stream_pending_, 0, newline + 1);
+      tool_stream_pending_.erase(0, newline + 1);
+    }
+    if (!ready.empty()) {
+      tool_stream_lines_ += static_cast<std::size_t>(std::count(ready.begin(), ready.end(), '\n'));
+      emit_indented(ready, c_dim());
+    }
+    if (tool_stream_lines_ > 200 || tool_stream_pending_.size() > 64 * 1024) {
+      tool_stream_truncated_ = true;
+      tool_stream_pending_.clear();
+      ensure_newline();
+      emit_line(paint(" \u2026 (stream truncated)", c_dim()));
+    }
     break;
   }
   case Kind::ToolEnd: {
@@ -2226,10 +2362,92 @@ void App::render_event(const agent::AgentEvent& event) {
     const std::string preview = format_output_preview(full);
     const char* color = is_error ? c_error() : c_dim();
 
-    last_tool_output_ = LastToolOutput{};
-    last_tool_output_.valid = true;
-    last_tool_output_.is_error = is_error;
-    last_tool_output_.text = full;
+    if (tool_streamed_ && event.tool_call_id == tool_stream_id_) {
+      if (!tool_stream_pending_.empty()) {
+        emit_indented(tool_stream_pending_ + "\n", is_error ? c_error() : c_dim());
+        tool_stream_pending_.clear();
+      }
+      ensure_newline();
+      if (is_error) {
+        std::string_view tail{full};
+        while (!tail.empty() && (tail.back() == '\n' || tail.back() == '\r')) {
+          tail.remove_suffix(1);
+        }
+        const std::size_t line_start = tail.rfind('\n');
+        const std::string_view status =
+            line_start == std::string_view::npos ? tail : tail.substr(line_start + 1);
+        if (!status.empty()) {
+          emit_line(paint(" \u2717 " +
+                              clip(one_line(status), usable_width() > 4 ? usable_width() - 4 : 20),
+                          c_error()));
+        }
+      }
+      last_tool_output_ = LastToolOutput{};
+      last_tool_output_.valid = true;
+      last_tool_output_.is_error = is_error;
+      last_tool_output_.text = full;
+      const auto details = event.tool_message.find("details");
+      if (details != event.tool_message.end() && details->is_object()) {
+        const auto wall = details->find("wallTimeSeconds");
+        if (wall != details->end() && wall->is_number()) {
+          emit_line(paint(" Took " + format_duration(wall->get<double>()), c_dim()));
+        }
+      }
+      ensure_blank_line();
+      tool_streamed_ = false;
+      tool_stream_id_.clear();
+      break;
+    }
+
+    std::string diff;
+    if (event.tool_name == "edit") {
+      const auto details = event.tool_message.find("details");
+      if (details != event.tool_message.end() && details->is_object()) {
+        if (const auto value = details->find("diff");
+            value != details->end() && value->is_string()) {
+          diff = value->get<std::string>();
+        }
+      }
+    }
+
+    if (!diff.empty()) {
+      const auto diff_lines = format_diff_preview(diff);
+      last_tool_output_ = LastToolOutput{};
+      last_tool_output_.valid = true;
+      last_tool_output_.text = diff;
+      std::vector<std::string> painted;
+      painted.reserve(diff_lines.size());
+      for (const auto& line : diff_lines) {
+        const char* patch_color = line.starts_with("+")    ? c_success()
+                                  : line.starts_with("-")  ? c_error()
+                                  : line.starts_with("@@") ? c_accent()
+                                                           : c_dim();
+        painted.push_back(paint(" " + line, patch_color));
+      }
+      if (fullscreen_) {
+        std::lock_guard lock(io_);
+        const std::size_t start = fullscreen_lines_.size();
+        last_tool_output_.collapsed_lines = painted;
+        for (auto& line : painted) {
+          fullscreen_lines_.push_back(std::move(line));
+        }
+        std::size_t erased = 0;
+        if (fullscreen_lines_.size() > kMaxTranscriptLines) {
+          erased = fullscreen_lines_.size() - kMaxTranscriptLines;
+          fullscreen_lines_.erase(fullscreen_lines_.begin(),
+                                  fullscreen_lines_.begin() + static_cast<std::ptrdiff_t>(erased));
+        }
+        last_tool_output_.start_line = start > erased ? start - erased : 0;
+        last_tool_output_.line_count = last_tool_output_.collapsed_lines.size();
+        render_fullscreen();
+      } else {
+        for (const auto& line : painted) {
+          emit_line(line);
+        }
+      }
+      ensure_blank_line();
+      break;
+    }
 
     if (fullscreen_) {
       const auto raw = format_indented_lines(preview);
@@ -2378,15 +2596,17 @@ int App::run() {
       while (::read(wake_read_, buffer, sizeof(buffer)) > 0) {
       }
       if (prompt_dirty_.exchange(false, std::memory_order_relaxed) &&
-          (!running_ || (steerable_.load(std::memory_order_relaxed) &&
-                         steering_active_.load(std::memory_order_relaxed)))) {
+          (!running_ || permission_pending_.load(std::memory_order_relaxed) ||
+           (steerable_.load(std::memory_order_relaxed) &&
+            steering_active_.load(std::memory_order_relaxed)))) {
         draw_footer();
       }
     }
 
     if (g_resize_pending.exchange(false, std::memory_order_relaxed) &&
-        (!running_ || (steerable_.load(std::memory_order_relaxed) &&
-                       steering_active_.load(std::memory_order_relaxed)))) {
+        (!running_ || permission_pending_.load(std::memory_order_relaxed) ||
+         (steerable_.load(std::memory_order_relaxed) &&
+          steering_active_.load(std::memory_order_relaxed)))) {
       draw_footer();
     }
 

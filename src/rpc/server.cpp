@@ -77,7 +77,12 @@ Server::Server(agent::AgentLoop& loop, session::Session& session, context::Resou
     : loop_(loop), session_(session), resources_(std::move(resources)),
       model_control_(std::move(model_control)), bash_control_(std::move(bash_control)),
       session_control_(std::move(session_control)), meta_(std::move(meta)), input_(input),
-      output_(output) {}
+      output_(output) {
+  loop_.options().confirm_tool = [this](const std::string& tool, const agent::Json& args,
+                                        const std::string& reason, const std::atomic_bool* abort) {
+    return request_permission(tool, args, reason, abort);
+  };
+}
 
 Server::~Server() {
   shutdown();
@@ -221,6 +226,8 @@ void Server::handle_command(const Json& command, const std::string& id, const st
     cmd_set_follow_up_mode(command, id);
   } else if (type == "get_commands") {
     cmd_get_commands(id);
+  } else if (type == "permission_response") {
+    cmd_permission_response(command, id);
   } else if (type == "set_session_name") {
     cmd_set_session_name(command, id);
   } else if (type == "bash") {
@@ -416,6 +423,10 @@ void Server::cmd_get_session_stats(const std::string& id) {
     cost += usage_cost(usage);
   }
 
+  const std::int64_t prompt_tokens = input + cache_read + cache_write;
+  const double cache_hit_rate =
+      prompt_tokens > 0 ? static_cast<double>(cache_read) * 100.0 / prompt_tokens : 0.0;
+
   Json tokens = Json{{"input", input},
                      {"output", output},
                      {"cacheRead", cache_read},
@@ -437,6 +448,7 @@ void Server::cmd_get_session_stats(const std::string& id) {
                {"totalMessages", messages.size()},
                {"tokens", std::move(tokens)},
                {"cost", cost},
+               {"cacheHitRate", cache_hit_rate},
                {"contextUsage", Json{{"tokens", context_tokens},
                                      {"contextWindow", context_window},
                                      {"percent", percent}}}});
@@ -1018,6 +1030,59 @@ void Server::cmd_get_commands(const std::string& id) {
                                                 {"origin", "top-level"}}}});
   }
   respond(id, "get_commands", Json{{"commands", std::move(commands)}});
+}
+
+bool Server::request_permission(const std::string& tool, const agent::Json& args,
+                                const std::string& reason, const std::atomic_bool* abort) {
+  const std::string request_id = "perm-" + std::to_string(++next_permission_id_);
+  {
+    std::lock_guard lock(permission_mutex_);
+    permission_id_ = request_id;
+    permission_pending_ = true;
+    permission_answer_ = false;
+  }
+  write(agent::Json{{"type", "permission_request"},
+                    {"id", request_id},
+                    {"tool", tool},
+                    {"args", args},
+                    {"reason", reason}});
+
+  std::unique_lock lock(permission_mutex_);
+  while (permission_pending_) {
+    if (abort != nullptr && abort->load(std::memory_order_relaxed)) {
+      break;
+    }
+    permission_cv_.wait_for(lock, std::chrono::milliseconds(50));
+  }
+  const bool allowed = permission_answer_;
+  permission_pending_ = false;
+  permission_answer_ = false;
+  permission_id_.clear();
+  return allowed && (abort == nullptr || !abort->load(std::memory_order_relaxed));
+}
+
+void Server::cmd_permission_response(const agent::Json& command, const std::string& id) {
+  const std::string request_id = command.value("requestId", "");
+  if (request_id.empty()) {
+    respond_error(id, "permission_response", "缺少 requestId");
+    return;
+  }
+  const auto allow_it = command.find("allow");
+  if (allow_it == command.end() || !allow_it->is_boolean()) {
+    respond_error(id, "permission_response", "缺少布尔参数 allow");
+    return;
+  }
+  {
+    std::lock_guard lock(permission_mutex_);
+    if (!permission_pending_ || permission_id_ != request_id) {
+      respond_error(id, "permission_response", "没有匹配的权限请求: " + request_id);
+      return;
+    }
+    permission_answer_ = allow_it->get<bool>();
+    permission_pending_ = false;
+  }
+  permission_cv_.notify_all();
+  respond(id, "permission_response", agent::Json{{"requestId", request_id}});
 }
 
 void Server::start_worker(std::string message) {

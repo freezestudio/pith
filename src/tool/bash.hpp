@@ -14,6 +14,9 @@ public:
   [[nodiscard]] agent::Json parameters() const override;
   agent::ToolResult execute(const agent::Json& arguments,
                             const agent::ToolContext& context) override;
+  agent::ToolResult execute_with_updates(const agent::Json& arguments,
+                                         const agent::ToolContext& context,
+                                         const agent::ToolUpdateCallback& on_update) override;
 };
 
 } // namespace pi::tool

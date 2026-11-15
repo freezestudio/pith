@@ -46,6 +46,14 @@ Json agent_event_to_json(const AgentEvent& event) {
     out["toolName"] = event.tool_name;
     out["args"] = event.tool_arguments;
     break;
+  case Kind::ToolUpdate:
+    out["type"] = "tool_execution_update";
+    out["toolCallId"] = event.tool_call_id;
+    out["toolName"] = event.tool_name;
+    out["text"] = event.text;
+    out["partialResult"] =
+        Json{{"content", Json::array({Json{{"type", "text"}, {"text", event.text}}})}};
+    break;
   case Kind::ToolEnd:
     out["type"] = "tool_execution_end";
     out["toolCallId"] = event.tool_call_id;

@@ -1,3 +1,4 @@
+#include "agent/event_json.hpp"
 #include "agent/loop.hpp"
 #include "agent/tool.hpp"
 #include "provider/types.hpp"
@@ -103,6 +104,15 @@ public:
     return mode;
   }
 
+  ToolResult execute_with_updates(const Json& arguments, const ToolContext& context,
+                                  const pi::agent::ToolUpdateCallback& on_update) override {
+    if (on_update && stream_updates) {
+      on_update("part1\n");
+      on_update("part2\n");
+    }
+    return execute(arguments, context);
+  }
+
   ToolResult execute(const Json& arguments, const ToolContext&) override {
     ++calls;
     last_arguments = arguments;
@@ -114,6 +124,7 @@ public:
 
   std::function<void()> hook;
   int calls = 0;
+  bool stream_updates = false;
   Json last_arguments = Json::object();
   pi::agent::ToolExecutionMode mode = pi::agent::ToolExecutionMode::Sequential;
 
@@ -743,6 +754,161 @@ std::shared_ptr<MockTool> make_probed_tool(const std::string& name, OverlapProbe
   return tool;
 }
 
+void test_tool_updates() {
+  TempDir dir;
+  auto session = pi::session::Session::create(dir.path / "updates.jsonl", "/tmp");
+  ToolRegistry tools;
+  auto echo = std::make_shared<MockTool>("echo");
+  echo->stream_updates = true;
+  tools.add(echo);
+
+  MockProvider provider;
+  int requests = 0;
+  provider.handler = [&](const ChatRequest&, const std::atomic_bool*) {
+    if (requests++ == 0) {
+      return tool_reply({make_call(0, "call_1", "echo", R"({"text":"hi"})")});
+    }
+    return text_reply("完成");
+  };
+
+  AgentLoop loop(provider, session, tools);
+  std::vector<AgentEvent> events;
+  const auto result = loop.run("stream", [&](const AgentEvent& event) { events.push_back(event); });
+  check(result.completed, "updates: 完成");
+  check(count_events(events, AgentEvent::Kind::ToolUpdate) == 2, "updates: 两个增量事件");
+
+  std::vector<AgentEvent::Kind> order;
+  std::string chunks;
+  for (const auto& event : events) {
+    if (event.kind == AgentEvent::Kind::ToolStart || event.kind == AgentEvent::Kind::ToolUpdate ||
+        event.kind == AgentEvent::Kind::ToolEnd) {
+      order.push_back(event.kind);
+    }
+    if (event.kind == AgentEvent::Kind::ToolUpdate) {
+      chunks += event.text;
+      check(event.tool_call_id == "call_1" && event.tool_name == "echo", "updates: 事件字段");
+    }
+  }
+  check(chunks == "part1\npart2\n", "updates: 增量内容");
+  check(order.size() == 4 && order[0] == AgentEvent::Kind::ToolStart &&
+            order[1] == AgentEvent::Kind::ToolUpdate && order[2] == AgentEvent::Kind::ToolUpdate &&
+            order[3] == AgentEvent::Kind::ToolEnd,
+        "updates: 事件顺序");
+
+  const AgentEvent update = [&] {
+    for (const auto& event : events) {
+      if (event.kind == AgentEvent::Kind::ToolUpdate) {
+        return event;
+      }
+    }
+    return AgentEvent{};
+  }();
+  const Json json = agent_event_to_json(update);
+  check(json.value("type", "") == "tool_execution_update", "updates: JSON 类型");
+  check(json.value("text", "") == "part1\n", "updates: JSON text");
+  check(json["partialResult"]["content"][0]["text"] == "part1\n", "updates: JSON partialResult");
+}
+
+void test_permission_gate() {
+  using pi::agent::PermissionMode;
+  using pi::agent::PermissionPolicy;
+
+  PermissionPolicy policy;
+  policy.rules.push_back({"bash", PermissionMode::Ask});
+  policy.rules.push_back({"mcp__*", PermissionMode::Deny});
+  policy.rules.push_back({"read", PermissionMode::Allow});
+  std::string matched;
+  check(policy.resolve("bash", &matched) == PermissionMode::Ask && matched == "bash",
+        "permission: ask 规则");
+  check(policy.resolve("mcp__x__y") == PermissionMode::Deny, "permission: glob deny");
+  check(policy.resolve("edit") == PermissionMode::Allow, "permission: 默认 allow");
+
+  TempDir dir;
+  auto session = pi::session::Session::create(dir.path / "permissions.jsonl", "/tmp");
+  ToolRegistry tools;
+  auto echo = std::make_shared<MockTool>("echo");
+  MockTool* echo_raw = echo.get();
+  tools.add(echo);
+
+  MockProvider provider;
+  int requests = 0;
+  provider.handler = [&](const ChatRequest&, const std::atomic_bool*) {
+    if (requests++ == 0) {
+      return tool_reply({make_call(0, "call_1", "echo", R"({"text":"hi"})")});
+    }
+    return text_reply("完成");
+  };
+
+  AgentOptions options;
+  options.permission.rules.push_back({"echo", PermissionMode::Deny});
+  AgentLoop loop(provider, session, tools, options);
+  auto result = loop.run("deny", {});
+  check(result.completed, "permission: deny 后继续完成");
+  check(echo_raw->calls == 0, "permission: deny 不执行工具");
+  check(session.active_branch()[2]->message().is_error(), "permission: deny 结果为错误");
+  check(session.active_branch()[2]->message().text().find("权限策略拒绝") != std::string::npos,
+        "permission: deny 文案");
+}
+
+void test_permission_ask() {
+  using pi::agent::PermissionMode;
+
+  TempDir denied_dir;
+  auto denied_session = pi::session::Session::create(denied_dir.path / "ask-deny.jsonl", "/tmp");
+  ToolRegistry denied_tools;
+  auto denied_echo = std::make_shared<MockTool>("echo");
+  MockTool* denied_raw = denied_echo.get();
+  denied_tools.add(denied_echo);
+
+  MockProvider denied_provider;
+  int denied_requests = 0;
+  denied_provider.handler = [&](const ChatRequest&, const std::atomic_bool*) {
+    if (denied_requests++ == 0) {
+      return tool_reply({make_call(0, "call_1", "echo", R"({"text":"hi"})")});
+    }
+    return text_reply("完成");
+  };
+
+  AgentOptions denied_options;
+  denied_options.permission.rules.push_back({"echo", PermissionMode::Ask});
+  bool asked = false;
+  denied_options.confirm_tool = [&](const std::string& tool, const Json&, const std::string&,
+                                    const std::atomic_bool*) {
+    asked = tool == "echo";
+    return false;
+  };
+  AgentLoop denied_loop(denied_provider, denied_session, denied_tools, denied_options);
+  auto result = denied_loop.run("ask", {});
+  check(result.completed && asked, "permission: ask 调用确认回调");
+  check(denied_raw->calls == 0, "permission: ask 拒绝后不执行");
+  check(denied_session.active_branch()[2]->message().text().find("用户拒绝") != std::string::npos,
+        "permission: 用户拒绝文案");
+
+  TempDir allowed_dir;
+  auto allowed_session = pi::session::Session::create(allowed_dir.path / "ask-allow.jsonl", "/tmp");
+  ToolRegistry allowed_tools;
+  auto allowed_echo = std::make_shared<MockTool>("echo");
+  MockTool* allowed_raw = allowed_echo.get();
+  allowed_tools.add(allowed_echo);
+
+  MockProvider allowed_provider;
+  int allowed_requests = 0;
+  allowed_provider.handler = [&](const ChatRequest&, const std::atomic_bool*) {
+    if (allowed_requests++ == 0) {
+      return tool_reply({make_call(0, "call_1", "echo", R"({"text":"hi"})")});
+    }
+    return text_reply("完成");
+  };
+
+  AgentOptions allowed_options;
+  allowed_options.permission.rules.push_back({"echo", PermissionMode::Ask});
+  allowed_options.confirm_tool = [](const std::string&, const Json&, const std::string&,
+                                    const std::atomic_bool*) { return true; };
+  AgentLoop allowed_loop(allowed_provider, allowed_session, allowed_tools, allowed_options);
+  result = allowed_loop.run("ask allow", {});
+  check(result.completed && allowed_raw->calls == 1, "permission: ask 允许后执行");
+}
+
 void test_usage_cost() {
   TempDir dir;
   auto session = pi::session::Session::create(dir.path / "cost.jsonl", "/tmp");
@@ -1022,6 +1188,9 @@ int main() {
   test_abort_during_tools();
   test_max_turns();
   test_usage_cost();
+  test_tool_updates();
+  test_permission_gate();
+  test_permission_ask();
   test_parallel_tool_batch();
   test_sequential_tool_batch();
   test_mixed_batch_stays_sequential();

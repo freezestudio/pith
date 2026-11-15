@@ -93,6 +93,12 @@ agent::Json BashTool::parameters() const {
 
 agent::ToolResult BashTool::execute(const agent::Json& arguments,
                                     const agent::ToolContext& context) {
+  return execute_with_updates(arguments, context, {});
+}
+
+agent::ToolResult BashTool::execute_with_updates(const agent::Json& arguments,
+                                                 const agent::ToolContext& context,
+                                                 const agent::ToolUpdateCallback& on_update) {
   const std::string command = arguments.value("command", "");
   if (command.empty()) {
     return agent::ToolResult{"缺少 command 参数", true, agent::Json::object()};
@@ -194,6 +200,9 @@ agent::ToolResult BashTool::execute(const agent::Json& arguments,
         captured.append(buffer, static_cast<std::size_t>(n));
         if (log_ok) {
           log.write(buffer, n);
+        }
+        if (on_update) {
+          on_update(std::string_view{buffer, static_cast<std::size_t>(n)});
         }
         last_data = std::chrono::steady_clock::now();
         continue;

@@ -541,6 +541,8 @@ void test_format() {
   info.input_tokens = 2300;
   info.output_tokens = 45;
   info.cache_read_tokens = 3100;
+  info.cache_write_tokens = 100;
+  info.cache_hit_percent = 57.4;
   info.cost = 0.001;
   info.context_tokens = 570000;
   info.context_window = 1'000'000;
@@ -550,11 +552,22 @@ void test_format() {
   const std::string line = format_status_line(info, 110);
   check(line.find("\u21912.3k") != std::string::npos, "status: input");
   check(line.find("\u219345") != std::string::npos, "status: output");
-  check(line.find("R3.1k") != std::string::npos, "status: cache");
-  check(line.find("CH57.0%") != std::string::npos, "status: context %");
+  check(line.find("R3.1k") != std::string::npos, "status: cache read");
+  check(line.find("W100") != std::string::npos, "status: cache write");
+  check(line.find("CH57.4%") != std::string::npos, "status: cache hit rate");
+  check(line.find("57.0%/1M") != std::string::npos, "status: context %");
   check(line.find("$0.001") != std::string::npos, "status: cost");
   check(line.find("(auto)") != std::string::npos, "status: auto compact");
   check(line.find("(deepseek) deepseek-flash \u2022 high") != std::string::npos, "status: model");
+
+  const auto diff =
+      pi::tui::format_diff_preview("--- a/f.txt\n+++ b/f.txt\n@@ -1 +1 @@\n-old\n+new\n", 10);
+  check(diff.size() == 3 && diff[0] == "@@ -1 +1 @@" && diff[1] == "-old" && diff[2] == "+new",
+        "format: diff 预览去掉 header");
+  const auto limited =
+      pi::tui::format_diff_preview("--- a\n+++ b\n@@ -1 +1 @@\n-a\n+b\n-c\n+d\n", 2);
+  check(limited.size() == 3 && limited.back().find("more diff lines") != std::string::npos,
+        "format: diff 截断提示");
 
   check(format_tool_header("bash", pi::provider::Json{{"command", "pwd"}}) == "$ pwd",
         "tool: bash");

@@ -4,6 +4,7 @@
 #include "session/store.hpp"
 #include "tool/bash.hpp"
 #include "tool/builtin.hpp"
+#include "tool/diff.hpp"
 #include "tool/edit.hpp"
 #include "tool/find.hpp"
 #include "tool/fs.hpp"
@@ -197,6 +198,97 @@ void test_edit() {
 
   result = edit.execute(Json::parse(R"({"path":"c.txt","edits":[]})"), ctx);
   check(result.is_error, "edit: 空 edits 报错");
+}
+
+void test_edit_fuzzy_and_diff() {
+  TempDir dir;
+  pi::tool::EditTool edit;
+  const auto ctx = context_for(dir.path);
+
+  write_file(dir.path / "space.txt", "foo   \nbar\n");
+  auto result = edit.execute(
+      Json::parse(R"({"path":"space.txt","edits":[{"oldText":"foo\n","newText":"FOO\n"}]})"), ctx);
+  check(!result.is_error, "edit fuzzy: 行尾空白");
+  check(read_file(dir.path / "space.txt") == "FOO\nbar\n", "edit fuzzy: 行尾空白结果");
+  check(result.details.contains("diff"), "edit fuzzy: 返回 diff");
+  if (result.details.contains("diff")) {
+    const std::string diff = result.details["diff"].get<std::string>();
+    check(diff.find("-foo") != std::string::npos, "edit diff: 删除行");
+    check(diff.find("+FOO") != std::string::npos, "edit diff: 新增行");
+    check(result.details.value("firstChangedLine", 0u) == 1u, "edit diff: firstChangedLine");
+  }
+
+  write_file(dir.path / "smart.txt", "say \xE2\x80\x9Chi\xE2\x80\x9D\n");
+  result = edit.execute(
+      Json::parse(
+          R"({"path":"smart.txt","edits":[{"oldText":"say \"hi\"\n","newText":"say \"bye\"\n"}]})"),
+      ctx);
+  check(!result.is_error, "edit fuzzy: 智能引号");
+  check(read_file(dir.path / "smart.txt") == "say \"bye\"\n", "edit fuzzy: 智能引号结果");
+
+  write_file(dir.path / "wide.txt", "\xEF\xBC\xA1\xEF\xBC\xA2\xEF\xBC\xA3\n");
+  result = edit.execute(
+      Json::parse(R"({"path":"wide.txt","edits":[{"oldText":"ABC\n","newText":"XYZ\n"}]})"), ctx);
+  check(!result.is_error, "edit fuzzy: 全角字符");
+  check(read_file(dir.path / "wide.txt") == "XYZ\n", "edit fuzzy: 全角结果");
+
+  write_file(dir.path / "fuzzy-crlf.txt", "a  \r\nb\r\n");
+  result = edit.execute(
+      Json::parse(R"({"path":"fuzzy-crlf.txt","edits":[{"oldText":"a\nb\n","newText":"x\ny\n"}]})"),
+      ctx);
+  check(!result.is_error, "edit fuzzy: CRLF");
+  check(read_file(dir.path / "fuzzy-crlf.txt") == "x\r\ny\r\n", "edit fuzzy: 保留 CRLF");
+
+  write_file(dir.path / "multi.txt", "keep\nold one\nold two\nkeep2\n");
+  result = edit.execute(Json::parse(R"({"path":"multi.txt","edits":[
+      {"oldText":"old one\nold two\n","newText":"new one\nnew two\n"}]})"),
+                        ctx);
+  check(!result.is_error, "edit fuzzy: 多行块");
+  check(read_file(dir.path / "multi.txt") == "keep\nnew one\nnew two\nkeep2\n",
+        "edit fuzzy: 多行块结果");
+}
+
+void test_diff() {
+  const auto simple = pi::tool::unified_diff("a\nb\nc\n", "a\nB\nc\n", "f.txt");
+  check(!simple.unified.empty(), "diff: 非空");
+  check(simple.unified.find("--- f.txt") != std::string::npos, "diff: header");
+  check(simple.unified.find("@@") != std::string::npos, "diff: hunk");
+  check(simple.unified.find("-b") != std::string::npos &&
+            simple.unified.find("+B") != std::string::npos,
+        "diff: 行");
+  check(simple.first_changed_line == 2, "diff: firstChangedLine");
+
+  const auto same = pi::tool::unified_diff("a\n", "a\n", "f.txt");
+  check(same.unified.empty(), "diff: 无变化");
+
+  const auto added = pi::tool::unified_diff("", "a\nb\n", "f.txt");
+  check(added.unified.find("+a") != std::string::npos, "diff: 空文件新增");
+
+  const auto removed = pi::tool::unified_diff("a\nb\n", "", "f.txt");
+  check(removed.unified.find("-a") != std::string::npos, "diff: 删除全部");
+}
+
+void test_bash_streaming() {
+  TempDir dir;
+  pi::tool::BashTool bash;
+  const auto ctx = context_for(dir.path);
+
+  std::string streamed;
+  std::size_t chunks = 0;
+  const auto result = bash.execute_with_updates(
+      Json::parse(R"({"command":"printf 'stream-a\\n'; sleep 0.05; printf 'stream-b\\n'"})"), ctx,
+      [&](std::string_view chunk) {
+        ++chunks;
+        streamed.append(chunk);
+      });
+  check(!result.is_error, "bash stream: 成功");
+  check(chunks >= 1, "bash stream: 有增量");
+  check(streamed.find("stream-a") != std::string::npos &&
+            streamed.find("stream-b") != std::string::npos,
+        "bash stream: 增量内容");
+  check(result.text.find("stream-a") != std::string::npos &&
+            result.text.find("stream-b") != std::string::npos,
+        "bash stream: 最终结果仍完整");
 }
 
 void test_bash() {
@@ -566,9 +658,12 @@ int main() {
   test_write();
   test_edit();
   test_edit_semantics();
+  test_edit_fuzzy_and_diff();
+  test_diff();
   test_read_limits();
   test_truncate();
   test_bash();
+  test_bash_streaming();
   test_glob();
   test_find();
   test_ls();

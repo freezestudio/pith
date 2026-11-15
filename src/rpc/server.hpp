@@ -104,6 +104,9 @@ private:
   void cmd_set_steering_mode(const agent::Json& command, const std::string& id);
   void cmd_set_follow_up_mode(const agent::Json& command, const std::string& id);
   void cmd_get_commands(const std::string& id);
+  void cmd_permission_response(const agent::Json& command, const std::string& id);
+  [[nodiscard]] bool request_permission(const std::string& tool, const agent::Json& args,
+                                        const std::string& reason, const std::atomic_bool* abort);
   [[nodiscard]] std::vector<std::string> available_thinking_levels() const;
   [[nodiscard]] bool apply_thinking_level(const std::string& level);
   void cmd_bash(const agent::Json& command, const std::string& id);
@@ -139,6 +142,12 @@ private:
 
   std::mutex write_mutex_;
   std::mutex state_mutex_;
+  std::mutex permission_mutex_;
+  std::condition_variable permission_cv_;
+  std::string permission_id_;
+  bool permission_pending_ = false;
+  bool permission_answer_ = false;
+  std::uint64_t next_permission_id_ = 0;
   std::condition_variable idle_cv_;
   std::atomic_bool busy_{false};
   std::thread worker_;

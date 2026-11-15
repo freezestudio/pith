@@ -15,6 +15,7 @@
 #include <atomic>
 #include <condition_variable>
 #include <cstdint>
+#include <functional>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -61,6 +62,8 @@ struct CacheWarmingOutcome {
 
 class CacheWarmer {
 public:
+  using WarmedCallback = std::function<void(const CacheWarmingOutcome&)>;
+
   explicit CacheWarmer(provider::Provider& provider);
   ~CacheWarmer();
 
@@ -79,6 +82,9 @@ public:
   // 最近一次预热的结果（没有执行过时 attempted=false）。
   [[nodiscard]] CacheWarmingOutcome last_outcome() const;
 
+  // 预热结束后回调（成功、失败、取消都会触发；在 warmer 线程执行）。
+  void set_on_warmed(WarmedCallback callback);
+
 private:
   void worker(std::int64_t delay_ms);
   CacheWarmingOutcome replay(const provider::ChatRequest& request, const std::atomic_bool* abort);
@@ -92,6 +98,7 @@ private:
   bool in_flight_ = false;
   std::optional<provider::ChatRequest> request_;
   CacheWarmingOutcome last_outcome_;
+  WarmedCallback on_warmed_;
   std::atomic_bool abort_warm_{false};
 };
 

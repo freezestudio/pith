@@ -99,8 +99,10 @@ pith --cache-warming idle      # off / idle，默认 idle
   `evaluateCacheWarming` 估算能在下一次请求前省下至少 $0.05，则在该 TTL 的 90%（至少留
   10 秒）后用同一前缀重放一次 `max_tokens=1` 的请求，让缓存继续存活。
   TTL 不超过 10 秒不调度；真实请求开始前会取消预热；模型切换也会取消。
-- 只在 idle 模式做预热（没有 streaming 模式）；预热请求的 usage 不写入会话，因此不会
-  出现在 token/cost 统计里。
+- 只在 idle 模式做预热（没有 streaming 模式）；成功预热会写入 `usage` entry
+  （`kind: "cache_warm"`），因此 TUI/RPC 的 token/cost 统计与 pi 的 UsageEntry 一致。
+- cache 命中率：TUI footer `CHxx.x%` = 最近一次请求的 `cacheRead /
+  (input + cacheRead + cacheWrite)`；RPC `get_session_stats` 返回 `cacheHitRate`。
 
 ### 选择与优先级
 
@@ -212,9 +214,9 @@ ctest --test-dir build --output-on-failure
 
 ## 五、限制
 
-- 尚未实现 OAuth、更多 provider、虚拟模型/别名。
-- models.json 的 `modelOverrides`、`compat`、`headers`、OAuth、`!command` 未实现。
-- 有 `/model` 与 RPC `set_model` 热切换；仍没有 `--models` 循环与模型选择器 UI。
+- 浏览器 PKCE OAuth、更多专用 provider API、虚拟模型/别名、provider composer 未实现。
+- models.json 的 `modelOverrides`、`compat`、`thinkingLevelMap`、阶梯价与 `!command` 未实现。
+- 已有 `--models` 循环（TUI Ctrl+P）与 `/model`/RPC `set_model` 热切换。
 - skills/templates 不跟随 Pi packages；没有 `/reload`。
-- 项目 `.pi` 资源未做 trust 门控。
+- 项目 `.pi` 资源已接入 trust 门控。
 - MCP 见 `docs/17-mcp模块.md`（stdio 与 streamable HTTP 已实现）。

@@ -73,6 +73,25 @@ Settings load_settings(const std::filesystem::path& agent_dir) {
   if (cache_warming == "off" || cache_warming == "idle") {
     settings.cache_warming = cache_warming;
   }
+  if (const auto permissions = raw.find("permissions");
+      permissions != raw.end() && permissions->is_object()) {
+    const std::string mode = permissions->value("default", "");
+    if (mode == "allow" || mode == "ask" || mode == "deny") {
+      settings.permission_mode = mode;
+    }
+    if (const auto tools = permissions->find("tools");
+        tools != permissions->end() && tools->is_object()) {
+      for (const auto& [pattern, value] : tools->items()) {
+        if (!value.is_string()) {
+          continue;
+        }
+        const std::string mode_value = value.get<std::string>();
+        if (mode_value == "allow" || mode_value == "ask" || mode_value == "deny") {
+          settings.permission_tools.emplace_back(pattern, mode_value);
+        }
+      }
+    }
+  }
   settings.theme = raw.value("theme", "");
   if (const auto extensions = raw.find("extensions");
       extensions != raw.end() && extensions->is_array()) {

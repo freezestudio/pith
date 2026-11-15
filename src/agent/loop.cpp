@@ -76,7 +76,19 @@ AgentEvent agent_end_event(std::string reason, std::string error) {
 AgentLoop::AgentLoop(provider::Provider& provider, session::Session& session, ToolRegistry& tools,
                      AgentOptions options)
     : provider_(provider), session_(session), tools_(tools), options_(std::move(options)),
-      cache_warmer_(provider) {}
+      cache_warmer_(provider) {
+  cache_warmer_.set_on_warmed([this](const context::CacheWarmingOutcome& outcome) {
+    if (!outcome.warmed || cache_provider_.empty() || cache_model_.empty()) {
+      return;
+    }
+    try {
+      session_.append_usage("cache_warm", cache_provider_, cache_model_,
+                            provider::usage_to_json(outcome.usage));
+    } catch (const std::exception&) {
+      // usage 记录失败不应影响主流程。
+    }
+  });
+}
 
 void AgentLoop::steer(std::string text) {
   std::lock_guard lock(mutex_);
@@ -359,7 +371,8 @@ void AgentLoop::append_tool_result(const provider::ToolCall& call, const ToolRes
 }
 
 ToolResult AgentLoop::execute_tool(const provider::ToolCall& call, const Json& arguments,
-                                   const ToolContext& context) {
+                                   const ToolContext& context,
+                                   const ToolUpdateCallback& on_update) {
   if (arguments.contains("__raw")) {
     return ToolResult{"工具参数不是合法 JSON: " + call.arguments, true, Json::object()};
   }
@@ -370,10 +383,36 @@ ToolResult AgentLoop::execute_tool(const provider::ToolCall& call, const Json& a
   }
 
   try {
-    return tool->execute(arguments, context);
+    return tool->execute_with_updates(arguments, context, on_update);
   } catch (const std::exception& e) {
     return ToolResult{std::string{"工具执行异常: "} + e.what(), true, Json::object()};
   }
+}
+
+bool AgentLoop::tool_denied_by_permission(const std::string& tool, const Json& arguments,
+                                          std::string& reason) {
+  std::string matched;
+  const PermissionMode mode = options_.permission.resolve(tool, &matched);
+  if (mode == PermissionMode::Allow) {
+    return false;
+  }
+  if (mode == PermissionMode::Deny) {
+    reason = "权限策略拒绝了工具调用: " + tool;
+    if (!matched.empty()) {
+      reason += "（规则 " + matched + "）";
+    }
+    return true;
+  }
+  reason = "需要确认工具调用: " + tool;
+  if (!options_.confirm_tool) {
+    reason += "（当前模式不支持交互确认，已拒绝）";
+    return true;
+  }
+  if (!options_.confirm_tool(tool, arguments, reason, &abort_)) {
+    reason = "用户拒绝了工具调用: " + tool;
+    return true;
+  }
+  return false;
 }
 
 void AgentLoop::emit_tool_start(const provider::ToolCall& call, const Json& arguments, int turn,
@@ -431,6 +470,12 @@ void AgentLoop::execute_tool_batch_sequential(const std::vector<provider::ToolCa
     const Json arguments = call.parsed_arguments();
     emit_tool_start(call, arguments, turn, on_event);
 
+    std::string permission_reason;
+    if (tool_denied_by_permission(call.name, arguments, permission_reason)) {
+      append_tool_result(call, ToolResult{permission_reason, true, Json::object()}, on_event);
+      continue;
+    }
+
     if (options_.before_tool) {
       if (const auto denied = options_.before_tool(call.name, arguments)) {
         append_tool_result(call, ToolResult{*denied, true, Json::object()}, on_event);
@@ -438,7 +483,16 @@ void AgentLoop::execute_tool_batch_sequential(const std::vector<provider::ToolCa
       }
     }
 
-    const ToolResult tool_result = execute_tool(call, arguments, context);
+    const auto on_update = [&](std::string_view chunk) {
+      AgentEvent event;
+      event.kind = AgentEvent::Kind::ToolUpdate;
+      event.turn = turn;
+      event.tool_call_id = call.id;
+      event.tool_name = call.name;
+      event.text = std::string{chunk};
+      emit(on_event, event);
+    };
+    const ToolResult tool_result = execute_tool(call, arguments, context, on_update);
     if (options_.after_tool) {
       options_.after_tool(call.name, arguments, tool_result);
     }
@@ -475,6 +529,13 @@ void AgentLoop::execute_tool_batch_parallel(const std::vector<provider::ToolCall
     item.call = &call;
     item.arguments = call.parsed_arguments();
     emit_tool_start(call, item.arguments, turn, on_event);
+
+    std::string permission_reason;
+    if (tool_denied_by_permission(call.name, item.arguments, permission_reason)) {
+      item.denied = true;
+      item.denial = permission_reason;
+      continue;
+    }
 
     if (options_.before_tool) {
       if (const auto denied = options_.before_tool(call.name, item.arguments)) {
@@ -745,6 +806,8 @@ RunResult AgentLoop::run_loop(const AgentEventCallback& on_event) {
     cache_request_ = request;
     cache_prompt_tokens_ =
         reply.usage.input_tokens + reply.usage.cache_read_tokens + reply.usage.cache_write_tokens;
+    cache_provider_ = reply.provider;
+    cache_model_ = reply.model;
     Json assistant_message = reply.to_session_message(session::epoch_millis_now());
     session_.append_message(assistant_message);
 

@@ -1,6 +1,9 @@
 #include "tool/edit.hpp"
 
+#include "tool/diff.hpp"
 #include "tool/fs.hpp"
+
+#include "util/utf8.hpp"
 
 #include <algorithm>
 #include <cstddef>
@@ -204,6 +207,271 @@ std::string no_change_error(std::string_view path, std::size_t total_edits) {
          ". The replacements produced identical content.";
 }
 
+void append_utf8(std::string& out, char32_t cp) {
+  if (cp <= 0x7F) {
+    out.push_back(static_cast<char>(cp));
+  } else if (cp <= 0x7FF) {
+    out.push_back(static_cast<char>(0xC0 | (cp >> 6)));
+    out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+  } else if (cp <= 0xFFFF) {
+    out.push_back(static_cast<char>(0xE0 | (cp >> 12)));
+    out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
+    out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+  } else {
+    out.push_back(static_cast<char>(0xF0 | (cp >> 18)));
+    out.push_back(static_cast<char>(0x80 | ((cp >> 12) & 0x3F)));
+    out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
+    out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+  }
+}
+
+// 与 pi 的 normalizeForFuzzyMatch 接近：去行尾空白、智能引号/破折号/特殊空格
+// 归一到 ASCII，并处理全角 ASCII。未实现完整的 NFKC（C++ 标准库没有）。
+std::string normalize_for_fuzzy(std::string_view text) {
+  std::string out;
+  out.reserve(text.size());
+  std::size_t line_start = 0;
+  const auto trim_line_end = [&] {
+    while (out.size() > line_start && (out.back() == ' ' || out.back() == '\t')) {
+      out.pop_back();
+    }
+  };
+
+  std::size_t i = 0;
+  while (i < text.size()) {
+    const pi::utf8::Decoded decoded = pi::utf8::decode(text, i);
+    if (decoded.length == 0) {
+      break;
+    }
+    i += decoded.length;
+    char32_t cp = decoded.codepoint;
+    if (cp == '\n') {
+      trim_line_end();
+      out.push_back('\n');
+      line_start = out.size();
+      continue;
+    }
+    switch (cp) {
+    case 0x2018:
+    case 0x2019:
+    case 0x201A:
+    case 0x201B:
+      cp = '\'';
+      break;
+    case 0x201C:
+    case 0x201D:
+    case 0x201E:
+    case 0x201F:
+      cp = '"';
+      break;
+    case 0x2010:
+    case 0x2011:
+    case 0x2012:
+    case 0x2013:
+    case 0x2014:
+    case 0x2015:
+    case 0x2212:
+      cp = '-';
+      break;
+    case 0x00A0:
+    case 0x202F:
+    case 0x205F:
+    case 0x3000:
+      cp = ' ';
+      break;
+    default:
+      if (cp >= 0x2002 && cp <= 0x200A) {
+        cp = ' ';
+      } else if (cp >= 0xFF01 && cp <= 0xFF5E) {
+        cp -= 0xFEE0;
+      }
+      break;
+    }
+    append_utf8(out, cp);
+  }
+  while (out.size() > line_start && (out.back() == ' ' || out.back() == '\t')) {
+    out.pop_back();
+  }
+  return out;
+}
+
+std::vector<std::size_t> line_starts(std::string_view text) {
+  std::vector<std::size_t> starts{0};
+  for (std::size_t i = 0; i < text.size(); ++i) {
+    if (text[i] == '\n' && i + 1 < text.size()) {
+      starts.push_back(i + 1);
+    }
+  }
+  return starts;
+}
+
+std::size_t line_of_offset(const std::vector<std::size_t>& starts, std::size_t offset) {
+  if (starts.empty()) {
+    return 0;
+  }
+  const auto it = std::upper_bound(starts.begin(), starts.end(), offset);
+  if (it == starts.begin()) {
+    return 0;
+  }
+  return static_cast<std::size_t>(it - starts.begin() - 1);
+}
+
+std::size_t line_block_end(const std::vector<std::size_t>& starts, std::size_t line,
+                           std::size_t text_size) {
+  return line + 1 < starts.size() ? starts[line + 1] : text_size;
+}
+
+struct AppliedEdits {
+  bool ok = false;
+  std::string error;
+  std::string updated;
+  std::vector<Replacement> replacements;
+};
+
+AppliedEdits apply_edits(std::string_view normalized, const std::vector<EditInput>& edits,
+                         const std::string& display_path) {
+  AppliedEdits result;
+  std::vector<std::string> old_texts;
+  std::vector<std::string> new_texts;
+  old_texts.reserve(edits.size());
+  new_texts.reserve(edits.size());
+
+  bool all_exact = true;
+  for (const auto& edit : edits) {
+    std::string old_text = normalize_to_lf(edit.old_text);
+    if (old_text.empty()) {
+      result.error = empty_old_text_error(display_path, edit.index, edits.size());
+      return result;
+    }
+    if (normalized.find(old_text) == std::string_view::npos) {
+      all_exact = false;
+    }
+    old_texts.push_back(std::move(old_text));
+    new_texts.push_back(normalize_to_lf(edit.new_text));
+  }
+
+  if (all_exact) {
+    for (std::size_t i = 0; i < edits.size(); ++i) {
+      const std::size_t first = normalized.find(old_texts[i]);
+      const std::size_t occurrences = count_occurrences(normalized, old_texts[i]);
+      if (occurrences > 1) {
+        result.error = duplicate_error(display_path, edits[i].index, edits.size(), occurrences);
+        return result;
+      }
+      result.replacements.push_back(
+          Replacement{first, old_texts[i].size(), new_texts[i], edits[i].index});
+    }
+  } else {
+    const std::string fuzzy_base = normalize_for_fuzzy(normalized);
+    const std::vector<std::size_t> fuzzy_starts = line_starts(fuzzy_base);
+    const std::vector<std::size_t> original_starts = line_starts(normalized);
+    if (fuzzy_starts.size() != original_starts.size()) {
+      result.error = "无法在保留行结构的情况下进行模糊匹配: " + display_path;
+      return result;
+    }
+
+    struct FuzzyMatch {
+      std::size_t edit_index = 0;
+      std::size_t match_index = 0;
+      std::size_t match_length = 0;
+      std::size_t start_line = 0;
+      std::size_t end_line = 0;
+      std::string new_text;
+    };
+    std::vector<FuzzyMatch> matches;
+    matches.reserve(edits.size());
+    for (std::size_t i = 0; i < edits.size(); ++i) {
+      const std::string fuzzy_old = normalize_for_fuzzy(old_texts[i]);
+      if (fuzzy_old.empty()) {
+        result.error = empty_old_text_error(display_path, edits[i].index, edits.size());
+        return result;
+      }
+      const std::size_t first = fuzzy_base.find(fuzzy_old);
+      if (first == std::string::npos) {
+        result.error = not_found_error(display_path, edits[i].index, edits.size());
+        return result;
+      }
+      const std::size_t occurrences = count_occurrences(fuzzy_base, fuzzy_old);
+      if (occurrences > 1) {
+        result.error = duplicate_error(display_path, edits[i].index, edits.size(), occurrences);
+        return result;
+      }
+      const std::size_t end_offset = first + fuzzy_old.size() - 1;
+      FuzzyMatch match;
+      match.edit_index = edits[i].index;
+      match.match_index = first;
+      match.match_length = fuzzy_old.size();
+      match.start_line = line_of_offset(fuzzy_starts, first);
+      match.end_line = line_of_offset(fuzzy_starts, end_offset);
+      match.new_text = new_texts[i];
+      matches.push_back(std::move(match));
+    }
+
+    std::sort(matches.begin(), matches.end(), [](const FuzzyMatch& a, const FuzzyMatch& b) {
+      return a.start_line < b.start_line ||
+             (a.start_line == b.start_line && a.match_index < b.match_index);
+    });
+
+    for (std::size_t i = 1; i < matches.size(); ++i) {
+      if (matches[i].match_index < matches[i - 1].match_index + matches[i - 1].match_length) {
+        result.error = "edits[" + std::to_string(matches[i - 1].edit_index) + "] and edits[" +
+                       std::to_string(matches[i].edit_index) + "] overlap in " + display_path +
+                       ". Merge them into one edit or target disjoint regions.";
+        return result;
+      }
+    }
+
+    std::size_t index = 0;
+    while (index < matches.size()) {
+      const std::size_t group_start_line = matches[index].start_line;
+      std::size_t group_end_line = matches[index].end_line;
+      std::size_t group_end = index + 1;
+      while (group_end < matches.size() && matches[group_end].start_line <= group_end_line) {
+        group_end_line = std::max(group_end_line, matches[group_end].end_line);
+        ++group_end;
+      }
+
+      const std::size_t fuzzy_block_start = fuzzy_starts[group_start_line];
+      const std::size_t fuzzy_block_end =
+          line_block_end(fuzzy_starts, group_end_line, fuzzy_base.size());
+      std::string block = fuzzy_base.substr(fuzzy_block_start, fuzzy_block_end - fuzzy_block_start);
+      for (std::size_t i = group_end; i > index; --i) {
+        const FuzzyMatch& match = matches[i - 1];
+        const std::size_t relative = match.match_index - fuzzy_block_start;
+        block.replace(relative, match.match_length, match.new_text);
+      }
+
+      const std::size_t original_start = original_starts[group_start_line];
+      const std::size_t original_end =
+          line_block_end(original_starts, group_end_line, normalized.size());
+      result.replacements.push_back(Replacement{original_start, original_end - original_start,
+                                                block, matches[index].edit_index});
+      index = group_end;
+    }
+  }
+
+  std::sort(
+      result.replacements.begin(), result.replacements.end(),
+      [](const Replacement& a, const Replacement& b) { return a.match_index < b.match_index; });
+  for (std::size_t i = 1; i < result.replacements.size(); ++i) {
+    const auto& previous = result.replacements[i - 1];
+    const auto& current = result.replacements[i];
+    if (previous.match_index + previous.match_length > current.match_index) {
+      result.error = "edits[" + std::to_string(previous.edit_index) + "] and edits[" +
+                     std::to_string(current.edit_index) + "] overlap in " + display_path +
+                     ". Merge them into one edit or target disjoint regions.";
+      return result;
+    }
+  }
+
+  result.updated = std::string{normalized};
+  for (auto it = result.replacements.rbegin(); it != result.replacements.rend(); ++it) {
+    result.updated.replace(it->match_index, it->match_length, it->new_text);
+  }
+  result.ok = true;
+  return result;
+}
+
 } // namespace
 
 std::string_view EditTool::description() const noexcept {
@@ -262,64 +530,19 @@ agent::ToolResult EditTool::execute(const agent::Json& arguments,
   SplitBom split = split_bom(std::move(text));
   const std::string normalized = normalize_to_lf(split.content);
 
-  std::vector<Replacement> replacements;
-  replacements.reserve(edits.size());
-  for (const auto& edit : edits) {
-    const std::string old_text = normalize_to_lf(edit.old_text);
-    const std::string new_text = normalize_to_lf(edit.new_text);
-    if (old_text.empty()) {
-      return agent::ToolResult{empty_old_text_error(path.native(), edit.index, edits.size()), true,
-                               agent::Json::object()};
-    }
-
-    const std::size_t first = normalized.find(old_text);
-    if (first == std::string::npos) {
-      return agent::ToolResult{not_found_error(path.native(), edit.index, edits.size()), true,
-                               agent::Json::object()};
-    }
-    const std::size_t occurrences = count_occurrences(normalized, old_text);
-    if (occurrences > 1) {
-      return agent::ToolResult{
-          duplicate_error(path.native(), edit.index, edits.size(), occurrences), true,
-          agent::Json::object()};
-    }
-
-    replacements.push_back(Replacement{first, old_text.size(), new_text, edit.index});
+  AppliedEdits applied = apply_edits(normalized, edits, path.native());
+  if (!applied.ok) {
+    return agent::ToolResult{applied.error, true, agent::Json::object()};
   }
-
-  std::sort(
-      replacements.begin(), replacements.end(),
-      [](const Replacement& a, const Replacement& b) { return a.match_index < b.match_index; });
-  for (std::size_t i = 1; i < replacements.size(); ++i) {
-    const auto& previous = replacements[i - 1];
-    const auto& current = replacements[i];
-    if (previous.match_index + previous.match_length > current.match_index) {
-      return agent::ToolResult{"edits[" + std::to_string(previous.edit_index) + "] and edits[" +
-                                   std::to_string(current.edit_index) + "] overlap in " +
-                                   path.native() +
-                                   ". Merge them into one edit or target disjoint regions.",
-                               true, agent::Json::object()};
-    }
-  }
-
-  std::string updated;
-  std::size_t position = 0;
-  for (const auto& replacement : replacements) {
-    updated.append(normalized, position, replacement.match_index - position);
-    updated += replacement.new_text;
-    position = replacement.match_index + replacement.match_length;
-  }
-  updated.append(normalized, position, std::string::npos);
-
-  if (updated == normalized) {
+  if (applied.updated == normalized) {
     return agent::ToolResult{no_change_error(path.native(), edits.size()), true,
                              agent::Json::object()};
   }
 
   const std::string final_content =
       split.content == normalized
-          ? split.bom + updated
-          : split.bom + apply_replacements_to_original(split.content, replacements);
+          ? split.bom + applied.updated
+          : split.bom + apply_replacements_to_original(split.content, applied.replacements);
 
   std::ofstream out(path, std::ios::binary | std::ios::trunc);
   if (!out) {
@@ -331,9 +554,19 @@ agent::ToolResult EditTool::execute(const agent::Json& arguments,
     return agent::ToolResult{"写入文件失败: " + path.native(), true, agent::Json::object()};
   }
 
+  agent::Json details = agent::Json::object();
+  const DiffResult diff = unified_diff(normalized, applied.updated, path.native());
+  if (!diff.unified.empty()) {
+    details["diff"] = diff.unified;
+    details["firstChangedLine"] = diff.first_changed_line;
+    if (!diff.complete) {
+      details["diffIncomplete"] = true;
+    }
+  }
+
   return agent::ToolResult{"Successfully replaced " + std::to_string(edits.size()) +
                                " block(s) in " + path.native() + ".",
-                           false, agent::Json::object()};
+                           false, std::move(details)};
 }
 
 } // namespace pi::tool

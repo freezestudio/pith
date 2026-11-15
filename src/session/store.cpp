@@ -473,7 +473,7 @@ std::vector<Json> Session::usage_snapshot() const {
           usage = &*it;
         }
       }
-    } else if (entry.is("compaction") || entry.is("branch_summary")) {
+    } else if (entry.is("compaction") || entry.is("branch_summary") || entry.is("usage")) {
       const auto it = entry.raw().find("usage");
       if (it != entry.raw().end() && it->is_object()) {
         usage = &*it;
@@ -667,6 +667,20 @@ std::optional<std::string> Session::read_session_name(const std::filesystem::pat
     return std::nullopt;
   }
   return latest;
+}
+
+std::string Session::append_usage(std::string kind, std::string provider, std::string model,
+                                  Json usage, std::optional<std::string> parent_id) {
+  Json draft = Json::object();
+  if (parent_id) {
+    draft["parentId"] = std::move(*parent_id);
+  }
+  draft["type"] = "usage";
+  draft["kind"] = std::move(kind);
+  draft["provider"] = std::move(provider);
+  draft["model"] = std::move(model);
+  draft["usage"] = std::move(usage);
+  return append(std::move(draft));
 }
 
 std::string Session::append_branch_summary(std::string summary, std::string from_id,

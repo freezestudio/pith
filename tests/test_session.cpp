@@ -326,10 +326,12 @@ void test_usage_snapshot(const std::filesystem::path& dir) {
   check(!compaction.empty(), "usage: compaction 写入");
   session.append_branch_summary("分支摘要", compaction, std::nullopt,
                                 pi::session::Json{{"output", 7}, {"cost", {{"total", 0.125}}}});
+  session.append_usage("cache_warm", "deepseek", "deepseek-flash",
+                       pi::session::Json{{"input", 5}, {"cost", {{"total", 0.0625}}}});
 
   const auto usage = session.usage_snapshot();
-  check(usage.size() == 3, "usage: assistant/compaction/branch_summary");
-  if (usage.size() == 3) {
+  check(usage.size() == 4, "usage: assistant/compaction/branch_summary/usage");
+  if (usage.size() == 4) {
     check(usage[0].value("input", 0) == 10, "usage: assistant input");
     check(usage[1].value("input", 0) == 30, "usage: compaction input");
     check(usage[2].value("output", 0) == 7, "usage: branch summary output");
@@ -337,11 +339,12 @@ void test_usage_snapshot(const std::filesystem::path& dir) {
     for (const auto& item : usage) {
       total += item.value("cost", pi::session::Json::object()).value("total", 0.0);
     }
-    check(total == 0.875, "usage: 成本求和");
+    check(usage[3].value("input", 0) == 5, "usage: cache_warm entry");
+    check(total == 0.9375, "usage: 成本求和");
   }
 
   auto reloaded = pi::session::Session::load(path);
-  check(reloaded.usage_snapshot().size() == 3, "usage: 重载后仍可汇总");
+  check(reloaded.usage_snapshot().size() == 4, "usage: 重载后仍可汇总");
 }
 
 void test_errors(const std::filesystem::path& dir) {

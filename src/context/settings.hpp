@@ -8,6 +8,7 @@
 #include <filesystem>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace pi::context {
@@ -23,6 +24,9 @@ struct Settings {
   std::string cache_retention;
   // off / idle；空表示 idle。
   std::string cache_warming;
+  // 工具权限默认模式与规则（pattern → mode）。
+  std::string permission_mode;
+  std::vector<std::pair<std::string, std::string>> permission_tools;
   std::string theme;
   std::vector<std::string> extensions;
   bool loaded = false;

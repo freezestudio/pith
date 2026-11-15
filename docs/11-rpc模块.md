@@ -67,6 +67,7 @@ pith --mode rpc --session /tmp/demo.jsonl --cwd ./repo
 | `set_steering_mode` | `mode` 为 `all` 或 `one-at-a-time` |
 | `set_follow_up_mode` | `mode` 为 `all` 或 `one-at-a-time` |
 | `get_commands` | 返回 prompt templates、skills 与 MCP prompts 的 `{name,description,source,sourceInfo}` |
+| `permission_response` | `requestId` + `allow`，回应 `permission_request` |
 
 `prompt` 的响应：
 
@@ -93,7 +94,9 @@ pith --mode rpc --session /tmp/demo.jsonl --cwd ./repo
 {"type":"message_update","delta":{"type":"text_delta","text":"OK"}}
 {"type":"message_end","message":{"role":"assistant",...}}
 {"type":"tool_execution_start","toolCallId":"...","toolName":"bash","args":{...}}
+{"type":"tool_execution_update","toolCallId":"...","toolName":"bash","text":"...","partialResult":{...}}
 {"type":"tool_execution_end","toolCallId":"...","toolName":"bash","result":{...},"isError":false}
+{"type":"permission_request","id":"perm-1","tool":"bash","args":{...},"reason":"..."}
 {"type":"agent_end","reason":"completed"}
 {"type":"agent_settled","aborted":false}
 ```
@@ -169,5 +172,7 @@ EVENT agent_settled aborted=False
 - 仅实现上表命令；`bash` 已实现，`export`/`fork`/`clone`/`new_session` 已支持；
   扩展 UI、commands 等仍返回 `Unsupported command`。
 - 事件字段是本实现的稳定子集，尚未与 pi 的 RPC 事件逐字段对拍。
+- 权限请求期间客户端必须回复 `permission_response`（或 `abort`）；阻塞中的 agent
+  会等待最多任意长时间，abort 后按拒绝处理。
 - 不支持图片输入、会话切换与按 `since` 增量拉取 entries。
 - `thinkingLevel` 只反映启动参数（`--no-thinking` → `off`），不支持运行时切换。

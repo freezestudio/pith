@@ -38,10 +38,10 @@ pith @README.md "总结这个项目"
  用 bash 执行 pwd
 ────────────────────────────────────────────────────────────
  → /model  <provider/model> — Select model
-   /thinking  <off|low|medium|high|max> — Set thinking level
+   /thinking  <off|minimal|low|medium|high|xhigh|max> — Set thinking level
   (1/21)
 /path/to/repo
-↑2.3k ↓45 R3.1k CH57.0% $0.000 570k/1M (auto)   (deepseek) deepseek-flash • high
+↑2.3k ↓45 R3.1k CH57.4% $0.000 57.0%/1M (auto)   (deepseek) deepseek-flash • high
 ```
 
 - 启动时列出已加载的 Context / Skills / Prompts（含 MCP prompts）/ MCP 工具数。
@@ -50,8 +50,9 @@ pith @README.md "总结这个项目"
   固定底部 footer，transcript 在可视区域内滚动；`PgUp`/`PgDn` 翻阅历史。
   fullscreen 启用 SGR 鼠标（`?1000h`/`?1006h`）：滚轮滚动、点击选择器条目
   与点击内容区回到最新；退出时关闭鼠标并恢复 alt-screen。
-- 状态栏：累计 input/output/cacheRead token、目录价成本（`$x.xxx`）、上下文占用、
-  上下文窗口、自动压缩、provider / model / thinking。成本来自 `usage.cost.total`。
+- 状态栏：累计 input/output/cacheRead/cacheWrite token、最近一次请求的 cache 命中率
+  （`CHxx.x%`）、目录价成本（`$x.xxx`）、上下文占用比例/窗口、自动压缩、
+  provider / model / thinking。成本来自 `usage.cost.total`，包含 compaction / warm usage。
 - 用户输入以单空格缩进回显；assistant 文本与 thinking 同样缩进（thinking 为暗色）。
 - 工具调用采用原生 pi 风格：
 
@@ -68,6 +69,10 @@ pith @README.md "总结这个项目"
 ```
 
 - 不再输出 `⏺` / `⎿` / JSON 参数；bash 显示 `$ 命令` 与耗时，read/edit/write 显示路径。
+- bash 等支持流式输出的工具会实时追加输出（上限约 200 行/64 KiB，超出提示截断）。
+- edit 成功时渲染 unified diff：`+` 绿色、`-` 红色、`@@` 强调色，最多 12 行预览。
+- 权限策略要求确认时，footer 显示 `⚠ <tool>: <detail> [reason] y/N`；`y` 允许、
+  `n`/`Esc` 拒绝、`Ctrl-C` 拒绝并中止。
 - 工具结果最多显示 6 行、每行 200 字符；完整内容仍在会话文件里。
 - 一轮正常结束后不再打印 `✓ 完成`；中止与错误分别显示 `■ Interrupted` / `✗ <错误>`。
 - 运行中在输出前显示 `⠋ Working`，首个 token/工具事件到达后清除。
@@ -233,7 +238,8 @@ ctest --test-dir build --output-on-failure
 
 离线用例覆盖：ASCII/UTF-8 插入与退格、跨码点移动、词移动、删词、历史、CSI 按键
 （含 PgUp/PgDn）、UTF-8 分片、bracketed paste、`set_text`、`/`/`@` 补全检测与过滤、
-文件索引、状态栏格式化、工具标题与耗时、Markdown（表格/嵌套列表/代码着色）。
+文件索引、状态栏（token/cache hit/成本/上下文）、diff 预览、工具标题与耗时、
+Markdown（表格/嵌套列表/代码着色）。
 
 真实终端冒烟（`tmux` / `script` 分配 pty）：
 
@@ -251,12 +257,17 @@ tmux capture-pane -p -t pi
 `STEER-ACK` 正常，token/cost 统计更新；运行中用 `Tab` 补全 `/mcp__fake__greet` 并
 发送，second request 含 MCP prompt 展开后的文本。
 
+2026-11-15 实测（同一 pty 环境）：bash 工具流式输出逐行出现且不重复；
+edit 成功显示 `@@`/`-`/`+` diff；settings `permissions.tools.bash=ask` 时
+footer 出现确认提示，`y` 后执行、`n`/`Esc` 拒绝；RPC `permission_request` +
+`permission_response` 同样通过。
+
 ## 八、限制
 
 - regular 模式运行中默认不保持 footer；开始输入 steering 后临时显示并持续重绘。
   fullscreen 模式底部 footer 固定。
 - regular 模式终端 resize 后旧输入区可能留下少量分隔线残影；fullscreen 无此问题。
-- 没有鼠标、搜索、主题、图片、LaTeX。
+- 没有 transcript 搜索、图片预览、多行编辑与 LaTeX；鼠标、主题、diff/工具渲染已支持。
 - 运行中 steering 只支持单行文本；图片附件与内置斜杠命令（`/model` 等）需等本轮结束。
   运行中按 `/` 只会作为普通文本或 prompt 模板展开，不会执行内置命令。
 - 不支持多行编辑；粘贴内容折叠为单行。

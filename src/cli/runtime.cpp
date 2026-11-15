@@ -568,6 +568,22 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
   agent_options.compaction.reserve_tokens = options.reserve_tokens;
   agent_options.compaction.keep_recent_tokens = options.keep_recent_tokens;
   agent_options.compaction.cost_rates = agent_options.cost_rates;
+
+  agent::PermissionMode permission_mode = agent::PermissionMode::Allow;
+  std::string permission_text = options.permission_mode;
+  if (!options.permission_mode_set && !runtime.settings.permission_mode.empty()) {
+    permission_text = runtime.settings.permission_mode;
+  }
+  if (!permission_text.empty()) {
+    (void)agent::parse_permission_mode(permission_text, permission_mode);
+  }
+  agent_options.permission.default_mode = permission_mode;
+  for (const auto& [pattern, mode_text] : runtime.settings.permission_tools) {
+    agent::PermissionMode rule_mode = agent::PermissionMode::Allow;
+    if (agent::parse_permission_mode(mode_text, rule_mode)) {
+      agent_options.permission.rules.push_back(agent::PermissionRule{pattern, rule_mode});
+    }
+  }
   agent_options.before_tool = extension::make_before_hook(extension_set.hooks, runtime.cwd);
   agent_options.after_tool = extension::make_after_hook(extension_set.hooks, runtime.cwd);
   runtime.agent_options = std::move(agent_options);

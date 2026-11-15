@@ -45,6 +45,9 @@ struct ToolContext {
   const std::atomic_bool* abort = nullptr;
 };
 
+// 工具执行过程中的增量输出（bash 等）。回调在工具执行线程同步调用。
+using ToolUpdateCallback = std::function<void(std::string_view chunk)>;
+
 class Tool {
 public:
   virtual ~Tool() = default;
@@ -61,6 +64,13 @@ public:
   }
 
   virtual ToolResult execute(const Json& arguments, const ToolContext& context) = 0;
+
+  // 支持流式输出的工具覆盖此方法；默认忽略回调并走 execute。
+  virtual ToolResult execute_with_updates(const Json& arguments, const ToolContext& context,
+                                          const ToolUpdateCallback& on_update) {
+    (void)on_update;
+    return execute(arguments, context);
+  }
 };
 
 class ToolRegistry {

@@ -64,6 +64,8 @@ public:
     ChatResult result;
     result.text = "ok";
     result.stop_reason = "stop";
+    result.provider = "mock";
+    result.model = "mock-model";
     result.usage.input_tokens = 1'000'000;
     result.usage.output_tokens = 2;
     result.usage.total_tokens = 1'000'002;
@@ -223,6 +225,18 @@ void test_agent_idle_warm() {
     check(replay.max_tokens == 1, "agent warm: 预热 max_tokens=1");
     check(first.system == replay.system, "agent warm: system 一致");
     check(first.messages.size() == replay.messages.size(), "agent warm: 消息前缀一致");
+  }
+
+  for (int i = 0; i < 40 && session.size() < 3; ++i) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(25));
+  }
+  check(session.size() == 3, "agent warm: 写入 usage entry");
+  const auto branch = session.active_branch();
+  if (branch.size() == 3) {
+    check(branch[2]->is("usage"), "agent warm: entry type usage");
+    check(branch[2]->raw().value("kind", "") == "cache_warm", "agent warm: kind cache_warm");
+    check(branch[2]->raw()["usage"]["cost"].value("total", 0.0) >= 0.0,
+          "agent warm: usage 含 cost");
   }
   loop.cancel_cache_warming();
 }

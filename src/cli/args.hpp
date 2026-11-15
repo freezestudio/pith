@@ -76,6 +76,9 @@ struct Options {
   // 空闲 cache warming：off/idle。
   std::string cache_warming;
   bool cache_warming_set = false;
+  // 工具权限默认模式：allow/ask/deny。
+  std::string permission_mode;
+  bool permission_mode_set = false;
   std::vector<std::string> skill_paths;
   std::vector<std::string> prompt_template_paths;
   std::vector<std::string> extension_paths;
