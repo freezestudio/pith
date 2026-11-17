@@ -87,6 +87,9 @@ PICPP_STDEXEC_DIR=/path/to/stdexec ./scripts/ci.sh
 ```bash
 PICPP_STDEXEC_DIR=/path/to/stdexec ./scripts/release.sh
 # 输出 dist/pith-<version>-<os>-<arch>.tar.gz (+ .sha256)
+
+./scripts/install.sh                 # 安装到 ~/.local/bin
+./scripts/install.sh --uninstall
 ```
 
 CLI 用法详见 `docs/10-cli模块.md`：`-p`、`--mode json`、`-c`、`--session`。

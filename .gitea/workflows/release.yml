@@ -1,0 +1,26 @@
+name: release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: install deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake g++-14 libcurl4-openssl-dev nlohmann-json3-dev
+      - name: build release
+        env:
+          CXX: g++-14
+          PICPP_JOBS: "4"
+        run: ./scripts/release.sh
+      - name: upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: pith-release
+          path: dist/*
