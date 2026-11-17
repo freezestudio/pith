@@ -87,6 +87,11 @@ Result<PluginManifest> load_manifest(const std::filesystem::path& path) {
   return manifest;
 }
 
+bool has_capability(const PluginManifest& manifest, std::string_view capability) {
+  return std::find(manifest.capabilities.begin(), manifest.capabilities.end(), capability) !=
+         manifest.capabilities.end();
+}
+
 PluginDiscovery discover_plugins(const std::filesystem::path& agent_dir,
                                  const std::filesystem::path& project_dir, bool load_project,
                                  const std::vector<std::filesystem::path>& explicit_paths,

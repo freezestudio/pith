@@ -86,6 +86,9 @@ private:
 
 // 公有/内部辅助：注册工具 spec。
 int NativePlugin::register_tool_spec(const agent::Json& spec) {
+  if (!tool_capable_) {
+    return -1;
+  }
   PluginToolSpec tool;
   tool.name = spec.value("name", "");
   tool.description = spec.value("description", "");
@@ -163,6 +166,8 @@ NativePlugin::load(const PluginManifest& manifest, std::vector<std::string>& war
     return fail("插件 ABI 不兼容: " + library.native());
   }
   auto plugin = std::shared_ptr<NativePlugin>(new NativePlugin());
+  plugin->tool_capable_ = has_capability(manifest, "tool");
+  plugin->ui_capable_ = has_capability(manifest, "ui");
   plugin->handle_ = handle;
   plugin->api_ = api;
 
@@ -189,6 +194,9 @@ NativePlugin::load(const PluginManifest& manifest, std::vector<std::string>& war
 void NativePlugin::set_ui_handler(UiHandler handler) { ui_handler_ = std::move(handler); }
 
 Result<Json> NativePlugin::handle_ui(const Json& request) const {
+  if (!ui_capable_) {
+    return fail("插件未声明 ui capability");
+  }
   if (!ui_handler_) {
     return fail("UI 不可用");
   }

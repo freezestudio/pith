@@ -51,7 +51,7 @@ int main() {
   std::string manifest_text =
       R"json({"name":"native-demo","version":"1.0.0","apiVersion":1,"library":")json";
   manifest_text += NATIVE_PLUGIN_PATH;
-  manifest_text += R"json(","sha256":")json";
+  manifest_text += R"json(","capabilities":["tool","ui"],"sha256":")json";
   manifest_text += digest;
   manifest_text += R"json("})json";
   write_file(manifest, manifest_text);
@@ -94,6 +94,18 @@ int main() {
   check(bad_manager->tools().empty(), "native plugin: 哈希不匹配拒绝加载");
   check(!bad_warnings.empty(), "native plugin: 哈希错误 warning");
   bad_manager->stop();
+
+  TempDir nocap_dir;
+  const auto nocap_manifest = nocap_dir.path / "plugins" / "nocap" / "pith-plugin.json";
+  std::string nocap_text = R"json({"name":"nocap","apiVersion":1,"library":")json";
+  nocap_text += NATIVE_PLUGIN_PATH;
+  nocap_text += R"json("})json";
+  write_file(nocap_manifest, nocap_text);
+  std::vector<std::string> nocap_warnings;
+  auto nocap_manager =
+      pi::plugin::Manager::start(nocap_dir.path, {}, false, {}, true, nocap_warnings);
+  check(nocap_manager->tools().empty(), "native plugin: 未声明 tool capability 不注册");
+  nocap_manager->stop();
 
   if (g_failures != 0) {
     std::fprintf(stderr, "%d 项失败\n", g_failures);

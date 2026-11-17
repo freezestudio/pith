@@ -222,6 +222,13 @@ void PluginProcess::read_loop() {
       const std::string method = message.value("method", "");
       const auto request_id = message.find("id");
       if (method == "ui/request" && request_id != message.end() && request_id->is_number()) {
+        if (!has_capability(manifest_, "ui")) {
+          Json response = Json::object();
+          response["id"] = *request_id;
+          response["error"] = Json{{"message", "插件未声明 ui capability"}};
+          write_line(response.dump() + "\n");
+          continue;
+        }
         UiHandler handler;
         {
           std::lock_guard lock(ui_mutex_);
@@ -357,13 +364,18 @@ void Manager::stop() {
 
 void Manager::notify(std::string_view event, const Json& payload) {
   for (auto& process : processes_) {
-    process->notify_event(event, payload);
+    if (has_capability(process->manifest(), "event")) {
+      process->notify_event(event, payload);
+    }
   }
 }
 
 Result<Json> Manager::intercept_tool(std::string_view tool, const Json& arguments) {
   Json current = arguments;
   for (auto& process : processes_) {
+    if (!has_capability(process->manifest(), "tool")) {
+      continue;
+    }
     auto response = process->request(
         "tool_call", Json{{"tool", tool}, {"arguments", current}}, 2000);
     if (!response) {

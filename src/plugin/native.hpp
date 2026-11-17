@@ -46,7 +46,8 @@ private:
   void* instance_ = nullptr;
   pith_host_api_v1 host_{};
   UiHandler ui_handler_;
-  std::vector<std::string> tool_specs_;
+  bool tool_capable_ = false;
+  bool ui_capable_ = false;
   std::vector<std::shared_ptr<agent::Tool>> tools_;
 };
 

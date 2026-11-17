@@ -42,6 +42,9 @@ struct PluginDiscovery {
 // 解析单个 pith-plugin.json。
 [[nodiscard]] Result<PluginManifest> load_manifest(const std::filesystem::path& path);
 
+// capability 是否声明（tool/event/ui/fs/network）。
+[[nodiscard]] bool has_capability(const PluginManifest& manifest, std::string_view capability);
+
 // 扫描 <agent>/plugins/*、<project>/plugins/* 与显式路径。
 [[nodiscard]] PluginDiscovery discover_plugins(const std::filesystem::path& agent_dir,
                                                const std::filesystem::path& project_dir,

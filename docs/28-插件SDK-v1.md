@@ -121,6 +121,8 @@ struct pith_plugin_v1 {
   可拒绝或改写参数；超时/错误时放行。
 - 供应链：清单 `sha256` 校验 `library` 文件；`pith plugin add` 支持本地路径、
   `file://`、http(s)/git/ssh 源（`git clone --depth 1`）。
+- capability 门控：`tool` 才注册工具/参与拦截，`event` 才接收事件，
+  `ui` 才能发 UI 请求。
 - TUI 接入：`App` 设置 UI handler。
   - `confirm` 复用权限确认界面（y/N/Esc）；
   - `select` 支持 ↑/↓、Enter、Esc；
