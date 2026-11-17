@@ -1,0 +1,6 @@
+#pragma once
+
+// 由 data/models.json 生成；不要手改。
+inline constexpr const char* kBuiltinModelsJson = R"json(
+@PITH_MODELS_JSON_TEXT@
+)json";

@@ -7,8 +7,9 @@
 
 ### 来源与优先级
 
-1. 内置默认模型（DeepSeek、Claude、Gemini 及 Groq/Mistral/xAI/Ollama/Together
-   的精选目录；可在 models.json 覆盖）
+1. 内置默认模型（来自 `data/models.json`，构建时生成 C++ 字符串嵌入；
+   覆盖 DeepSeek/Claude/Gemini/Groq/Mistral/xAI/Ollama/Together/Fireworks/Cerebras；
+   可在 models.json 覆盖）
 2. `~/.pith/models.json`（或 `PITH_AGENT_DIR`）
 3. `<cwd>/.pith/models.json`（同名 provider 覆盖前者；需要项目 trust）
 

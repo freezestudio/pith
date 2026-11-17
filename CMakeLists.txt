@@ -24,6 +24,13 @@ include(cmake/Dependencies.cmake)
 include(cmake/PithModule.cmake)
 include(GNUInstallDirs)
 
+# 内置模型目录：data/models.json -> 生成的 C++ 字符串，避免运行时读文件。
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/data/models.json" PITH_MODELS_JSON_TEXT)
+configure_file(
+  "${CMAKE_CURRENT_SOURCE_DIR}/cmake/models_builtin.hpp.in"
+  "${CMAKE_CURRENT_BINARY_DIR}/generated/models_builtin.hpp"
+  @ONLY)
+
 # ---------------------------------------------------------------------------
 # 模块化 target（Phase 2）
 #
@@ -119,6 +126,8 @@ pith_add_module(pith_provider STATIC
     pith_base
     pith_protocol
   STD_PCH)
+target_include_directories(pith_provider PRIVATE
+  "${CMAKE_CURRENT_BINARY_DIR}/generated")
 
 pith_add_module(pith_tool_api STATIC
   SOURCES
