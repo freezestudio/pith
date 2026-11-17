@@ -4,7 +4,7 @@
 // print / json / rpc 三种模式共用，避免各自重复解析参数。
 
 #include "agent/loop.hpp"
-#include "cli/args.hpp"
+#include "config/options.hpp"
 #include "context/prompt.hpp"
 #include "context/resources.hpp"
 #include "context/settings.hpp"
@@ -22,7 +22,7 @@
 
 namespace pi::runtime {
 
-using cli::Options;
+using config::Options;
 
 struct Runtime {
   Runtime() = default;

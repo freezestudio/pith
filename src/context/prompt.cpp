@@ -1,5 +1,7 @@
 #include "context/prompt.hpp"
 
+#include "config/paths.hpp"
+
 #include <algorithm>
 #include <cstdlib>
 #include <fstream>
@@ -160,26 +162,6 @@ std::string render_project_context(const std::vector<ContextFile>& files) {
 
 } // namespace
 
-std::filesystem::path default_agent_dir() {
-  if (const char* env = std::getenv("PITH_AGENT_DIR"); env != nullptr && *env != '\0') {
-    return std::filesystem::path{env};
-  }
-  if (const char* home = std::getenv("HOME"); home != nullptr && *home != '\0') {
-    return std::filesystem::path{home} / ".pith";
-  }
-  return std::filesystem::path{".pith"};
-}
-
-std::filesystem::path pi_agent_dir() {
-  if (const char* env = std::getenv("PI_CODING_AGENT_DIR"); env != nullptr && *env != '\0') {
-    return std::filesystem::path{env};
-  }
-  if (const char* home = std::getenv("HOME"); home != nullptr && *home != '\0') {
-    return std::filesystem::path{home} / ".pi" / "agent";
-  }
-  return {};
-}
-
 std::vector<ContextFile> load_context_files(const std::filesystem::path& cwd,
                                             const std::filesystem::path& agent_dir,
                                             bool include_project) {
@@ -289,7 +271,7 @@ Prompt build_prompt(const PromptOptions& options) {
 
   if (options.load_context_files) {
     prompt.context_files = load_context_files(
-        options.cwd, options.agent_dir.empty() ? default_agent_dir() : options.agent_dir,
+        options.cwd, options.agent_dir.empty() ? config::default_agent_dir() : options.agent_dir,
         options.load_project_context);
     if (auto section = render_project_context(prompt.context_files); !section.empty()) {
       prompt.sections.emplace_back("project_context", std::move(section));

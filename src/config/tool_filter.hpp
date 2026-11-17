@@ -6,7 +6,7 @@
 #include <string_view>
 #include <vector>
 
-namespace pi::cli {
+namespace pi::config {
 
 struct ToolFilter {
   bool no_tools = false;
@@ -24,4 +24,4 @@ struct ToolFilter {
 // 拆分逗号列表并 trim；忽略空项。
 [[nodiscard]] std::vector<std::string> split_tool_list(std::string_view value);
 
-} // namespace pi::cli
+} // namespace pi::config

@@ -1,7 +1,7 @@
 #include "rpc/server.hpp"
 
 #include "agent/event_json.hpp"
-#include "cli/paths.hpp"
+#include "config/paths.hpp"
 #include "context/settings.hpp"
 #include "session/export_html.hpp"
 
@@ -742,7 +742,7 @@ void Server::cmd_clone(const std::string& id) {
   }
   const auto path = new_session_file();
   try {
-    cli::fork_session(session_.path(), path, meta_.cwd);
+    config::fork_session(session_.path(), path, meta_.cwd);
     session_.switch_to(path);
   } catch (const std::exception& e) {
     respond_error(id, "clone", e.what());
@@ -763,7 +763,7 @@ void Server::cmd_fork(const Json& command, const std::string& id) {
   const auto path = new_session_file();
   try {
     if (entry_id.empty()) {
-      cli::fork_session(session_.path(), path, meta_.cwd);
+      config::fork_session(session_.path(), path, meta_.cwd);
     } else {
       session_.create_branched_session(path, entry_id, meta_.cwd);
     }

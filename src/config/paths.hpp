@@ -8,7 +8,13 @@
 #include <string_view>
 #include <vector>
 
-namespace pi::cli {
+namespace pi::config {
+
+// 默认 agent 目录：$PITH_AGENT_DIR，否则 ~/.pith。
+[[nodiscard]] std::filesystem::path default_agent_dir();
+
+// pi 的 agent 目录：$PI_CODING_AGENT_DIR，否则 ~/.pi/agent；不可用返回空。
+[[nodiscard]] std::filesystem::path pi_agent_dir();
 
 [[nodiscard]] std::filesystem::path default_session_dir();
 
@@ -41,4 +47,4 @@ resolve_session_reference(const std::filesystem::path& session_dir,
 void fork_session(const std::filesystem::path& source, const std::filesystem::path& dest,
                   const std::filesystem::path& cwd);
 
-} // namespace pi::cli
+} // namespace pi::config

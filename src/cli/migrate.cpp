@@ -1,6 +1,6 @@
 #include "cli/migrate.hpp"
 
-#include "context/prompt.hpp"
+#include "config/paths.hpp"
 
 #include <filesystem>
 #include <fstream>
@@ -198,8 +198,8 @@ int run(const MigrateOptions& options) {
 
 int run_migrate_command(int argc, char** argv) {
   MigrateOptions options;
-  options.source = context::pi_agent_dir();
-  options.dest = context::default_agent_dir();
+  options.source = config::pi_agent_dir();
+  options.dest = config::default_agent_dir();
 
   for (int i = 1; i < argc; ++i) {
     const std::string arg = argv[i];

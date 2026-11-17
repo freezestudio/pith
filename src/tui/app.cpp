@@ -1,7 +1,7 @@
 #include "tui/app.hpp"
 
-#include "cli/paths.hpp"
-#include "cli/auth.hpp"
+#include "config/paths.hpp"
+#include "auth/auth.hpp"
 #include "context/compaction.hpp"
 #include "context/settings.hpp"
 #include "session/export_html.hpp"
@@ -1430,7 +1430,7 @@ void App::open_session_picker() {
   model_picker_.active = false;
   const auto session_dir = runtime_.options.session_dir.empty() ? runtime_.agent_dir / "sessions"
                                                                 : runtime_.options.session_dir;
-  auto sessions = cli::list_sessions(session_dir, runtime_.cwd);
+  auto sessions = config::list_sessions(session_dir, runtime_.cwd);
   std::reverse(sessions.begin(), sessions.end());
   session_picker_.query.clear();
   session_picker_.all_items.clear();
@@ -1960,7 +1960,7 @@ void App::open_login() {
       login_picker_.providers.push_back(info->provider);
     }
   }
-  for (const auto& provider : cli::list_auth_providers(runtime_.agent_dir)) {
+  for (const auto& provider : auth::list_auth_providers(runtime_.agent_dir)) {
     if (std::find(login_picker_.providers.begin(), login_picker_.providers.end(), provider) ==
         login_picker_.providers.end()) {
       login_picker_.providers.push_back(provider);
@@ -2026,7 +2026,7 @@ void App::save_login_key() {
     return;
   }
   std::string error;
-  if (!cli::save_auth_api_key(runtime_.agent_dir, login_picker_.provider, login_picker_.key,
+  if (!auth::save_auth_api_key(runtime_.agent_dir, login_picker_.provider, login_picker_.key,
                               error)) {
     emit_line(paint("\u2717 保存失败: " + error, c_error()));
   } else {
@@ -2043,7 +2043,7 @@ void App::save_login_key() {
 
 void App::logout_provider(const std::string& provider) {
   std::string error;
-  if (!cli::remove_auth_provider(runtime_.agent_dir, provider, error)) {
+  if (!auth::remove_auth_provider(runtime_.agent_dir, provider, error)) {
     emit_line(paint("\u2717 移除失败: " + error, c_error()));
   } else {
     emit_line(paint("\u2713 已移除 " + provider + " 凭据；执行 /reload 或重启后生效",
@@ -4536,7 +4536,7 @@ void App::submit() {
   if (command == "/sessions") {
     const auto session_dir = runtime_.options.session_dir.empty() ? runtime_.agent_dir / "sessions"
                                                                   : runtime_.options.session_dir;
-    const auto sessions = cli::list_sessions(session_dir, runtime_.cwd);
+    const auto sessions = config::list_sessions(session_dir, runtime_.cwd);
     emit_line(paint("当前目录会话（* = 当前）", c_dim()));
     std::size_t shown = 0;
     for (auto it = sessions.rbegin(); it != sessions.rend() && shown < 20; ++it, ++shown) {

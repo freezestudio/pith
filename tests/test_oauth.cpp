@@ -1,5 +1,5 @@
-#include "cli/auth.hpp"
-#include "cli/oauth.hpp"
+#include "auth/auth.hpp"
+#include "auth/oauth.hpp"
 
 #include "provider/types.hpp"
 
@@ -22,7 +22,7 @@
 
 namespace {
 
-using pi::cli::OAuthEndpoints;
+using pi::auth::OAuthEndpoints;
 using pi::provider::Json;
 
 int g_failures = 0;
@@ -185,9 +185,9 @@ void test_device_login() {
 
   bool notified = false;
   std::string error;
-  auto credential = pi::cli::login_github_copilot(
+  auto credential = pi::auth::login_github_copilot(
       local_endpoints(server.port()), 30'000,
-      [&](const pi::cli::DeviceCode& device) {
+      [&](const pi::auth::DeviceCode& device) {
         notified = device.user_code == "ABCD-1234" &&
                    device.verification_uri == "https://example.com/device";
       },
@@ -224,7 +224,7 @@ void test_login_failure() {
   });
   std::string error;
   auto credential =
-      pi::cli::login_github_copilot(local_endpoints(server.port()), 10'000, {}, false, error);
+      pi::auth::login_github_copilot(local_endpoints(server.port()), 10'000, {}, false, error);
   check(!credential.has_value(), "oauth: 拒绝登录");
   check(error.find("拒绝") != std::string::npos, "oauth: 拒绝错误信息");
 
@@ -234,7 +234,7 @@ void test_login_failure() {
       {200, R"({"error":"expired_token"})"},
   });
   error.clear();
-  credential = pi::cli::login_github_copilot(local_endpoints(bad.port()), 10'000, {}, false, error);
+  credential = pi::auth::login_github_copilot(local_endpoints(bad.port()), 10'000, {}, false, error);
   check(!credential.has_value() && error.find("过期") != std::string::npos, "oauth: 设备码过期");
 }
 
@@ -249,7 +249,7 @@ void test_refresh() {
   entry["copilotTokenUrl"] =
       "http://127.0.0.1:" + std::to_string(server.port()) + "/copilot_internal/v2/token";
   std::string error;
-  auto refreshed = pi::cli::refresh_oauth_entry("github-copilot", entry, error);
+  auto refreshed = pi::auth::refresh_oauth_entry("github-copilot", entry, error);
   check(refreshed.has_value(), "oauth: copilot 刷新");
   if (refreshed) {
     check(refreshed->value("refresh", "") == "gh-token", "oauth: 刷新保留 refresh");
@@ -267,7 +267,7 @@ void test_refresh() {
   generic_entry["tokenUrl"] = "http://127.0.0.1:" + std::to_string(generic.port()) + "/token";
   generic_entry["clientId"] = "client";
   error.clear();
-  auto generic_refreshed = pi::cli::refresh_oauth_entry("custom", generic_entry, error);
+  auto generic_refreshed = pi::auth::refresh_oauth_entry("custom", generic_entry, error);
   check(generic_refreshed.has_value(), "oauth: 通用刷新");
   if (generic_refreshed) {
     check(generic_refreshed->value("access", "") == "new-access", "oauth: 通用 access");
@@ -283,27 +283,27 @@ void test_refresh() {
   error.clear();
   Json missing = Json::object();
   missing["type"] = "oauth";
-  check(!pi::cli::refresh_oauth_entry("custom", missing, error).has_value(),
+  check(!pi::auth::refresh_oauth_entry("custom", missing, error).has_value(),
         "oauth: 缺少 refresh 报错");
 }
 
 void test_expiry_and_base_url() {
   Json entry = Json::object();
   entry["expires"] = 1'600'000'000; // 秒（2020 年）
-  check(pi::cli::credential_expires_ms(entry) == 1'600'000'000'000LL, "oauth: 秒转毫秒");
-  check(pi::cli::credential_expired(entry), "oauth: 已过期");
+  check(pi::auth::credential_expires_ms(entry) == 1'600'000'000'000LL, "oauth: 秒转毫秒");
+  check(pi::auth::credential_expired(entry), "oauth: 已过期");
   entry["expires"] = 9'999'999'999'999LL;
-  check(!pi::cli::credential_expired(entry), "oauth: 未过期");
+  check(!pi::auth::credential_expired(entry), "oauth: 未过期");
   entry["expires"] = 0;
-  check(!pi::cli::credential_expired(entry), "oauth: 无过期时间");
+  check(!pi::auth::credential_expired(entry), "oauth: 无过期时间");
 
-  check(pi::cli::copilot_base_url("x;proxy-ep=proxy.enterprise.githubcopilot.com;exp=1", "") ==
+  check(pi::auth::copilot_base_url("x;proxy-ep=proxy.enterprise.githubcopilot.com;exp=1", "") ==
             "https://api.enterprise.githubcopilot.com",
         "oauth: proxy-ep");
-  check(pi::cli::copilot_base_url("no-marker", "ghe.example.com") ==
+  check(pi::auth::copilot_base_url("no-marker", "ghe.example.com") ==
             "https://copilot-api.ghe.example.com",
         "oauth: enterprise fallback");
-  check(pi::cli::copilot_base_url("no-marker", "") == "https://api.individual.githubcopilot.com",
+  check(pi::auth::copilot_base_url("no-marker", "") == "https://api.individual.githubcopilot.com",
         "oauth: default base url");
 }
 
@@ -336,7 +336,7 @@ void test_resolve_refreshes() {
       std::to_string(server.port()) + "/token\"}}";
   write_file(dir.path / "auth.json", auth);
 
-  const auto credential = pi::cli::resolve_auth_credential(dir.path, "custom");
+  const auto credential = pi::auth::resolve_auth_credential(dir.path, "custom");
   check(credential.has_value() && credential->key == "fresh" && credential->oauth,
         "oauth: 过期自动刷新");
 

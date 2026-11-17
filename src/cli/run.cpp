@@ -2,8 +2,8 @@
 
 #include "agent/event_json.hpp"
 #include "agent/loop.hpp"
-#include "cli/file_args.hpp"
-#include "cli/paths.hpp"
+#include "config/file_args.hpp"
+#include "config/paths.hpp"
 #include "runtime/runtime.hpp"
 #include "context/prompt.hpp"
 #include "context/resources.hpp"
@@ -25,6 +25,8 @@
 #include <unistd.h>
 
 namespace pi::cli {
+
+using namespace pi::config;
 
 namespace {
 
@@ -108,7 +110,7 @@ int run_cli(const Options& options) {
     const std::filesystem::path export_agent_dir =
         options.agent_dir_set && !options.agent_dir.empty()
             ? std::filesystem::absolute(options.agent_dir)
-            : (options.compat_pi ? pi::context::pi_agent_dir() : pi::context::default_agent_dir());
+            : (options.compat_pi ? pi::config::pi_agent_dir() : pi::config::default_agent_dir());
     const std::filesystem::path export_dir =
         options.session_dir.empty() ? export_agent_dir / "sessions" : options.session_dir;
     const auto direct = options.export_input.is_absolute() ? options.export_input
@@ -165,7 +167,7 @@ int run_cli(const Options& options) {
   const std::filesystem::path agent_dir =
       options.agent_dir_set && !options.agent_dir.empty()
           ? std::filesystem::absolute(options.agent_dir)
-          : (options.compat_pi ? pi::context::pi_agent_dir() : pi::context::default_agent_dir());
+          : (options.compat_pi ? pi::config::pi_agent_dir() : pi::config::default_agent_dir());
   const std::filesystem::path project_dir = cwd / (options.compat_pi ? ".pi" : ".pith");
   const std::filesystem::path session_dir =
       options.session_dir.empty() ? agent_dir / "sessions" : options.session_dir;

@@ -1,11 +1,11 @@
-#include "cli/file_args.hpp"
+#include "config/file_args.hpp"
 
 #include <cstdlib>
 #include <fstream>
 #include <iterator>
 #include <system_error>
 
-namespace pi::cli {
+namespace pi::config {
 
 namespace {
 
@@ -89,4 +89,4 @@ std::optional<FileArgsResult> expand_file_args(const std::vector<std::string>& f
   return out;
 }
 
-} // namespace pi::cli
+} // namespace pi::config

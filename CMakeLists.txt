@@ -73,6 +73,16 @@ pith_add_module(pith_session STATIC
     nlohmann_json::nlohmann_json
   STD_PCH)
 
+pith_add_module(pith_config STATIC
+  SOURCES
+    src/config/file_args.cpp
+    src/config/paths.cpp
+    src/config/tool_filter.cpp
+  DEPS
+    pith_base
+    pith_session
+  STD_PCH)
+
 pith_add_module(pith_protocol STATIC
   SOURCES
     src/provider/types.cpp
@@ -82,6 +92,16 @@ pith_add_module(pith_protocol STATIC
     pith_base
     CURL::libcurl
     Threads::Threads
+  STD_PCH)
+
+pith_add_module(pith_auth STATIC
+  SOURCES
+    src/auth/auth.cpp
+    src/auth/oauth.cpp
+  DEPS
+    pith_base
+    pith_config
+    pith_protocol
   STD_PCH)
 
 pith_add_module(pith_provider STATIC
@@ -139,6 +159,7 @@ pith_add_module(pith_context STATIC
     src/context/transcript.cpp
   DEPS
     pith_base
+    pith_config
     pith_protocol
     pith_session
   STD_PCH)
@@ -178,15 +199,11 @@ pith_add_module(pith_extension STATIC
 pith_add_module(pith_runtime STATIC
   SOURCES
     src/runtime/runtime.cpp
-    src/cli/args.cpp
-    src/cli/auth.cpp
-    src/cli/file_args.cpp
-    src/cli/oauth.cpp
-    src/cli/paths.cpp
-    src/cli/tool_filter.cpp
   DEPS
     pith_agent
+    pith_auth
     pith_base
+    pith_config
     pith_context
     pith_extension
     pith_mcp
@@ -203,6 +220,7 @@ pith_add_module(pith_rpc STATIC
   DEPS
     pith_agent
     pith_base
+    pith_config
     pith_context
     pith_protocol
     pith_runtime
@@ -228,6 +246,7 @@ pith_add_module(pith_tui STATIC
   DEPS
     pith_agent
     pith_base
+    pith_config
     pith_context
     pith_protocol
     pith_runtime
@@ -237,6 +256,7 @@ pith_add_module(pith_tui STATIC
 
 pith_add_module(pith_cli STATIC
   SOURCES
+    src/cli/args.cpp
     src/cli/mcp_cli.cpp
     src/cli/migrate.cpp
     src/cli/run.cpp
@@ -244,11 +264,16 @@ pith_add_module(pith_cli STATIC
   DEPS
     pith_agent
     pith_async
+    pith_auth
     pith_base
+    pith_config
     pith_context
+    pith_mcp
     pith_protocol
+    pith_provider
     pith_rpc
     pith_runtime
+    pith_session
     pith_tui
   STDEXEC_PCH
   STD_PCH)
@@ -258,7 +283,9 @@ add_library(pith_core INTERFACE)
 target_link_libraries(pith_core INTERFACE
   pith_agent
   pith_async
+  pith_auth
   pith_base
+  pith_config
   pith_context
   pith_extension
   pith_mcp

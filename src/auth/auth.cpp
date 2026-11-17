@@ -1,7 +1,7 @@
-#include "cli/auth.hpp"
+#include "auth/auth.hpp"
 
-#include "cli/oauth.hpp"
-#include "context/prompt.hpp"
+#include "auth/oauth.hpp"
+#include "config/paths.hpp"
 #include "provider/types.hpp"
 
 #include <unistd.h>
@@ -14,7 +14,7 @@
 #include <system_error>
 #include <vector>
 
-namespace pi::cli {
+namespace pi::auth {
 
 namespace {
 
@@ -197,7 +197,7 @@ std::vector<std::string> list_auth_providers(const std::filesystem::path& agent_
 }
 
 int run_auth_command(int argc, char** argv) {
-  const auto agent_dir = context::default_agent_dir();
+  const auto agent_dir = config::default_agent_dir();
   const auto path = agent_dir / "auth.json";
 
   if (argc < 2 || std::string_view{argv[1]} == "--help" || std::string_view{argv[1]} == "-h") {
@@ -355,4 +355,4 @@ int run_auth_command(int argc, char** argv) {
   return 2;
 }
 
-} // namespace pi::cli
+} // namespace pi::auth

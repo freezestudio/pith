@@ -2,10 +2,10 @@
 
 // TUI 模式入口。
 
-#include "cli/args.hpp"
+#include "config/options.hpp"
 
 namespace pi::tui {
 
-int run(const cli::Options& options);
+int run(const config::Options& options);
 
 } // namespace pi::tui

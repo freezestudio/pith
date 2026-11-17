@@ -1,6 +1,6 @@
 #include "cli/args.hpp"
 
-#include "cli/tool_filter.hpp"
+#include "config/tool_filter.hpp"
 
 #include <charconv>
 #include <string>
@@ -8,6 +8,8 @@
 #include <vector>
 
 namespace pi::cli {
+
+using namespace pi::config;
 
 namespace {
 

@@ -57,11 +57,6 @@ struct Prompt {
   [[nodiscard]] const std::string* find(std::string_view name) const;
 };
 
-// ~/.pith，或环境变量 PITH_AGENT_DIR。
-[[nodiscard]] std::filesystem::path default_agent_dir();
-// pi 的 agent 目录；只在 --compat-pi / --inherit-pi-resources 时使用。
-[[nodiscard]] std::filesystem::path pi_agent_dir();
-
 // agent 目录 + cwd 祖先链的 AGENTS.override.md / AGENTS.md / CLAUDE.md。
 [[nodiscard]] std::vector<ContextFile> load_context_files(const std::filesystem::path& cwd,
                                                           const std::filesystem::path& agent_dir,

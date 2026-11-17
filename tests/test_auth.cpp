@@ -1,4 +1,4 @@
-#include "cli/auth.hpp"
+#include "auth/auth.hpp"
 
 #include "session/store.hpp"
 
@@ -53,16 +53,16 @@ void test_resolve() {
     "empty": {"type": "api_key", "key": ""}
   })json");
 
-  check(pi::cli::resolve_auth_key(dir.path, "literal").value_or("") == "literal-secret",
+  check(pi::auth::resolve_auth_key(dir.path, "literal").value_or("") == "literal-secret",
         "auth: literal");
-  check(pi::cli::resolve_auth_key(dir.path, "env").value_or("") == "env-secret", "auth: $ENV");
-  check(pi::cli::resolve_auth_key(dir.path, "braced").value_or("") == "env-secret", "auth: ${ENV}");
-  check(pi::cli::resolve_auth_key(dir.path, "dollar").value_or("") == "$literal", "auth: $$");
-  check(pi::cli::resolve_auth_key(dir.path, "plain").value_or("") == "plain-secret", "auth: plain");
-  check(pi::cli::resolve_auth_key(dir.path, "oauth").value_or("") == "oauth-secret", "auth: oauth");
-  check(!pi::cli::resolve_auth_key(dir.path, "expired").has_value(), "auth: expired oauth");
-  check(!pi::cli::resolve_auth_key(dir.path, "empty").has_value(), "auth: empty");
-  check(!pi::cli::resolve_auth_key(dir.path, "missing").has_value(), "auth: missing");
+  check(pi::auth::resolve_auth_key(dir.path, "env").value_or("") == "env-secret", "auth: $ENV");
+  check(pi::auth::resolve_auth_key(dir.path, "braced").value_or("") == "env-secret", "auth: ${ENV}");
+  check(pi::auth::resolve_auth_key(dir.path, "dollar").value_or("") == "$literal", "auth: $$");
+  check(pi::auth::resolve_auth_key(dir.path, "plain").value_or("") == "plain-secret", "auth: plain");
+  check(pi::auth::resolve_auth_key(dir.path, "oauth").value_or("") == "oauth-secret", "auth: oauth");
+  check(!pi::auth::resolve_auth_key(dir.path, "expired").has_value(), "auth: expired oauth");
+  check(!pi::auth::resolve_auth_key(dir.path, "empty").has_value(), "auth: empty");
+  check(!pi::auth::resolve_auth_key(dir.path, "missing").has_value(), "auth: missing");
   unsetenv("PITH_AUTH_TEST_KEY");
 }
 

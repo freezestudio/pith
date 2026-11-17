@@ -1,11 +1,11 @@
-#include "cli/tool_filter.hpp"
+#include "config/tool_filter.hpp"
 
 #include "base/glob.hpp"
 
 #include <algorithm>
 #include <cstddef>
 
-namespace pi::cli {
+namespace pi::config {
 
 namespace {
 
@@ -107,4 +107,4 @@ bool ToolFilter::explicitly_allowed(std::string_view name) const {
   return matched;
 }
 
-} // namespace pi::cli
+} // namespace pi::config

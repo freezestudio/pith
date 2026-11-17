@@ -1,5 +1,5 @@
 #include "cli/args.hpp"
-#include "cli/auth.hpp"
+#include "auth/auth.hpp"
 #include "cli/mcp_cli.hpp"
 #include "cli/migrate.hpp"
 #include "cli/run.hpp"
@@ -9,7 +9,7 @@
 
 int main(int argc, char** argv) {
   if (argc > 1 && std::string_view{argv[1]} == "auth") {
-    return pi::cli::run_auth_command(argc - 1, argv + 1);
+    return pi::auth::run_auth_command(argc - 1, argv + 1);
   }
   if (argc > 1 && std::string_view{argv[1]} == "mcp") {
     return pi::cli::run_mcp_command(argc - 1, argv + 1);

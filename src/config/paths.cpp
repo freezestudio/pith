@@ -1,4 +1,4 @@
-#include "cli/paths.hpp"
+#include "config/paths.hpp"
 
 #include "session/store.hpp"
 
@@ -10,7 +10,27 @@
 #include <system_error>
 #include <vector>
 
-namespace pi::cli {
+namespace pi::config {
+
+std::filesystem::path default_agent_dir() {
+  if (const char* env = std::getenv("PITH_AGENT_DIR"); env != nullptr && *env != '\0') {
+    return std::filesystem::path{env};
+  }
+  if (const char* home = std::getenv("HOME"); home != nullptr && *home != '\0') {
+    return std::filesystem::path{home} / ".pith";
+  }
+  return std::filesystem::path{".pith"};
+}
+
+std::filesystem::path pi_agent_dir() {
+  if (const char* env = std::getenv("PI_CODING_AGENT_DIR"); env != nullptr && *env != '\0') {
+    return std::filesystem::path{env};
+  }
+  if (const char* home = std::getenv("HOME"); home != nullptr && *home != '\0') {
+    return std::filesystem::path{home} / ".pi" / "agent";
+  }
+  return {};
+}
 
 namespace {
 
@@ -225,4 +245,4 @@ void fork_session(const std::filesystem::path& source, const std::filesystem::pa
   }
 }
 
-} // namespace pi::cli
+} // namespace pi::config

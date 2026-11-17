@@ -116,6 +116,8 @@ MCP 详见 `docs/17-mcp模块.md`。
 src/
 ├── base/      基础库：JSON、SSE、UTF-8、图片、glob、加密、特性宏
 ├── async/     stdexec 封装（唯一允许直接使用 stdexec 的地方）
+├── config/    运行配置：Options、路径、工具过滤、@file 展开
+├── auth/      凭据存储、OAuth 设备码与刷新
 ├── tool_api/  Tool 接口 / ToolRegistry / sandbox 声明（不依赖业务模块）
 ├── session/   JSONL 会话树
 ├── provider/  OpenAI / Anthropic / Google / Azure / Bedrock 等适配
@@ -124,9 +126,10 @@ src/
 ├── agent/     agent loop、权限、事件
 ├── mcp/       MCP 客户端
 ├── extension/ JSON 扩展与 hooks
+├── runtime/   组合根（provider/session/tools/agent 装配）
 ├── rpc/       JSONL stdio
 ├── tui/       移植自 pi 的终端框架
-└── cli/       print / json / tui / rpc 装配与子命令
+└── cli/       print / json / tui / rpc 入口与子命令
 ```
 
 CMake 模块（Phase 2）：
@@ -134,8 +137,10 @@ CMake 模块（Phase 2）：
 ```
 pith_base
  ├── pith_async
- ├── pith_protocol ── pith_provider
  ├── pith_session
+ ├── pith_config ──────────────┐
+ ├── pith_protocol ── pith_auth
+ │      └── pith_provider
  ├── pith_tool_api ── pith_tools
  ├── pith_context
  ├── pith_agent

@@ -13,7 +13,7 @@
 #include <optional>
 #include <string>
 
-namespace pi::cli {
+namespace pi::auth {
 
 struct DeviceCode {
   std::string device_code;
@@ -59,4 +59,4 @@ refresh_oauth_entry(const std::string& provider, const provider::Json& entry, st
 // 从 Copilot token 的 proxy-ep 推导 API base URL。
 [[nodiscard]] std::string copilot_base_url(const std::string& token, const std::string& enterprise);
 
-} // namespace pi::cli
+} // namespace pi::auth

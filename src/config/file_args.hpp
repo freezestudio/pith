@@ -9,7 +9,7 @@
 #include <string>
 #include <vector>
 
-namespace pi::cli {
+namespace pi::config {
 
 struct FileArgsResult {
   std::string text;
@@ -21,4 +21,4 @@ struct FileArgsResult {
                                                              const std::filesystem::path& cwd,
                                                              std::string& error);
 
-} // namespace pi::cli
+} // namespace pi::config

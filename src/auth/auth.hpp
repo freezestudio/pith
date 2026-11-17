@@ -8,7 +8,7 @@
 #include <string_view>
 #include <vector>
 
-namespace pi::cli {
+namespace pi::auth {
 
 struct AuthCredential {
   std::string key;
@@ -38,4 +38,4 @@ bool remove_auth_provider(const std::filesystem::path& agent_dir, std::string_vi
 // argv[0] == "auth"。
 int run_auth_command(int argc, char** argv);
 
-} // namespace pi::cli
+} // namespace pi::auth

@@ -1,4 +1,4 @@
-#include "cli/oauth.hpp"
+#include "auth/oauth.hpp"
 
 #include "provider/http.hpp"
 
@@ -7,7 +7,7 @@
 #include <string_view>
 #include <thread>
 
-namespace pi::cli {
+namespace pi::auth {
 
 namespace {
 
@@ -330,4 +330,4 @@ std::string copilot_base_url(const std::string& token, const std::string& enterp
   return "https://api.individual.githubcopilot.com";
 }
 
-} // namespace pi::cli
+} // namespace pi::auth

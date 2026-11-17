@@ -1,6 +1,6 @@
 #include "cli/mcp_cli.hpp"
 
-#include "context/prompt.hpp"
+#include "config/paths.hpp"
 #include "mcp/client.hpp"
 
 #include <filesystem>
@@ -10,6 +10,8 @@
 #include <system_error>
 
 namespace pi::cli {
+
+using namespace pi::config;
 
 namespace {
 
@@ -54,7 +56,7 @@ std::filesystem::path config_path(bool local) {
   if (local) {
     return std::filesystem::current_path() / ".pith" / "mcp.json";
   }
-  return context::default_agent_dir() / "mcp.json";
+  return config::default_agent_dir() / "mcp.json";
 }
 
 bool read_root(const std::filesystem::path& path, Json& out, std::string& error) {
@@ -156,7 +158,7 @@ int run_list(int argc, char** argv) {
 
   std::vector<std::string> warnings;
   const auto configs = mcp::load_all_configs(
-      context::default_agent_dir(), std::filesystem::current_path() / ".pith", warnings, true);
+      config::default_agent_dir(), std::filesystem::current_path() / ".pith", warnings, true);
   print_warnings(warnings);
 
   Json out = Json::array();
@@ -245,7 +247,7 @@ int run_tools(int argc, char** argv) {
   }
 
   std::vector<std::string> warnings;
-  const auto configs = mcp::load_configs(context::default_agent_dir(),
+  const auto configs = mcp::load_configs(config::default_agent_dir(),
                                          std::filesystem::current_path() / ".pith", warnings, true);
   print_warnings(warnings);
 
@@ -298,7 +300,7 @@ int run_resources(int argc, char** argv) {
   }
 
   std::vector<std::string> warnings;
-  const auto configs = mcp::load_configs(context::default_agent_dir(),
+  const auto configs = mcp::load_configs(config::default_agent_dir(),
                                          std::filesystem::current_path() / ".pith", warnings, true);
   print_warnings(warnings);
   int failures = 0;
@@ -366,7 +368,7 @@ int run_call(int argc, char** argv) {
   }
 
   std::vector<std::string> warnings;
-  const auto configs = mcp::load_configs(context::default_agent_dir(),
+  const auto configs = mcp::load_configs(config::default_agent_dir(),
                                          std::filesystem::current_path() / ".pith", warnings, true);
   print_warnings(warnings);
   for (const auto& config : configs) {

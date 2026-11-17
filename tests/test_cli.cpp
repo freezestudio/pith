@@ -1,8 +1,8 @@
 #include "cli/args.hpp"
-#include "cli/file_args.hpp"
+#include "config/file_args.hpp"
 #include "cli/migrate.hpp"
-#include "cli/paths.hpp"
-#include "cli/tool_filter.hpp"
+#include "config/paths.hpp"
+#include "config/tool_filter.hpp"
 #include "context/prompt.hpp"
 #include "session/store.hpp"
 #include "base/glob.hpp"
@@ -297,7 +297,7 @@ void test_file_args_expand() {
   }
 
   std::string error;
-  auto expanded = pi::cli::expand_file_args({"a.txt", "empty.txt"}, dir.path, error);
+  auto expanded = pi::config::expand_file_args({"a.txt", "empty.txt"}, dir.path, error);
   check(expanded.has_value(), "file: 展开成功");
   if (expanded.has_value()) {
     check(expanded->text.find("<file name=\"") != std::string::npos, "file: 带 file 标签");
@@ -307,23 +307,23 @@ void test_file_args_expand() {
   }
 
   error.clear();
-  expanded = pi::cli::expand_file_args({"pixel.png"}, dir.path, error);
+  expanded = pi::config::expand_file_args({"pixel.png"}, dir.path, error);
   check(expanded.has_value() && expanded->images.size() == 1 &&
             expanded->images[0].mime == "image/png" && !expanded->images[0].base64.empty(),
         "file: 图片附件");
 
   error.clear();
-  expanded = pi::cli::expand_file_args({"missing.txt"}, dir.path, error);
+  expanded = pi::config::expand_file_args({"missing.txt"}, dir.path, error);
   check(!expanded.has_value() && error.find("不存在") != std::string::npos, "file: 缺失文件报错");
 
   error.clear();
-  expanded = pi::cli::expand_file_args({"binary.bin"}, dir.path, error);
+  expanded = pi::config::expand_file_args({"binary.bin"}, dir.path, error);
   check(!expanded.has_value() && error.find("二进制") != std::string::npos, "file: 拒绝二进制");
 }
 
 void test_tool_filter() {
-  using pi::cli::split_tool_list;
-  using pi::cli::ToolFilter;
+  using pi::config::split_tool_list;
+  using pi::config::ToolFilter;
   using pi::base::glob_match;
 
   check(glob_match("read", "read"), "filter: 精确匹配");
@@ -402,17 +402,17 @@ void test_session_refs() {
   const std::string id = session.header().id;
 
   std::string error;
-  const auto by_id = pi::cli::resolve_session_reference(session_dir, cwd, id, error);
+  const auto by_id = pi::config::resolve_session_reference(session_dir, cwd, id, error);
   check(by_id && *by_id == path, "paths: 按 session id 解析");
 
-  const auto by_name = pi::cli::resolve_session_reference(session_dir, cwd, "abc123", error);
+  const auto by_name = pi::config::resolve_session_reference(session_dir, cwd, "abc123", error);
   check(by_name && *by_name == path, "paths: 按文件名子串解析");
 
-  const auto missing = pi::cli::resolve_session_reference(session_dir, cwd, "nope", error);
+  const auto missing = pi::config::resolve_session_reference(session_dir, cwd, "nope", error);
   check(!missing && !error.empty(), "paths: 找不到会话");
 
   const auto forked = root.path / "forked.jsonl";
-  pi::cli::fork_session(path, forked, (root.path / "other").native());
+  pi::config::fork_session(path, forked, (root.path / "other").native());
   auto loaded = pi::session::Session::load(forked);
   check(loaded.header().id != id, "paths: fork 新 id");
   check(loaded.header().cwd == (root.path / "other").native(), "paths: fork 新 cwd");
@@ -426,14 +426,14 @@ void test_agent_paths() {
   const std::string saved_pi = old_pi == nullptr ? "" : old_pi;
   ::setenv("PITH_AGENT_DIR", "/tmp/pith-agent-test", 1);
   ::setenv("PI_CODING_AGENT_DIR", "/tmp/pi-agent-test", 1);
-  check(pi::context::default_agent_dir() == "/tmp/pith-agent-test", "paths: PITH_AGENT_DIR");
-  check(pi::cli::default_session_dir() == "/tmp/pith-agent-test/sessions",
+  check(pi::config::default_agent_dir() == "/tmp/pith-agent-test", "paths: PITH_AGENT_DIR");
+  check(pi::config::default_session_dir() == "/tmp/pith-agent-test/sessions",
         "paths: session dir 跟随 agent");
-  check(pi::context::pi_agent_dir() == "/tmp/pi-agent-test", "paths: pi agent dir");
+  check(pi::config::pi_agent_dir() == "/tmp/pi-agent-test", "paths: pi agent dir");
   ::unsetenv("PITH_AGENT_DIR");
   const auto home = std::getenv("HOME");
   if (home != nullptr && *home != '\0') {
-    check(pi::context::default_agent_dir() == std::filesystem::path{home} / ".pith",
+    check(pi::config::default_agent_dir() == std::filesystem::path{home} / ".pith",
           "paths: 默认 ~/.pith");
   }
   if (old_pith != nullptr) {
@@ -449,15 +449,15 @@ void test_agent_paths() {
 }
 
 void test_paths() {
-  check(pi::cli::encode_cwd("/home/freeze/Codes/pith") == "--home-freeze-Codes-pith--",
+  check(pi::config::encode_cwd("/home/freeze/Codes/pith") == "--home-freeze-Codes-pith--",
         "paths: cwd 编码");
-  check(pi::cli::encode_cwd("/") == "----", "paths: 根目录编码");
+  check(pi::config::encode_cwd("/") == "----", "paths: 根目录编码");
 
   TempDir dir;
-  const auto code = pi::cli::encode_cwd("/tmp/example");
+  const auto code = pi::config::encode_cwd("/tmp/example");
   check(code == "--tmp-example--", "paths: 示例编码");
 
-  const auto new_path = pi::cli::new_session_path(dir.path, "/tmp/example");
+  const auto new_path = pi::config::new_session_path(dir.path, "/tmp/example");
   check(new_path.parent_path() == dir.path / code, "paths: 会话目录");
   check(new_path.extension() == ".jsonl", "paths: 扩展名");
 
@@ -479,15 +479,15 @@ void test_paths() {
   write_empty("2026-02-01T00-00-00-000Z_bbb.jsonl");
   write_empty("ignore.txt");
 
-  const auto all = pi::cli::list_sessions(dir.path, cwd);
+  const auto all = pi::config::list_sessions(dir.path, cwd);
   check(all.size() == 2, "paths: list_sessions 过滤扩展名");
   check(all.back().filename() == "2026-02-01T00-00-00-000Z_bbb.jsonl", "paths: 排序与最新会话");
 
-  const auto latest = pi::cli::latest_session(dir.path, cwd);
+  const auto latest = pi::config::latest_session(dir.path, cwd);
   check(latest.has_value() && latest->filename() == "2026-02-01T00-00-00-000Z_bbb.jsonl",
         "paths: latest_session");
 
-  check(!pi::cli::latest_session(dir.path, "/tmp/other").has_value(), "paths: 无会话目录返回空");
+  check(!pi::config::latest_session(dir.path, "/tmp/other").has_value(), "paths: 无会话目录返回空");
 }
 
 void write_text(const std::filesystem::path& path, std::string_view text) {

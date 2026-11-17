@@ -22,7 +22,7 @@ void on_sigint(int) {
 
 } // namespace
 
-int run(const cli::Options& options) {
+int run(const config::Options& options) {
   int exit_code = 0;
   auto runtime = pi::runtime::build_runtime(options, exit_code);
   if (!runtime) {

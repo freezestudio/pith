@@ -1,7 +1,7 @@
 #include "tui/run.hpp"
 
-#include "cli/file_args.hpp"
-#include "cli/paths.hpp"
+#include "config/file_args.hpp"
+#include "config/paths.hpp"
 #include "runtime/runtime.hpp"
 #include "tui/app.hpp"
 #include "tui/keybindings.hpp"
@@ -19,7 +19,7 @@ namespace pi::tui {
 
 namespace {
 
-Theme resolve_theme(const cli::Options& options, const runtime::Runtime& runtime) {
+Theme resolve_theme(const config::Options& options, const runtime::Runtime& runtime) {
   std::string error;
   const std::string name = !options.use_theme.empty()
                                ? options.use_theme
@@ -80,7 +80,7 @@ Theme resolve_theme(const cli::Options& options, const runtime::Runtime& runtime
   return builtin_theme(name);
 }
 
-Keybindings resolve_keybindings(const cli::Options& options, const runtime::Runtime& runtime) {
+Keybindings resolve_keybindings(const config::Options& options, const runtime::Runtime& runtime) {
   std::vector<std::string> warnings;
   Keybindings bindings =
       Keybindings::load(runtime.agent_dir, runtime.project_dir, runtime.project_trusted,
@@ -108,13 +108,13 @@ Keybindings resolve_keybindings(const cli::Options& options, const runtime::Runt
 
 } // namespace
 
-int run(const cli::Options& options) {
+int run(const config::Options& options) {
   if (!stdin_is_tty() || !stdout_is_tty()) {
     std::fprintf(stderr, "pith: TUI 需要交互式终端（stdin/stdout 都是 TTY）\n");
     return 2;
   }
 
-  cli::Options current = options;
+  config::Options current = options;
   const bool cli_model_explicit = options.model_set || options.provider_set;
   const bool cli_thinking_explicit = options.thinking_set;
   bool first = true;
@@ -142,7 +142,7 @@ int run(const cli::Options& options) {
     if (first) {
       if (!current.file_args.empty()) {
         std::string file_error;
-        auto expanded = cli::expand_file_args(current.file_args, runtime->cwd, file_error);
+        auto expanded = config::expand_file_args(current.file_args, runtime->cwd, file_error);
         if (!expanded) {
           std::fprintf(stderr, "pith: %s\n", file_error.c_str());
           return 2;
@@ -226,9 +226,9 @@ int run(const cli::Options& options) {
     } else if (request.action == App::SessionAction::Fork) {
       const auto session_dir =
           current.session_dir.empty() ? runtime->agent_dir / "sessions" : current.session_dir;
-      const auto destination = cli::new_session_path(session_dir, runtime->cwd);
+      const auto destination = config::new_session_path(session_dir, runtime->cwd);
       try {
-        cli::fork_session(runtime->session_path, destination, runtime->cwd);
+        config::fork_session(runtime->session_path, destination, runtime->cwd);
       } catch (const std::exception& e) {
         std::fprintf(stderr, "pith: fork 失败: %s\n", e.what());
         return 1;

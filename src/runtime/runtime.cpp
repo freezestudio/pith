@@ -1,8 +1,8 @@
 #include "runtime/runtime.hpp"
 
-#include "cli/auth.hpp"
-#include "cli/paths.hpp"
-#include "cli/tool_filter.hpp"
+#include "auth/auth.hpp"
+#include "config/paths.hpp"
+#include "config/tool_filter.hpp"
 #include "context/prompt.hpp"
 #include "context/settings.hpp"
 #include "context/transcript.hpp"
@@ -19,7 +19,8 @@
 
 namespace pi::runtime {
 
-using namespace pi::cli;
+using namespace pi::config;
+using namespace pi::auth;
 
 namespace {
 
@@ -237,9 +238,9 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
   if (options.agent_dir_set && !options.agent_dir.empty()) {
     runtime.agent_dir = std::filesystem::absolute(options.agent_dir);
   } else if (options.compat_pi) {
-    runtime.agent_dir = context::pi_agent_dir();
+    runtime.agent_dir = config::pi_agent_dir();
   } else {
-    runtime.agent_dir = context::default_agent_dir();
+    runtime.agent_dir = config::default_agent_dir();
     if (const char* pi_env = std::getenv("PI_CODING_AGENT_DIR");
         pi_env != nullptr && *pi_env != '\0') {
       std::fprintf(stderr,
@@ -251,7 +252,7 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
   runtime.project_dir = runtime.cwd / (options.compat_pi ? ".pi" : ".pith");
   if (!options.compat_pi && !options.agent_dir_set) {
     std::error_code hint_ec;
-    const auto pi_home = context::pi_agent_dir();
+    const auto pi_home = config::pi_agent_dir();
     if (!pi_home.empty() && std::filesystem::is_directory(pi_home, hint_ec) &&
         !std::filesystem::is_directory(runtime.agent_dir, hint_ec)) {
       std::fprintf(stderr,
@@ -358,7 +359,7 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
           ? options.inherit_pi_resources
           : (runtime.settings.loaded ? runtime.settings.inherit_pi_resources : false);
   if (runtime.inherit_pi_resources) {
-    runtime.inherit_agent_dir = context::pi_agent_dir();
+    runtime.inherit_agent_dir = config::pi_agent_dir();
     runtime.inherit_project_dir = runtime.cwd / ".pi";
   }
   runtime.project_has_local_resources = context::project_has_local_resources(
