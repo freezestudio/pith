@@ -30,8 +30,11 @@ set(PICPP_STDEXEC_DIR ""
 # stdexec 自身会通过 cmake/RAPIDS.cmake 直接下载 rapids-cmake（硬编码 github.com）。
 # 同一镜像前缀下提前指定 archive，避免 CI/受限网络卡在直连 GitHub。
 if(PICPP_GITHUB_MIRROR AND NOT rapids-cmake-url)
+  set(_rapids_cmake_direct
+      "https://github.com/rapidsai/rapids-cmake/archive/refs/heads/branch-24.02.zip")
+  # 镜像优先；镜像 429/超时时 FetchContent 会尝试第二个 URL。
   set(rapids-cmake-url
-      "${PICPP_GITHUB_MIRROR}/https://github.com/rapidsai/rapids-cmake/archive/refs/heads/branch-24.02.zip"
+      "${PICPP_GITHUB_MIRROR}/${_rapids_cmake_direct};${_rapids_cmake_direct}"
       CACHE STRING "rapids-cmake 下载地址（stdexec 依赖）")
 endif()
 
