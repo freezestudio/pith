@@ -1,3 +1,4 @@
+#include "tui/transcript_model.hpp"
 #include "tui/pickers.hpp"
 #include "tui/app_helpers.hpp"
 #include "tui/clipboard.hpp"
@@ -909,6 +910,31 @@ void test_format() {
 
 } // namespace
 
+void test_transcript_model() {
+  std::vector<std::string> lines;
+  std::string pending;
+  std::vector<std::size_t> prompts;
+  std::size_t tool_start = 0;
+  pi::tui::append_transcript(lines, pending, "a\r\nb\npart", 10, prompts, tool_start);
+  check(lines.size() == 2 && lines[0] == "a" && lines[1] == "b", "transcript: 按行追加");
+  check(pending == "part", "transcript: 保留未完成行");
+
+  pending.clear();
+  lines.clear();
+  prompts = {1, 3};
+  tool_start = 4;
+  pi::tui::append_transcript(lines, pending, "0\n1\n2\n3\n4\n5\n", 3, prompts, tool_start);
+  check(lines.size() == 3 && lines[0] == "3", "transcript: 头部裁剪");
+  check(prompts[0] == 0 && prompts[1] == 0, "transcript: prompt 行平移");
+  check(tool_start == 1, "transcript: 工具流起始行平移");
+
+  std::size_t offset = 0;
+  pi::tui::clamp_scroll(offset, 5, 2);
+  check(offset == 2, "transcript: 滚动上限");
+  pi::tui::clamp_scroll(offset, -10, 2);
+  check(offset == 0, "transcript: 滚动下限");
+}
+
 void test_picker_helpers() {
   std::size_t selected = 0;
   pi::tui::move_selection(selected, 3, -1);
@@ -954,6 +980,7 @@ void test_app_helpers() {
 }
 
 int main() {
+  test_transcript_model();
   test_picker_helpers();
   test_app_helpers();
   test_editor_basic();

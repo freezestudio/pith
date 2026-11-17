@@ -1,6 +1,7 @@
 #include "tui/app.hpp"
 
 #include "tui/app_helpers.hpp"
+#include "tui/transcript_model.hpp"
 
 #include "config/paths.hpp"
 #include "auth/auth.hpp"
@@ -716,38 +717,8 @@ void App::draw_footer() {
 }
 
 void App::append_fullscreen(std::string_view text) {
-  if (text.empty()) {
-    return;
-  }
-  fullscreen_pending_.append(text);
-  std::size_t start = 0;
-  while (true) {
-    const std::size_t newline = fullscreen_pending_.find('\n', start);
-    if (newline == std::string::npos) {
-      break;
-    }
-    std::string line = fullscreen_pending_.substr(start, newline - start);
-    if (!line.empty() && line.back() == '\r') {
-      line.pop_back();
-    }
-    fullscreen_lines_.push_back(std::move(line));
-    start = newline + 1;
-  }
-  if (start > 0) {
-    fullscreen_pending_.erase(0, start);
-  }
-  if (fullscreen_lines_.size() > kMaxTranscriptLines) {
-    const std::size_t erased = fullscreen_lines_.size() - kMaxTranscriptLines;
-    fullscreen_lines_.erase(
-        fullscreen_lines_.begin(),
-        fullscreen_lines_.begin() + static_cast<std::ptrdiff_t>(erased));
-    adjust_prompt_lines(erased);
-    if (tool_stream_start_line_ >= erased) {
-      tool_stream_start_line_ -= erased;
-    } else {
-      tool_stream_start_line_ = 0;
-    }
-  }
+  append_transcript(fullscreen_lines_, fullscreen_pending_, text, kMaxTranscriptLines,
+                    prompt_lines_, tool_stream_start_line_);
   at_line_start_ = fullscreen_pending_.empty();
 }
 
@@ -755,22 +726,10 @@ void App::scroll_fullscreen(int lines) {
   if (!fullscreen_) {
     return;
   }
-  const auto delta = static_cast<long long>(lines);
-  auto next = static_cast<long long>(scroll_offset_) + delta;
-  if (next < 0) {
-    next = 0;
-  }
-  scroll_offset_ = static_cast<std::size_t>(next);
+  clamp_scroll(scroll_offset_, lines, fullscreen_lines_.size());
 }
 
-void App::adjust_prompt_lines(std::size_t erased) {
-  if (erased == 0) {
-    return;
-  }
-  for (auto& line : prompt_lines_) {
-    line = line >= erased ? line - erased : 0;
-  }
-}
+void App::adjust_prompt_lines(std::size_t erased) { pi::tui::adjust_prompt_lines(prompt_lines_, erased); }
 
 void App::jump_prompt(int direction) {
   if (!fullscreen_ || prompt_lines_.empty()) {
