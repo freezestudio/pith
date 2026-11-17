@@ -135,6 +135,7 @@ pith_add_module(pith_plugin STATIC
   DEPS
     pith_base
     pith_tool_api
+    pith_tools
     ${CMAKE_DL_LIBS}
   STD_PCH)
 target_include_directories(pith_plugin PUBLIC
@@ -359,7 +360,7 @@ endif()
 # ---------------------------------------------------------------------------
 include(CMakePackageConfigHelpers)
 
-install(TARGETS pith_base pith_plugin pith_tool_api
+install(TARGETS pith_base pith_plugin pith_tool_api pith_tools
   EXPORT pithTargets
   ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
   LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}

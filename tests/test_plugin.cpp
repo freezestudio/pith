@@ -48,6 +48,7 @@ int main() {
     "name": "demo",
     "version": "1.0.0",
     "apiVersion": 1,
+    "sandbox": "workspace",
     "command": "demo-plugin",
     "args": ["--stdio"],
     "capabilities": ["tool", "event"],
@@ -62,6 +63,7 @@ int main() {
     check(manifest->name == "demo" && manifest->args.size() == 1, "plugin: 字段");
     check(manifest->tools.size() == 1 && manifest->tools[0].name == "demo_echo", "plugin: 工具");
     check(manifest->capabilities.size() == 2, "plugin: capabilities");
+    check(manifest->sandbox == "workspace", "plugin: sandbox");
   }
 
   write_file(dir.path / "plugins" / "bad" / "pith-plugin.json", R"json({"name":""})json");

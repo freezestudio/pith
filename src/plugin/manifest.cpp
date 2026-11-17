@@ -38,6 +38,7 @@ Result<PluginManifest> load_manifest(const std::filesystem::path& path) {
   manifest.command = root->value("command", "");
   manifest.library = root->value("library", "");
   manifest.sha256 = root->value("sha256", "");
+  manifest.sandbox = root->value("sandbox", "off");
   if (!root->contains("args") || !(*root)["args"].is_array()) {
     manifest.args.clear();
   } else {

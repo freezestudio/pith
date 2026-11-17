@@ -2,6 +2,8 @@
 
 #include "plugin/native.hpp"
 
+#include "tool_api/sandbox.hpp"
+
 #include <cerrno>
 #include <chrono>
 #include <csignal>
@@ -80,6 +82,18 @@ Result<std::shared_ptr<PluginProcess>> PluginProcess::start(const PluginManifest
   if (manifest.command.empty()) {
     return fail("插件 " + manifest.name + " 缺少 command");
   }
+  tool::SandboxConfig sandbox;
+  std::filesystem::path sandbox_temp;
+  if (manifest.sandbox == "workspace") {
+    sandbox.workspace_only = true;
+    sandbox.root = manifest.sandbox_root.empty() ? std::filesystem::current_path()
+                                                 : manifest.sandbox_root;
+    auto temp = tool::ensure_sandbox_temp_dir(sandbox);
+    if (!temp) {
+      return fail("插件沙箱临时目录创建失败: " + temp.error().message);
+    }
+    sandbox_temp = *temp;
+  }
   int in_pipe[2] = {-1, -1};
   int out_pipe[2] = {-1, -1};
   if (::pipe(in_pipe) != 0 || ::pipe(out_pipe) != 0) {
@@ -100,6 +114,21 @@ Result<std::shared_ptr<PluginProcess>> PluginProcess::start(const PluginManifest
     ::close(in_pipe[1]);
     ::close(out_pipe[0]);
     ::close(out_pipe[1]);
+    if (!sandbox_temp.empty()) {
+      const std::string tmp = sandbox_temp.native();
+      ::setenv("TMPDIR", tmp.c_str(), 1);
+      ::setenv("TMP", tmp.c_str(), 1);
+      ::setenv("TEMP", tmp.c_str(), 1);
+    }
+    if (sandbox.workspace_only) {
+      auto applied = tool::apply_bash_sandbox(sandbox);
+      if (!applied) {
+        const std::string message = "plugin sandbox: " + applied.error().message + "\n";
+        const ssize_t ignored = ::write(STDERR_FILENO, message.data(), message.size());
+        (void)ignored;
+        _exit(126);
+      }
+    }
     std::vector<std::string> args_storage;
     args_storage.push_back(manifest.command);
     for (const auto& arg : manifest.args) {
@@ -316,7 +345,8 @@ Manager::~Manager() { stop(); }
 std::shared_ptr<Manager>
 Manager::start(const std::filesystem::path& agent_dir, const std::filesystem::path& project_dir,
                bool load_project, const std::vector<std::filesystem::path>& explicit_paths,
-               bool enabled, std::vector<std::string>& warnings) {
+               bool enabled, std::vector<std::string>& warnings,
+               const std::filesystem::path& cwd) {
   auto manager = std::shared_ptr<Manager>(new Manager());
   if (!enabled) {
     return manager;
@@ -324,7 +354,12 @@ Manager::start(const std::filesystem::path& agent_dir, const std::filesystem::pa
   PluginDiscovery discovery =
       discover_plugins(agent_dir, project_dir, load_project, explicit_paths, enabled);
   warnings.insert(warnings.end(), discovery.warnings.begin(), discovery.warnings.end());
-  for (const auto& manifest : discovery.plugins) {
+  for (auto manifest : discovery.plugins) {
+    if (cwd.empty()) {
+      manifest.sandbox_root = std::filesystem::current_path();
+    } else {
+      manifest.sandbox_root = cwd;
+    }
     if (!manifest.library.empty()) {
       auto native = NativePlugin::load(manifest, warnings);
       if (!native) {

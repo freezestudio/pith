@@ -128,6 +128,9 @@ struct pith_plugin_v1 {
   TUI 在 `/new` `/fork` `/tree` 与 resume 路径发送。
 - 插件 UI 纯逻辑：`tui/plugin_ui.{hpp,cpp}`（select/input 按键状态机），
   与终端解耦并由 test_tui 覆盖。
+- 进程外沙箱：清单 `"sandbox": "workspace"` 时在子进程 exec 前应用
+  landlock（Linux）/平台能力检测，限制写路径；网络仍由 OS 权限决定。
+  native 插件为进程内加载，不受此沙箱约束。
 - RPC UI 端到端：`test_rpc` 使用阻塞输入流，验证
   `extension_ui_request` → `extension_ui_response` 的完整链路。
 - TUI UI 端到端：`scripts/smoke_plugin_ui_tmux.sh`（tmux + mock provider +

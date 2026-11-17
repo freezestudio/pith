@@ -28,6 +28,10 @@ struct PluginManifest {
   std::filesystem::path library;
   // library 的 SHA-256（十六进制）；为空表示不校验。
   std::string sha256;
+  // 进程外插件沙箱：off（默认）/ workspace（限制写路径）。
+  std::string sandbox = "off";
+  // workspace 沙箱根；由 Manager::start 注入，不写入清单。
+  std::filesystem::path sandbox_root;
   std::vector<std::string> args;
   std::vector<std::string> capabilities;
   std::vector<PluginToolSpec> tools;

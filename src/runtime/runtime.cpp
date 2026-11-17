@@ -570,7 +570,7 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
   }
   runtime.plugins = plugin::Manager::start(runtime.agent_dir, runtime.project_dir,
                                           runtime.project_trusted, plugin_paths,
-                                          options.load_plugins, warnings);
+                                          options.load_plugins, warnings, runtime.cwd);
   for (const auto& tool : runtime.plugins->tools()) {
     try {
       runtime.tools->add(tool);

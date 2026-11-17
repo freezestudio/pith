@@ -48,6 +48,7 @@ int main() {
     "command": ")json"} +
                            FAKE_PLUGIN_PATH + R"json(",
     "capabilities": ["tool", "event", "ui"],
+    "sandbox": "workspace",
     "tools": [
       {"name": "echo", "description": "Echo", "parameters": {"type": "object"}},
       {"name": "last_event", "description": "Last event", "parameters": {"type": "object"}},
