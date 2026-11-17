@@ -5,6 +5,8 @@
 
 int main() {
   std::string line;
+  std::string last_event;
+  pi::Json last_payload = pi::Json::object();
   while (std::getline(std::cin, line)) {
     if (line.empty()) {
       continue;
@@ -19,6 +21,12 @@ int main() {
     if (method == "shutdown") {
       break;
     }
+    if (method == "event") {
+      const auto params = message.value("params", pi::Json::object());
+      last_event = params.value("event", "");
+      last_payload = params.value("payload", pi::Json::object());
+      continue;
+    }
     if (!message.contains("id")) {
       continue;
     }
@@ -30,13 +38,18 @@ int main() {
     } else if (method == "tool/execute") {
       const auto params = message.value("params", pi::Json::object());
       const std::string name = params.value("name", "");
-      if (name != "echo") {
-        response["error"] = pi::Json{{"message", "unknown tool"}};
-      } else {
+      if (name == "echo") {
         const auto arguments = params.value("arguments", pi::Json::object());
         response["result"] = pi::Json{{"output", "echo: " + arguments.value("text", "")},
                                       {"isError", false},
                                       {"details", pi::Json::object()}};
+      } else if (name == "last_event") {
+        response["result"] =
+            pi::Json{{"output", last_event + " " + last_payload.dump()},
+                     {"isError", false},
+                     {"details", pi::Json::object()}};
+      } else {
+        response["error"] = pi::Json{{"message", "unknown tool"}};
       }
     } else {
       response["error"] = pi::Json{{"message", "unknown method"}};

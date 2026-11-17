@@ -689,8 +689,36 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
       agent_options.permission.rules.push_back(agent::PermissionRule{pattern, rule_mode});
     }
   }
-  agent_options.before_tool = extension::make_before_hook(extension_set.hooks, runtime.cwd);
-  agent_options.after_tool = extension::make_after_hook(extension_set.hooks, runtime.cwd);
+  auto extension_before = extension::make_before_hook(extension_set.hooks, runtime.cwd);
+  auto extension_after = extension::make_after_hook(extension_set.hooks, runtime.cwd);
+  if (runtime.plugins) {
+    const std::shared_ptr<plugin::Manager> plugins = runtime.plugins;
+    agent_options.before_tool =
+        [plugins, extension_before](const std::string& tool_name, const provider::Json& arguments)
+        -> std::optional<std::string> {
+      plugins->notify("tool_call",
+                      provider::Json{{"tool", tool_name}, {"arguments", arguments}});
+      if (extension_before) {
+        return extension_before(tool_name, arguments);
+      }
+      return std::nullopt;
+    };
+    agent_options.after_tool = [plugins, extension_after](const std::string& tool_name,
+                                                          const provider::Json& arguments,
+                                                          const agent::ToolResult& result) {
+      plugins->notify("tool_result",
+                      provider::Json{{"tool", tool_name},
+                                     {"arguments", arguments},
+                                     {"text", result.text},
+                                     {"isError", result.is_error}});
+      if (extension_after) {
+        extension_after(tool_name, arguments, result);
+      }
+    };
+  } else {
+    agent_options.before_tool = std::move(extension_before);
+    agent_options.after_tool = std::move(extension_after);
+  }
   runtime.agent_options = std::move(agent_options);
 
   return runtime;

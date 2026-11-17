@@ -48,20 +48,22 @@ int main() {
     "command": ")json"} +
                            FAKE_PLUGIN_PATH + R"json(",
     "tools": [
-      {"name": "echo", "description": "Echo", "parameters": {"type": "object"}}
+      {"name": "echo", "description": "Echo", "parameters": {"type": "object"}},
+      {"name": "last_event", "description": "Last event", "parameters": {"type": "object"}}
     ]
   })json");
 
   std::vector<std::string> warnings;
   auto manager = pi::plugin::Manager::start(dir.path, {}, false, {}, true, warnings);
   check(warnings.empty(), "plugin host: 无 warning");
-  check(manager->tools().size() == 1, "plugin host: 加载一个工具");
-  if (!manager->tools().empty()) {
-    pi::agent::ToolContext context;
-    const auto result =
-        manager->tools()[0]->execute(pi::agent::Json{{"text", "hi"}}, context);
-    check(!result.is_error && result.text == "echo: hi", "plugin host: 工具调用");
-  }
+  check(manager->tools().size() == 2, "plugin host: 加载两个工具");
+  pi::agent::ToolContext context;
+  const auto echo = manager->tools()[0]->execute(pi::agent::Json{{"text", "hi"}}, context);
+  check(!echo.is_error && echo.text == "echo: hi", "plugin host: 工具调用");
+  manager->notify("tool_call", pi::agent::Json{{"tool", "echo"}});
+  const auto event = manager->tools()[1]->execute(pi::agent::Json::object(), context);
+  check(!event.is_error && event.text.find("tool_call") != std::string::npos,
+        "plugin host: 事件转发");
   manager->stop();
   manager.reset();
 

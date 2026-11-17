@@ -179,6 +179,10 @@ void PluginProcess::notify(std::string_view method, const Json& params) {
   write_line(message.dump() + "\n");
 }
 
+void PluginProcess::notify_event(std::string_view event, const Json& payload) {
+  notify("event", Json{{"event", event}, {"payload", payload}});
+}
+
 void PluginProcess::read_loop() {
   std::string buffer;
   char chunk[4096];
@@ -303,6 +307,12 @@ void Manager::stop() {
   }
   processes_.clear();
   tools_.clear();
+}
+
+void Manager::notify(std::string_view event, const Json& payload) {
+  for (auto& process : processes_) {
+    process->notify_event(event, payload);
+  }
 }
 
 } // namespace pi::plugin

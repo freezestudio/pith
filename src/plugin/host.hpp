@@ -38,6 +38,8 @@ public:
   [[nodiscard]] Result<Json> request(std::string_view method, const Json& params,
                                      int timeout_ms = 5000);
   void notify(std::string_view method, const Json& params);
+  // 向插件发送事件通知：params = {"event":..., "payload":...}。
+  void notify_event(std::string_view event, const Json& payload);
   void stop();
 
   [[nodiscard]] const PluginManifest& manifest() const noexcept { return manifest_; }
@@ -79,6 +81,8 @@ public:
   [[nodiscard]] const std::vector<std::shared_ptr<agent::Tool>>& tools() const noexcept {
     return tools_;
   }
+  // 广播事件给所有已启动插件。
+  void notify(std::string_view event, const Json& payload);
   void stop();
 
 private:
