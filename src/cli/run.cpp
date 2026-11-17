@@ -183,7 +183,7 @@ int run_cli(const Options& options) {
   }
 
   std::string file_text;
-  std::vector<util::ImageAttachment> file_images;
+  std::vector<base::ImageAttachment> file_images;
   if (!options.file_args.empty()) {
     std::string file_error;
     auto expanded = expand_file_args(options.file_args, cwd, file_error);

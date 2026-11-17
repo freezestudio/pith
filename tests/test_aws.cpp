@@ -1,6 +1,6 @@
 #include "provider/bedrock.hpp"
-#include "util/aws_sign.hpp"
-#include "util/crypto.hpp"
+#include "base/aws_sign.hpp"
+#include "base/crypto.hpp"
 
 #include <cstdint>
 #include <cstdio>

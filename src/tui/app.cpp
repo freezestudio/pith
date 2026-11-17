@@ -9,8 +9,8 @@
 #include "tui/component.hpp"
 #include "tui/external_editor.hpp"
 #include "tui/terminal_image.hpp"
-#include "util/image.hpp"
-#include "util/utf8.hpp"
+#include "base/image.hpp"
+#include "base/utf8.hpp"
 
 #include <fcntl.h>
 #include <poll.h>
@@ -2670,7 +2670,7 @@ void App::copy_last_message() {
     // OSC 52 兜底；部分终端/tmux 需要显式开启。
     {
       std::lock_guard lock(io_);
-      std::cout << "\x1b]52;c;" << util::base64_encode(text) << '\a' << std::flush;
+      std::cout << "\x1b]52;c;" << base::base64_encode(text) << '\a' << std::flush;
     }
     emit_line(paint("\u00b7 剪贴板命令不可用，已尝试 OSC 52（" + error + "）", c_warning()));
   }
@@ -2691,7 +2691,7 @@ void App::paste_clipboard() {
       pending_images_.push_back(
           agent::Json{{"type", "image"},
                       {"mimeType", image->mime},
-                      {"data", util::base64_encode(image->bytes)},
+                      {"data", base::base64_encode(image->bytes)},
                       {"bytes", image->bytes.size()}});
       emit_line(paint("\u2713 image attached from clipboard: " + image->mime + ", " +
                           std::to_string(image->bytes.size()) + " bytes",
@@ -2750,7 +2750,7 @@ bool App::handle_dropped_paths(std::string_view text) {
       if (!std::filesystem::is_regular_file(path, ec)) {
         return false;
       }
-      if (!util::detect_image_mime(path)) {
+      if (!base::detect_image_mime(path)) {
         return false;
       }
       paths.push_back(std::move(path));
@@ -2777,7 +2777,7 @@ bool App::handle_dropped_paths(std::string_view text) {
   }
   for (const auto& path : paths) {
     std::string error;
-    const auto image = util::read_image_file(path, error);
+    const auto image = base::read_image_file(path, error);
     if (!image) {
       emit_line(paint("\u2717 " + error, c_error()));
       ensure_blank_line();
@@ -3147,7 +3147,7 @@ void App::copy_selection() {
   } else {
     {
       std::lock_guard lock(io_);
-      std::cout << "\x1b]52;c;" << util::base64_encode(text) << '\a' << std::flush;
+      std::cout << "\x1b]52;c;" << base::base64_encode(text) << '\a' << std::flush;
     }
     emit_line(paint("\u00b7 剪贴板命令不可用，已尝试 OSC 52（" + error + "）", c_warning()));
   }
@@ -4153,7 +4153,7 @@ void App::submit() {
         path = cwd_ / path;
       }
       std::string error;
-      const auto image = util::read_image_file(path, error);
+      const auto image = base::read_image_file(path, error);
       if (!image) {
         emit_line(paint("\u2717 " + error, c_error()));
       } else {

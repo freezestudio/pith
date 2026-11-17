@@ -6,7 +6,8 @@
 // Messages 两种实现各自负责请求编码与流式解码，最终都产出 ChatResult，
 // 并可直接转成 pi 会话格式的 assistant message。
 
-#include <nlohmann/json.hpp>
+#include "base/json.hpp"
+#include "base/tool_spec.hpp"
 
 #include <atomic>
 #include <cstdint>
@@ -19,7 +20,8 @@
 
 namespace pi::provider {
 
-using Json = nlohmann::ordered_json;
+using Json = ::pi::Json;
+using ToolSpec = ::pi::ToolSpec;
 
 // prompt cache 保留档位。None 表示不发送缓存控制；Long 使用 provider 的 1h TTL。
 enum class CacheRetention { None, Short, Long };
@@ -56,12 +58,6 @@ void apply_cost(Usage& usage, const CostRates& rates);
 
 // pi 会话格式的 usage 对象（token + cost 明细）。
 [[nodiscard]] Json usage_to_json(const Usage& usage);
-
-struct ToolSpec {
-  std::string name;
-  std::string description;
-  Json parameters = Json::object();
-};
 
 struct ToolCall {
   int index = 0;

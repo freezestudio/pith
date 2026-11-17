@@ -1,6 +1,6 @@
 #include "agent/permission.hpp"
 
-#include "util/glob.hpp"
+#include "base/glob.hpp"
 
 namespace pi::agent {
 
@@ -11,7 +11,7 @@ PermissionMode PermissionPolicy::resolve(std::string_view tool,
     matched_pattern->clear();
   }
   for (const auto& rule : rules) {
-    if (rule.pattern.empty() || !pi::util::glob_match(rule.pattern, tool)) {
+    if (rule.pattern.empty() || !pi::base::glob_match(rule.pattern, tool)) {
       continue;
     }
     mode = rule.mode;

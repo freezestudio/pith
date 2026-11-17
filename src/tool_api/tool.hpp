@@ -5,8 +5,9 @@
 // agent loop 只依赖这个抽象；具体工具（bash/read/write/...）在
 // src/tool/ 下实现并注册。工具永远拿到"不可信参数"，必须自行校验。
 
-#include "provider/types.hpp"
-#include "tool/sandbox.hpp"
+#include "base/json.hpp"
+#include "base/tool_spec.hpp"
+#include "tool_api/sandbox.hpp"
 
 #include <atomic>
 #include <cstdint>
@@ -23,7 +24,7 @@
 
 namespace pi::agent {
 
-using Json = provider::Json;
+using Json = pi::Json;
 
 class ToolRegistry;
 
@@ -125,9 +126,9 @@ public:
 
   [[nodiscard]] Tool* find(std::string_view name);
   // 发给模型的工具（活跃且 available）。
-  [[nodiscard]] std::vector<provider::ToolSpec> specs() const;
+  [[nodiscard]] std::vector<ToolSpec> specs() const;
   // 全部已注册工具（用于 /tools、诊断）。
-  [[nodiscard]] std::vector<provider::ToolSpec> all_specs() const;
+  [[nodiscard]] std::vector<ToolSpec> all_specs() const;
   [[nodiscard]] std::vector<const Tool*> all_tools() const;
   // 未激活、等待 tool_search 加载的工具。
   [[nodiscard]] std::vector<Tool*> deferred_tools() const;

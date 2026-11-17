@@ -74,6 +74,7 @@ PITH_LIVE_TESTS=1 DEEPSEEK_API_KEY=... ./build/tests/test_tool
 ./scripts/ci.sh
 PICPP_CI_STDS=23 ./scripts/ci.sh            # 只跑 C++23
 PICPP_WERROR=1 ./scripts/ci.sh              # 告警视为错误
+PICPP_CI_SANITIZE=1 ./scripts/ci.sh         # ASan + UBSan（建议只跑 C++23）
 PICPP_STDEXEC_DIR=/path/to/stdexec ./scripts/ci.sh
 ```
 
@@ -113,20 +114,37 @@ MCP 详见 `docs/17-mcp模块.md`。
 
 ```
 src/
+├── base/      基础库：JSON、SSE、UTF-8、图片、glob、加密、特性宏
 ├── async/     stdexec 封装（唯一允许直接使用 stdexec 的地方）
-├── util/      SSE、UTF-8、JSON、文件系统
+├── tool_api/  Tool 接口 / ToolRegistry / sandbox 声明（不依赖业务模块）
 ├── session/   JSONL 会话树
-├── provider/  OpenAI / Anthropic / llama.cpp
-├── tool/      工具注册表与实现
-├── context/   system prompt、AGENTS.md、compaction
+├── provider/  OpenAI / Anthropic / Google / Azure / Bedrock 等适配
+├── tool/      内置工具实现（read/write/edit/bash/grep/find/ls/tool_search）
+├── context/   system prompt、AGENTS.md、compaction、settings
+├── agent/     agent loop、权限、事件
+├── mcp/       MCP 客户端
+├── extension/ JSON 扩展与 hooks
 ├── rpc/       JSONL stdio
 ├── tui/       移植自 pi 的终端框架
-└── cli/       print / json 模式
+└── cli/       print / json / tui / rpc 装配与子命令
 ```
+
+CMake 模块（Phase 1）：
+
+```
+pith_base -> pith_async
+          -> pith_tool_api
+          -> pith_core（其余业务模块）
+          -> pith（可执行文件）
+```
+
+- 低层模块由 `scripts/check_boundaries.sh` 检查，CI 会执行。
+- `pith_base` 与 `pith_tool_api` 支持 `cmake --install` 与 `find_package(pith)`。
 
 ## 约束
 
 - `stdexec` 类型不跨头文件边界；业务层用普通类型或 `exec::any_sender_of`。
 - TUI 渲染循环不使用 stdexec。
+- `base` / `async` / `tool_api` 不允许 include 上层业务模块。
 - 所有外部输入（模型输出、MCP、文件）按不可信处理。
 - 工具执行默认沙箱化（后续接入 landlock/seccomp）。

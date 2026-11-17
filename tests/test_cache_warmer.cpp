@@ -1,5 +1,5 @@
 #include "agent/loop.hpp"
-#include "agent/tool.hpp"
+#include "tool_api/tool.hpp"
 #include "context/cache_warmer.hpp"
 #include "provider/types.hpp"
 #include "session/store.hpp"

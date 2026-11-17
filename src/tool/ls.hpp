@@ -3,7 +3,7 @@
 // ls：列出目录内容（含点文件），目录带 '/' 后缀，按名称忽略大小写排序。
 // 默认 500 条 / 50 KiB 上限。
 
-#include "agent/tool.hpp"
+#include "tool_api/tool.hpp"
 
 namespace pi::tool {
 

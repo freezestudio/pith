@@ -1,5 +1,5 @@
 #include "agent/loop.hpp"
-#include "agent/tool.hpp"
+#include "tool_api/tool.hpp"
 #include "provider/openai.hpp"
 #include "session/store.hpp"
 #include "tool/bash.hpp"
@@ -12,7 +12,7 @@
 #include "tool/grep.hpp"
 #include "tool/ls.hpp"
 #include "tool/read.hpp"
-#include "tool/sandbox.hpp"
+#include "tool_api/sandbox.hpp"
 #include "tool/tool_search.hpp"
 #include "tool/write.hpp"
 

@@ -1,7 +1,7 @@
 #include "tool/read.hpp"
 
 #include "tool/fs.hpp"
-#include "util/image.hpp"
+#include "base/image.hpp"
 
 #include <algorithm>
 #include <cstddef>
@@ -39,9 +39,9 @@ agent::ToolResult ReadTool::execute(const agent::Json& arguments,
 
   const auto path = resolve_path(raw_path, context.cwd);
 
-  if (util::detect_image_mime(path).has_value()) {
+  if (base::detect_image_mime(path).has_value()) {
     std::string image_error;
-    const auto image = util::read_image_file(path, image_error);
+    const auto image = base::read_image_file(path, image_error);
     if (!image.has_value()) {
       return agent::ToolResult{image_error, true, agent::Json::object()};
     }

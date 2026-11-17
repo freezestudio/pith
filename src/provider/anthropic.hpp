@@ -7,7 +7,7 @@
 // 思考：thinking_delta + signature_delta；工具：tool_use + input_json_delta
 
 #include "provider/types.hpp"
-#include "util/sse.hpp"
+#include "base/sse.hpp"
 
 #include <string>
 #include <string_view>

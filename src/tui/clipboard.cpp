@@ -1,6 +1,6 @@
 #include "tui/clipboard.hpp"
 
-#include "util/image.hpp"
+#include "base/image.hpp"
 
 #include <sys/wait.h>
 
@@ -89,7 +89,7 @@ std::optional<ClipboardImage> read_clipboard_image(std::string& error) {
     if (!run_capture(command, bytes)) {
       continue;
     }
-    if (auto mime = pi::util::detect_image_mime_bytes(bytes)) {
+    if (auto mime = pi::base::detect_image_mime_bytes(bytes)) {
       return ClipboardImage{*mime, std::move(bytes)};
     }
   }

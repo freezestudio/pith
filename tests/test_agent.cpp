@@ -1,6 +1,6 @@
 #include "agent/event_json.hpp"
 #include "agent/loop.hpp"
-#include "agent/tool.hpp"
+#include "tool_api/tool.hpp"
 #include "provider/types.hpp"
 #include "session/store.hpp"
 #include "tool/tool_search.hpp"

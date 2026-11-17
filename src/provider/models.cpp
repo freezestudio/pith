@@ -1,7 +1,7 @@
 #include "provider/models.hpp"
 
 #include "provider/types.hpp"
-#include "util/glob.hpp"
+#include "base/glob.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -369,8 +369,8 @@ ModelRegistry::match_patterns(const std::vector<std::string>& patterns) const {
       if (pattern.empty()) {
         continue;
       }
-      if (pi::util::glob_match(pattern, full) || pi::util::glob_match(pattern, model.id) ||
-          pi::util::glob_match(pattern, model.name)) {
+      if (pi::base::glob_match(pattern, full) || pi::base::glob_match(pattern, model.id) ||
+          pi::base::glob_match(pattern, model.name)) {
         matched = true;
         break;
       }

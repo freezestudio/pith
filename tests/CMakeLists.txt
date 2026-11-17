@@ -1,9 +1,13 @@
+add_executable(test_base test_base.cpp)
+target_link_libraries(test_base PRIVATE pith_base)
+add_test(NAME base COMMAND test_base)
+
 add_executable(test_sse test_sse.cpp)
-target_link_libraries(test_sse PRIVATE pi_core)
+target_link_libraries(test_sse PRIVATE pith_base)
 add_test(NAME sse COMMAND test_sse)
 
 add_executable(test_utf8 test_utf8.cpp)
-target_link_libraries(test_utf8 PRIVATE pi_core)
+target_link_libraries(test_utf8 PRIVATE pith_base)
 add_test(NAME utf8 COMMAND test_utf8)
 
 add_executable(test_session test_session.cpp)
@@ -58,7 +62,7 @@ add_executable(fake_mcp_server fake_mcp_server.cpp)
 target_link_libraries(fake_mcp_server PRIVATE pi_core)
 
 add_executable(test_aws test_aws.cpp)
-target_link_libraries(test_aws PRIVATE pi_core)
+target_link_libraries(test_aws PRIVATE pith_core)
 add_test(NAME aws COMMAND test_aws)
 
 add_executable(test_mcp test_mcp.cpp)

@@ -2,7 +2,7 @@
 
 #include "provider/http.hpp"
 #include "provider/retry.hpp"
-#include "util/sse.hpp"
+#include "base/sse.hpp"
 
 #include <fcntl.h>
 #include <signal.h>

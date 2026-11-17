@@ -4,8 +4,8 @@
 
 #include <string_view>
 
-namespace pi::util {
+namespace pi::base {
 
 [[nodiscard]] bool glob_match(std::string_view pattern, std::string_view text);
 
-} // namespace pi::util
+} // namespace pi::base

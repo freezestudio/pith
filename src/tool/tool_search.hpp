@@ -4,7 +4,7 @@
 //
 // 只在存在 deferred 工具时出现在请求中；激活结果在下一轮请求生效。
 
-#include "agent/tool.hpp"
+#include "tool_api/tool.hpp"
 
 #include <memory>
 

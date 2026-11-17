@@ -3,7 +3,7 @@
 // edit：按 oldText/newText 精确替换，支持一次多个块。
 // 每块必须在文件中唯一匹配，避免误改。
 
-#include "agent/tool.hpp"
+#include "tool_api/tool.hpp"
 
 namespace pi::tool {
 

@@ -3,7 +3,7 @@
 // read：读取文本文件，支持 offset/limit（1-based 行号）。
 // 行为对齐 pi：输出原始文本、无行号；截断时提示继续读取的位置。
 
-#include "agent/tool.hpp"
+#include "tool_api/tool.hpp"
 
 namespace pi::tool {
 

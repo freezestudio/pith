@@ -1,4 +1,4 @@
-#include "agent/tool.hpp"
+#include "tool_api/tool.hpp"
 
 #include <stdexcept>
 #include <utility>
@@ -7,8 +7,8 @@ namespace pi::agent {
 
 namespace {
 
-provider::ToolSpec make_spec(const Tool& tool) {
-  provider::ToolSpec spec;
+ToolSpec make_spec(const Tool& tool) {
+  ToolSpec spec;
   spec.name = std::string{tool.name()};
   spec.description = std::string{tool.description()};
   spec.parameters = tool.parameters();
@@ -72,13 +72,13 @@ Tool* ToolRegistry::find(std::string_view name) {
   return tools_[it->second].get();
 }
 
-std::vector<provider::ToolSpec> ToolRegistry::specs() const {
+std::vector<ToolSpec> ToolRegistry::specs() const {
   std::unordered_set<std::string> active;
   {
     std::lock_guard lock(active_mutex_);
     active = active_;
   }
-  std::vector<provider::ToolSpec> out;
+  std::vector<ToolSpec> out;
   out.reserve(active.size());
   for (const auto& tool : tools_) {
     if (!active.contains(std::string{tool->name()}) || !tool->available()) {
@@ -89,8 +89,8 @@ std::vector<provider::ToolSpec> ToolRegistry::specs() const {
   return out;
 }
 
-std::vector<provider::ToolSpec> ToolRegistry::all_specs() const {
-  std::vector<provider::ToolSpec> out;
+std::vector<ToolSpec> ToolRegistry::all_specs() const {
+  std::vector<ToolSpec> out;
   out.reserve(tools_.size());
   for (const auto& tool : tools_) {
     out.push_back(make_spec(*tool));

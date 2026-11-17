@@ -5,7 +5,7 @@
 // 支持 mcp.json 的 stdio server（command/args/env），实现 initialize、
 // tools/list、tools/call；HTTP server 暂不支持，会打印警告并跳过。
 
-#include "agent/tool.hpp"
+#include "tool_api/tool.hpp"
 
 #include <sys/types.h>
 

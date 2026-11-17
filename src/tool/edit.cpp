@@ -2,9 +2,9 @@
 
 #include "tool/diff.hpp"
 #include "tool/fs.hpp"
-#include "tool/sandbox.hpp"
+#include "tool_api/sandbox.hpp"
 
-#include "util/utf8.hpp"
+#include "base/utf8.hpp"
 
 #include <algorithm>
 #include <cstddef>

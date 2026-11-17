@@ -5,7 +5,7 @@
 #include "cli/tool_filter.hpp"
 #include "context/prompt.hpp"
 #include "session/store.hpp"
-#include "util/glob.hpp"
+#include "base/glob.hpp"
 
 #include <cstdio>
 #include <cstdlib>
@@ -324,7 +324,7 @@ void test_file_args_expand() {
 void test_tool_filter() {
   using pi::cli::split_tool_list;
   using pi::cli::ToolFilter;
-  using pi::util::glob_match;
+  using pi::base::glob_match;
 
   check(glob_match("read", "read"), "filter: 精确匹配");
   check(!glob_match("read", "write"), "filter: 不匹配");

@@ -1,6 +1,6 @@
-#include "util/aws_sign.hpp"
+#include "base/aws_sign.hpp"
 
-#include "util/crypto.hpp"
+#include "base/crypto.hpp"
 
 #include <algorithm>
 #include <chrono>

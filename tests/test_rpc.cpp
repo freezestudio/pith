@@ -1,5 +1,5 @@
 #include "agent/loop.hpp"
-#include "agent/tool.hpp"
+#include "tool_api/tool.hpp"
 #include "rpc/server.hpp"
 #include "session/store.hpp"
 

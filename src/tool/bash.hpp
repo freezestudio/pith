@@ -3,7 +3,7 @@
 // bash：在 cwd 下执行 shell 命令，捕获 stdout+stderr。
 // 输出超过 64 KiB 时保留首尾并写入完整日志；超时杀进程组。
 
-#include "agent/tool.hpp"
+#include "tool_api/tool.hpp"
 
 namespace pi::tool {
 

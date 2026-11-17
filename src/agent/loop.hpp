@@ -13,7 +13,7 @@
 // steer()/follow_up()/abort() 可从其他线程调用。
 
 #include "agent/permission.hpp"
-#include "agent/tool.hpp"
+#include "tool_api/tool.hpp"
 #include "context/cache_warmer.hpp"
 #include "context/compaction.hpp"
 #include "provider/provider.hpp"

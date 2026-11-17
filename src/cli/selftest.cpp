@@ -1,8 +1,8 @@
 #include "cli/run.hpp"
 
 #include "async/runtime.hpp"
-#include "util/sse.hpp"
-#include "util/utf8.hpp"
+#include "base/sse.hpp"
+#include "base/utf8.hpp"
 
 #include <chrono>
 #include <cstdio>

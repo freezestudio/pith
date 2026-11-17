@@ -4,7 +4,7 @@
 //
 // 与原生 pi 的 TS 扩展不同，这里用外部命令实现，便于 C++ harness 直接集成。
 
-#include "agent/tool.hpp"
+#include "tool_api/tool.hpp"
 #include "provider/types.hpp"
 
 #include <filesystem>

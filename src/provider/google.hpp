@@ -7,7 +7,7 @@
 // 工具：functionCall/functionResponse，无增量参数。
 
 #include "provider/types.hpp"
-#include "util/sse.hpp"
+#include "base/sse.hpp"
 
 #include <string_view>
 

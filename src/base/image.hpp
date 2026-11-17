@@ -8,7 +8,7 @@
 #include <string>
 #include <string_view>
 
-namespace pi::util {
+namespace pi::base {
 
 struct ImageAttachment {
   std::string mime;
@@ -29,4 +29,4 @@ struct ImageAttachment {
 read_image_file(const std::filesystem::path& path, std::string& error,
                 std::size_t max_bytes = 8 * 1024 * 1024);
 
-} // namespace pi::util
+} // namespace pi::base

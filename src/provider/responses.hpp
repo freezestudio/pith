@@ -3,7 +3,7 @@
 // OpenAI Responses API（/v1/responses，SSE 事件流）。
 
 #include "provider/types.hpp"
-#include "util/sse.hpp"
+#include "base/sse.hpp"
 
 #include <string_view>
 #include <unordered_map>

@@ -3,7 +3,7 @@
 // find：按 glob 匹配文件与目录，输出相对搜索根的路径（POSIX 分隔符）。
 // 遵循 .gitignore；默认 1000 条 / 50 KiB 上限。
 
-#include "agent/tool.hpp"
+#include "tool_api/tool.hpp"
 
 namespace pi::tool {
 

@@ -1,7 +1,7 @@
 #include "tui/keybindings.hpp"
 
 #include "provider/types.hpp"
-#include "util/utf8.hpp"
+#include "base/utf8.hpp"
 
 #include <algorithm>
 #include <cctype>

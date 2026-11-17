@@ -52,12 +52,12 @@ std::optional<FileArgsResult> expand_file_args(const std::vector<std::string>& f
     if (size == 0) {
       continue;
     }
-    if (util::detect_image_mime(absolute).has_value()) {
+    if (base::detect_image_mime(absolute).has_value()) {
       if (out.images.size() >= 8) {
         error = "一次最多附加 8 张图片";
         return std::nullopt;
       }
-      auto image = util::read_image_file(absolute, error);
+      auto image = base::read_image_file(absolute, error);
       if (!image) {
         return std::nullopt;
       }

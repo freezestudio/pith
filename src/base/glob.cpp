@@ -1,8 +1,8 @@
-#include "util/glob.hpp"
+#include "base/glob.hpp"
 
 #include <cstddef>
 
-namespace pi::util {
+namespace pi::base {
 
 bool glob_match(std::string_view pattern, std::string_view text) {
   std::size_t p = 0;
@@ -29,4 +29,4 @@ bool glob_match(std::string_view pattern, std::string_view text) {
   return p == pattern.size();
 }
 
-} // namespace pi::util
+} // namespace pi::base

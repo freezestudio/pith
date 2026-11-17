@@ -1,4 +1,4 @@
-#include "agent/tool.hpp"
+#include "tool_api/tool.hpp"
 #include "mcp/client.hpp"
 
 #include <arpa/inet.h>

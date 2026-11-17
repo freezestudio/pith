@@ -1,4 +1,4 @@
-#include "util/image.hpp"
+#include "base/image.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -6,7 +6,7 @@
 #include <iterator>
 #include <system_error>
 
-namespace pi::util {
+namespace pi::base {
 
 namespace {
 
@@ -151,4 +151,4 @@ std::optional<ImageAttachment> read_image_file(const std::filesystem::path& path
   return attachment;
 }
 
-} // namespace pi::util
+} // namespace pi::base

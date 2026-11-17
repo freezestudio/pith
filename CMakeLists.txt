@@ -21,13 +21,49 @@ option(PICPP_WERROR "警告视为错误" OFF)
 option(PICPP_STATIC_RUNTIME "静态链接 libstdc++/libgcc（发布产物用）" OFF)
 
 include(cmake/Dependencies.cmake)
+include(cmake/PithModule.cmake)
+include(GNUInstallDirs)
 
-add_library(pi_core STATIC
+# ---------------------------------------------------------------------------
+# 模块化 target（Phase 1）
+#
+# 依赖方向：
+#   pith_base <- pith_async
+#   pith_base <- pith_tool_api
+#   pith_base/pith_async/pith_tool_api <- pith_core（其余业务模块）
+# ---------------------------------------------------------------------------
+pith_add_module(pith_base STATIC
+  SOURCES
+    src/base/aws_sign.cpp
+    src/base/crypto.cpp
+    src/base/glob.cpp
+    src/base/image.cpp
+    src/base/sse.cpp
+    src/base/utf8.cpp
+  DEPS
+    nlohmann_json::nlohmann_json
+  STD_PCH)
+
+pith_add_module(pith_async STATIC
+  SOURCES
+    src/async/runtime.cpp
+  DEPS
+    STDEXEC::stdexec
+    Threads::Threads
+  STDEXEC_PCH)
+
+pith_add_module(pith_tool_api STATIC
+  SOURCES
+    src/tool_api/tool.cpp
+  DEPS
+    pith_base
+  STD_PCH)
+
+pith_add_module(pith_core STATIC
+  SOURCES
   src/agent/event_json.cpp
   src/agent/loop.cpp
   src/agent/permission.cpp
-  src/agent/tool.cpp
-  src/async/runtime.cpp
   src/cli/args.cpp
   src/cli/auth.cpp
   src/cli/file_args.cpp
@@ -92,48 +128,64 @@ add_library(pi_core STATIC
   src/tui/terminal.cpp
   src/tui/terminal_image.cpp
   src/tui/theme.cpp
-  src/util/aws_sign.cpp
-  src/util/crypto.cpp
-  src/util/glob.cpp
-  src/util/image.cpp
-  src/util/sse.cpp
-  src/util/utf8.cpp)
-
-target_include_directories(pi_core PUBLIC src)
-
-target_link_libraries(pi_core
-  PUBLIC
+  DEPS
+    pith_base
+    pith_async
+    pith_tool_api
     STDEXEC::stdexec
     CURL::libcurl
     nlohmann_json::nlohmann_json
-    Threads::Threads)
+    Threads::Threads
+  STDEXEC_PCH
+  STD_PCH)
 
-target_compile_options(pi_core PRIVATE
-  -Wall -Wextra -Wpedantic -Wshadow)
-
-if(PICPP_WERROR)
-  target_compile_options(pi_core PRIVATE -Werror)
-endif()
-
-# stdexec 模板实例化很重，必须用 PCH 摊薄（实测可省 60%+ 编译时间）
-target_precompile_headers(pi_core PRIVATE
-  <stdexec/execution.hpp>
-  <exec/static_thread_pool.hpp>
-  <string>
-  <string_view>
-  <vector>
-  <optional>
-  <functional>
-  <future>
-  <thread>
-  <cstdint>)
+# 兼容别名：旧脚本/测试仍引用 pi_core。
+add_library(pi_core INTERFACE)
+target_link_libraries(pi_core INTERFACE pith_core)
 
 add_executable(pith src/main.cpp)
-target_link_libraries(pith PRIVATE pi_core)
+target_link_libraries(pith PRIVATE pith_core)
 
 if(PICPP_STATIC_RUNTIME AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
   target_link_options(pith PRIVATE -static-libstdc++ -static-libgcc)
 endif()
+
+# ---------------------------------------------------------------------------
+# 安装/导出：为嵌入和后续插件 SDK 提供 find_package(pith)。
+# 公共头暂按现有 src 布局安装；Phase 2 会收敛到 include/pith。
+# ---------------------------------------------------------------------------
+include(CMakePackageConfigHelpers)
+
+install(TARGETS pith_base pith_tool_api
+  EXPORT pithTargets
+  ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+  LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+  RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+
+install(TARGETS pith RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+
+install(DIRECTORY src/
+  DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/pith
+  FILES_MATCHING PATTERN "*.hpp")
+
+install(EXPORT pithTargets
+  NAMESPACE pith::
+  DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/pith)
+
+configure_package_config_file(
+  cmake/pithConfig.cmake.in
+  ${CMAKE_CURRENT_BINARY_DIR}/pithConfig.cmake
+  INSTALL_DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/pith)
+
+write_basic_package_version_file(
+  ${CMAKE_CURRENT_BINARY_DIR}/pithConfigVersion.cmake
+  VERSION ${PROJECT_VERSION}
+  COMPATIBILITY SameMajorVersion)
+
+install(FILES
+  ${CMAKE_CURRENT_BINARY_DIR}/pithConfig.cmake
+  ${CMAKE_CURRENT_BINARY_DIR}/pithConfigVersion.cmake
+  DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/pith)
 
 if(PICPP_BUILD_TESTS)
   enable_testing()

@@ -7,7 +7,7 @@
 // 思考：delta.reasoning_content；工具：delta.tool_calls 增量分片
 
 #include "provider/types.hpp"
-#include "util/sse.hpp"
+#include "base/sse.hpp"
 
 #include <string>
 #include <string_view>

@@ -2,7 +2,7 @@
 
 // 内置工具注册。agent 只需调用一次。
 
-#include "agent/tool.hpp"
+#include "tool_api/tool.hpp"
 
 namespace pi::tool {
 

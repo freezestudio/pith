@@ -1,6 +1,6 @@
 #include "tool/tool_search.hpp"
 
-#include "util/utf8.hpp"
+#include "base/utf8.hpp"
 
 #include <algorithm>
 #include <cctype>

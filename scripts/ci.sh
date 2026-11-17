@@ -28,8 +28,16 @@ fi
 if [[ "${PICPP_WERROR:-0}" == "1" ]]; then
   cmake_args+=(-DPICPP_WERROR=ON)
 fi
+if [[ "${PICPP_CI_SANITIZE:-0}" == "1" ]]; then
+  cmake_args+=(
+    "-DCMAKE_CXX_FLAGS=-fsanitize=address,undefined -fno-omit-frame-pointer"
+    "-DCMAKE_EXE_LINKER_FLAGS=-fsanitize=address,undefined")
+fi
 
 mkdir -p "$build_root"
+
+echo "== boundary check =="
+"$root/scripts/check_boundaries.sh"
 
 for std in $stds; do
   dir="$build_root/build-c++$std"

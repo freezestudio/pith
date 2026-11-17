@@ -1,6 +1,6 @@
 #include "cli/tool_filter.hpp"
 
-#include "util/glob.hpp"
+#include "base/glob.hpp"
 
 #include <algorithm>
 #include <cstddef>
@@ -64,7 +64,7 @@ bool ToolFilter::allowed(std::string_view name) const {
         if (!entry.empty() && entry.rfind("mcp__", 0) == 0) {
           keep_mcp = false;
         }
-        if (pi::util::glob_match(strip_sign(entry), name)) {
+        if (pi::base::glob_match(strip_sign(entry), name)) {
           matched = true;
         }
       }
@@ -74,7 +74,7 @@ bool ToolFilter::allowed(std::string_view name) const {
         if (!signed_entry(entry)) {
           continue;
         }
-        if (pi::util::glob_match(entry.substr(1), name)) {
+        if (pi::base::glob_match(entry.substr(1), name)) {
           enabled = entry.front() == '+';
         }
       }
@@ -82,7 +82,7 @@ bool ToolFilter::allowed(std::string_view name) const {
   }
 
   for (const auto& entry : exclude) {
-    if (pi::util::glob_match(entry, name)) {
+    if (pi::base::glob_match(entry, name)) {
       return false;
     }
   }
@@ -96,7 +96,7 @@ bool ToolFilter::explicitly_allowed(std::string_view name) const {
       continue;
     }
     const std::string_view pattern = strip_sign(entry);
-    if (!pi::util::glob_match(pattern, name)) {
+    if (!pi::base::glob_match(pattern, name)) {
       continue;
     }
     if (signed_entry(entry) && entry.front() == '-') {

@@ -1,6 +1,6 @@
 #include "extension/extension.hpp"
 
-#include "agent/tool.hpp"
+#include "tool_api/tool.hpp"
 #include "session/store.hpp"
 
 #include <cstdio>
