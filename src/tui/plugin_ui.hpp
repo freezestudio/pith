@@ -6,6 +6,7 @@
 
 #include <cstddef>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 namespace pi::tui {
@@ -18,16 +19,25 @@ struct PluginUiItem {
 struct PluginUiState {
   bool active = false;
   bool select = false;
+  bool multiple = false;
+  bool search = false;
   std::string title;
+  std::string query;
   std::vector<PluginUiItem> items;
+  std::vector<PluginUiItem> visible;
+  std::unordered_set<std::string> checked;
   std::size_t selected = 0;
   std::string input;
 };
 
+void rebuild_plugin_ui_visible(PluginUiState& state);
+
 struct PluginUiDecision {
   enum class Kind { None, Submit, Cancel };
   Kind kind = Kind::None;
+  bool multiple = false;
   std::string value;
+  std::vector<std::string> values;
 };
 
 // 根据按键更新 state；返回 Submit/Cancel 表示请求已决定。

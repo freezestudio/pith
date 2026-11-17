@@ -54,12 +54,15 @@ Result<provider::Json> App::handle_plugin_ui_request(const provider::Json& reque
     plugin_ui_.select = kind == "select";
     plugin_ui_.title = request.value("title", request.value("text", "插件请求"));
     plugin_ui_.input = request.value("value", "");
+    plugin_ui_.multiple = request.value("multiple", false);
+    plugin_ui_.search = request.value("search", false);
     if (plugin_ui_.select) {
       plugin_ui_.items = parse_items(request);
       if (plugin_ui_.items.empty()) {
         plugin_ui_.active = false;
         return fail("select 请求缺少 items");
       }
+      plugin_ui_.visible = plugin_ui_.items;
     }
   }
   {
@@ -102,6 +105,8 @@ void App::handle_plugin_ui_key(const Key& key) {
     std::lock_guard lock(plugin_ui_mutex_);
     if (decision.kind == PluginUiDecision::Kind::Cancel) {
       plugin_ui_answer_ = fail("用户取消");
+    } else if (decision.multiple) {
+      plugin_ui_answer_ = provider::Json{{"values", std::move(decision.values)}};
     } else {
       plugin_ui_answer_ = provider::Json{{"value", std::move(decision.value)}};
     }

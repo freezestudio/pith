@@ -439,9 +439,15 @@ std::vector<std::string> App::footer_lines(std::size_t width, std::size_t& curso
   if (plugin_ui_.active) {
     push(paint(clip_display(" \u26a0 " + plugin_ui_.title, width), c_warning()));
     if (plugin_ui_.select) {
-      if (plugin_ui_.selected < plugin_ui_.items.size()) {
-        push(paint(clip_display("   \u203a " + plugin_ui_.items[plugin_ui_.selected].label +
-                                    "  [\u2191/\u2193 Enter Esc]",
+      if (!plugin_ui_.query.empty()) {
+        push(paint(clip_display("   /" + plugin_ui_.query, width), c_dim()));
+      }
+      if (plugin_ui_.selected < plugin_ui_.visible.size()) {
+        const auto& item = plugin_ui_.visible[plugin_ui_.selected];
+        const bool checked = plugin_ui_.checked.contains(item.value);
+        push(paint(clip_display("   " + std::string{checked ? "[x] " : ""} + item.label +
+                                    (plugin_ui_.multiple ? "  [Space Enter Esc]"
+                                                         : "  [\u2191/\u2193 Enter Esc]"),
                                 width),
                     c_accent()));
       }

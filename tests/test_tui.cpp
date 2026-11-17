@@ -959,6 +959,32 @@ void test_plugin_ui_model() {
   decision = pi::tui::apply_plugin_ui_key(select, Key{Key::Kind::Escape, {}});
   check(decision.kind == pi::tui::PluginUiDecision::Kind::Cancel, "plugin ui: 选择取消");
 
+  pi::tui::PluginUiState multi;
+  multi.active = true;
+  multi.select = true;
+  multi.multiple = true;
+  multi.items = {{"a", "A"}, {"b", "B"}};
+  multi.visible = multi.items;
+  pi::tui::apply_plugin_ui_key(multi, Key{Key::Kind::Char, " "});
+  pi::tui::apply_plugin_ui_key(multi, Key{Key::Kind::Down, {}});
+  pi::tui::apply_plugin_ui_key(multi, Key{Key::Kind::Char, " "});
+  decision = pi::tui::apply_plugin_ui_key(multi, Key{Key::Kind::Enter, {}});
+  check(decision.kind == pi::tui::PluginUiDecision::Kind::Submit && decision.multiple &&
+            decision.values.size() == 2 && decision.values[0] == "a",
+        "plugin ui: 多选提交");
+
+  pi::tui::PluginUiState search;
+  search.active = true;
+  search.select = true;
+  search.search = true;
+  search.items = {{"alpha", "Alpha"}, {"beta", "Beta"}};
+  search.visible = search.items;
+  pi::tui::apply_plugin_ui_key(search, Key{Key::Kind::Char, "b"});
+  check(search.visible.size() == 1 && search.visible[0].value == "beta",
+        "plugin ui: 搜索过滤");
+  decision = pi::tui::apply_plugin_ui_key(search, Key{Key::Kind::Enter, {}});
+  check(decision.value == "beta", "plugin ui: 搜索提交");
+
   pi::tui::PluginUiState input;
   input.active = true;
   pi::tui::apply_plugin_ui_key(input, Key{Key::Kind::Char, "a"});

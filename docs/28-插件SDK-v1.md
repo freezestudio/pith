@@ -134,7 +134,8 @@ struct pith_plugin_v1 {
   fake plugin），验证 input 提示、输入与最终回复。
 - TUI 接入：`App` 设置 UI handler。
   - `confirm` 复用权限确认界面（y/N/Esc）；
-  - `select` 支持 ↑/↓、Enter、Esc；
+  - `select` 支持 ↑/↓、Enter、Esc；可选 `multiple`（Space 多选）与
+    `search`（输入过滤）；
   - `input` 支持字符输入、Backspace、Ctrl-U、Enter、Esc。
   RPC 端通过 `extension_ui_request` / `extension_ui_response` 事件转发
   （`Server::handle_ui_request`）。
