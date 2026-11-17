@@ -471,12 +471,14 @@ bool App::handle_slash_command(const std::string& command) {
   }
 
   if (command == "/new") {
+    notify_plugins("session_before_new", provider::Json::object());
     session_action_ = SessionAction::New;
     quit_ = true;
     return true;
   }
 
   if (command == "/fork" || command == "/clone") {
+    notify_plugins("session_before_fork", provider::Json{{"command", command}});
     session_action_ = SessionAction::Fork;
     quit_ = true;
     return true;

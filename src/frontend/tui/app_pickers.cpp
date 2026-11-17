@@ -405,6 +405,7 @@ void App::apply_session_picker() {
   if (item == nullptr) {
     return;
   }
+  notify_plugins("session_before_switch", provider::Json{{"path", item->path.native()}});
   resume_path_ = item->path;
   session_action_ = SessionAction::Resume;
   pickers_.session.active = false;
@@ -766,6 +767,7 @@ void App::apply_tree_picker(bool summarize) {
 }
 
 void App::run_branch_switch(std::string target_id, bool summarize) {
+  notify_plugins("session_before_tree", provider::Json{{"targetId", target_id}});
   const auto current_leaf = session_.active_leaf();
   const std::string from_id = current_leaf ? std::string{*current_leaf} : "root";
   const auto current_branch =
@@ -820,6 +822,7 @@ void App::run_branch_switch(std::string target_id, bool summarize) {
   }
   running_ = false;
   prompt_dirty_.store(true, std::memory_order_relaxed);
+  notify_plugins("session_tree", provider::Json{{"targetId", target_id}});
   wake_main();
 }
 

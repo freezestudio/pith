@@ -123,6 +123,9 @@ struct pith_plugin_v1 {
   `file://`、http(s)/git/ssh 源（`git clone --depth 1`）。
 - capability 门控：`tool` 才注册工具/参与拦截，`event` 才接收事件，
   `ui` 才能发 UI 请求。
+- 会话生命周期事件：`session_before_new/fork/clone/switch/tree` 与
+  `session_new/fork/clone/switch/tree`；RPC 通过 SessionControl.notify，
+  TUI 在 `/new` `/fork` `/tree` 与 resume 路径发送。
 - TUI 接入：`App` 设置 UI handler。
   - `confirm` 复用权限确认界面（y/N/Esc）；
   - `select` 支持 ↑/↓、Enter、Esc；

@@ -45,6 +45,8 @@ struct BashControl {
 struct SessionControl {
   // 新会话创建后写入 system/model/thinking entry。
   std::function<void(session::Session&)> seed_new;
+  // 会话生命周期事件（session_new / switch / fork / clone）。
+  std::function<void(std::string_view event, const agent::Json& payload)> notify;
 };
 
 struct Meta {
@@ -111,6 +113,7 @@ private:
   void cmd_get_commands(const std::string& id);
   void cmd_permission_response(const agent::Json& command, const std::string& id);
   void cmd_extension_ui_response(const agent::Json& command, const std::string& id);
+  void notify_session(std::string_view event, agent::Json payload);
   [[nodiscard]] bool request_permission(const std::string& tool, const agent::Json& args,
                                         const std::string& reason, const std::atomic_bool* abort);
   [[nodiscard]] std::vector<std::string> available_thinking_levels() const;

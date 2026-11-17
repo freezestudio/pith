@@ -731,6 +731,7 @@ void Server::cmd_new_session(const std::string& id) {
     return;
   }
   const auto path = new_session_file();
+  notify_session("session_before_new", Json{{"path", path.native()}});
   try {
     session_.switch_to(path, meta_.cwd);
     if (session_control_.seed_new) {
@@ -743,6 +744,7 @@ void Server::cmd_new_session(const std::string& id) {
   (void)loop_.clear_queue();
   loop_.clear_abort();
   refresh_meta_session();
+  notify_session("session_new", Json{{"path", path.native()}});
   respond(id, "new_session", Json{{"cancelled", false}});
 }
 
@@ -752,6 +754,8 @@ void Server::cmd_clone(const std::string& id) {
     return;
   }
   const auto path = new_session_file();
+  notify_session("session_before_clone", Json{{"source", session_.path().native()},
+                                              {"path", path.native()}});
   try {
     config::fork_session(session_.path(), path, meta_.cwd);
     session_.switch_to(path);
@@ -762,6 +766,7 @@ void Server::cmd_clone(const std::string& id) {
   (void)loop_.clear_queue();
   loop_.clear_abort();
   refresh_meta_session();
+  notify_session("session_clone", Json{{"path", path.native()}});
   respond(id, "clone", Json{{"cancelled", false}});
 }
 
@@ -772,6 +777,9 @@ void Server::cmd_fork(const Json& command, const std::string& id) {
   }
   const std::string entry_id = command.value("entryId", "");
   const auto path = new_session_file();
+  notify_session("session_before_fork",
+                 Json{{"source", session_.path().native()}, {"path", path.native()},
+                      {"entryId", entry_id}});
   try {
     if (entry_id.empty()) {
       config::fork_session(session_.path(), path, meta_.cwd);
@@ -786,6 +794,7 @@ void Server::cmd_fork(const Json& command, const std::string& id) {
   (void)loop_.clear_queue();
   loop_.clear_abort();
   refresh_meta_session();
+  notify_session("session_fork", Json{{"path", path.native()}, {"entryId", entry_id}});
   respond(id, "fork", Json{{"text", ""}, {"cancelled", false}});
 }
 
@@ -795,6 +804,7 @@ void Server::cmd_switch_session(const Json& command, const std::string& id) {
     return;
   }
   const std::string value = command.value("sessionPath", "");
+  notify_session("session_before_switch", Json{{"path", value}});
   if (value.empty()) {
     respond_error(id, "switch_session", "缺少 sessionPath");
     return;
@@ -822,6 +832,7 @@ void Server::cmd_switch_session(const Json& command, const std::string& id) {
   (void)loop_.clear_queue();
   loop_.clear_abort();
   refresh_meta_session();
+  notify_session("session_switch", Json{{"path", path.native()}});
   respond(id, "switch_session", Json{{"cancelled", false}});
 }
 
@@ -1096,6 +1107,12 @@ void Server::cmd_permission_response(const agent::Json& command, const std::stri
   }
   permission_cv_.notify_all();
   respond(id, "permission_response", agent::Json{{"requestId", request_id}});
+}
+
+void Server::notify_session(std::string_view event, Json payload) {
+  if (session_control_.notify) {
+    session_control_.notify(event, payload);
+  }
 }
 
 Result<Json> Server::handle_ui_request(const Json& request) {

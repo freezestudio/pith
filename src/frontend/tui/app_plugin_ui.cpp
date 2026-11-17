@@ -31,8 +31,13 @@ std::vector<PluginUiItem> parse_items(const provider::Json& request) {
 
 } // namespace
 
-Result<provider::Json> App::handle_plugin_ui_request(const provider::Json& request) {
-  const std::string kind = request.value("kind", "");
+void App::notify_plugins(std::string_view event, const provider::Json& payload) {
+  if (runtime_.plugins) {
+    runtime_.plugins->notify(event, payload);
+  }
+}
+
+Result<provider::Json> App::handle_plugin_ui_request(const provider::Json& request) {  const std::string kind = request.value("kind", "");
   if (kind == "confirm") {
     const std::string text = request.value("text", "插件请求确认");
     const bool allowed = confirm_tool_call("plugin", request, text, &shell_abort_);

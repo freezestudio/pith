@@ -123,6 +123,11 @@ int run(const config::Options& options) {
     context::ensure_selection(session, runtime->model.provider, runtime->model.id, level);
     context::ensure_system_prompt(session, runtime->prompt, runtime->tool_specs);
   };
+  session_control.notify = [&runtime](std::string_view event, const agent::Json& payload) {
+    if (runtime->plugins) {
+      runtime->plugins->notify(event, payload);
+    }
+  };
 
   g_active_loop.store(&loop, std::memory_order_relaxed);
   std::signal(SIGINT, on_sigint);
