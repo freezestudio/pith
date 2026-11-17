@@ -16,6 +16,8 @@
 #include "tui/search.hpp"
 #include "tui/terminal.hpp"
 #include "tui/theme.hpp"
+#include "tui/pickers.hpp"
+#include "tui/view_state.hpp"
 
 #include <atomic>
 #include <chrono>
@@ -127,12 +129,6 @@ private:
   void clear_working_locked();
   void wake_main() const;
 
-  // 脚注区域某一行的可点击目标（用于鼠标点击选择器）。
-  struct FooterHit {
-    enum class Kind { None, Completion, Model, Session, Tree };
-    Kind kind = Kind::None;
-    std::size_t index = 0;
-  };
   void append_fullscreen(std::string_view text);
   void render_fullscreen();
   void scroll_fullscreen(int lines);
@@ -167,12 +163,6 @@ private:
   // thinking 增量按行缓冲，避免 steering footer 重绘把半行截断。
   std::string thinking_pending_;
   // 工具流式输出（bash 等）：按行缓冲，超限后停止渲染。
-  struct SearchState {
-    bool active = false;
-    std::string query;
-    std::vector<SearchMatch> matches;
-    std::size_t selected = 0;
-  };
   SearchState search_;
   std::string tool_stream_id_;
   std::string tool_stream_pending_;
@@ -187,85 +177,16 @@ private:
   KeyParser parser_;
   MarkdownRenderer markdown_;
   CompletionState completion_;
-  struct ModelPicker {
-    bool active = false;
-    std::string query;
-    std::vector<const provider::ModelInfo*> all_items;
-    std::vector<const provider::ModelInfo*> items;
-    std::size_t selected = 0;
-  } model_picker_;
+  ModelPicker model_picker_;
   void update_model_filter();
-  struct SessionPickerItem {
-    std::filesystem::path path;
-    std::string name;
-  };
-  struct SessionPicker {
-    bool active = false;
-    std::string query;
-    std::vector<SessionPickerItem> all_items;
-    std::vector<SessionPickerItem> items;
-    std::size_t selected = 0;
-    bool show_path = false;
-    bool sort_by_name = false;
-    bool renaming = false;
-    std::string rename_buffer;
-    std::string pending_delete;
-  } session_picker_;
+  SessionPicker session_picker_;
   void update_session_filter();
   void commit_session_rename();
   void delete_selected_session();
-  struct TreePickerItem {
-    std::string id;
-    std::size_t depth = 0;
-    std::string preview;
-    bool has_children = false;
-    bool is_tool = false;
-    bool is_user = false;
-  };
-  struct TreePicker {
-    bool active = false;
-    std::string query;
-    std::vector<TreePickerItem> all_items;
-    std::vector<TreePickerItem> items;
-    std::size_t selected = 0;
-    std::unordered_set<std::string> collapsed;
-    std::unordered_map<std::string, std::string> labels;
-    std::unordered_map<std::string, std::string> label_timestamps;
-    bool show_label_time = false;
-    bool labeling = false;
-    std::string label_buffer;
-    std::string label_target;
-    enum class Filter { Default, NoTools, UserOnly, LabeledOnly, All };
-    Filter filter = Filter::All;
-  } tree_picker_;
-  struct SettingItem {
-    std::string key;
-    std::string label;
-    std::vector<std::string> values;
-    std::size_t index = 0;
-  };
-  struct SettingsPicker {
-    bool active = false;
-    std::vector<SettingItem> items;
-    std::size_t selected = 0;
-  } settings_picker_;
-  struct ScopedModelItem {
-    const provider::ModelInfo* info = nullptr;
-    bool enabled = false;
-  };
-  struct ScopedModelsPicker {
-    bool active = false;
-    std::vector<ScopedModelItem> items;
-    std::size_t selected = 0;
-  } scoped_models_picker_;
-  struct LoginPicker {
-    bool active = false;
-    std::vector<std::string> providers;
-    std::size_t selected = 0;
-    bool entering_key = false;
-    std::string provider;
-    std::string key;
-  } login_picker_;
+  TreePicker tree_picker_;
+  SettingsPicker settings_picker_;
+  ScopedModelsPicker scoped_models_picker_;
+  LoginPicker login_picker_;
   void update_tree_filter();
   void rebuild_tree_visible();
   void commit_tree_label();
@@ -310,13 +231,6 @@ private:
   std::size_t footer_rule_width_ = 0;
   std::vector<std::string> fullscreen_lines_;
   std::string fullscreen_pending_;
-  struct FullscreenImage {
-    std::size_t start_line = 0;
-    std::size_t height = 10;
-    int id = 0;
-    std::string base64;
-    bool transmitted = false;
-  };
   std::vector<FullscreenImage> fullscreen_images_;
   int next_image_id_ = 1;
   std::size_t scroll_offset_ = 0;
@@ -324,16 +238,6 @@ private:
   std::vector<std::size_t> prompt_lines_;
   std::size_t viewport_start_ = 0;
   std::size_t viewport_height_ = 0;
-  struct LastToolOutput {
-    bool valid = false;
-    bool expanded = false;
-    bool is_error = false;
-    bool is_diff = false;
-    std::string text;
-    std::size_t start_line = 0;
-    std::size_t line_count = 0;
-    std::vector<std::string> collapsed_lines;
-  };
   LastToolOutput last_tool_output_;
   // fullscreen 下记录所有工具块，供 Ctrl+O 全局展开/折叠。
   std::vector<LastToolOutput> tool_blocks_;
@@ -349,14 +253,7 @@ private:
   std::vector<FooterHit> footer_hits_;
   // 鼠标按下时命中的脚注目标；释放时若同一目标则激活。
   FooterHit mouse_pressed_;
-  struct Selection {
-    bool active = false;
-    bool dragging = false;
-    std::size_t start_line = 0;
-    std::size_t start_col = 0;
-    std::size_t end_line = 0;
-    std::size_t end_col = 0;
-  } selection_;
+  Selection selection_;
   std::atomic_bool running_{false};
   // 当前 worker 是否接受 steering（agent run 为 true，shell/分支切换为 false）。
   std::atomic_bool steerable_{false};
@@ -383,3 +280,4 @@ private:
 };
 
 } // namespace pi::tui
+

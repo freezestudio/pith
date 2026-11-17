@@ -1,0 +1,103 @@
+#pragma once
+
+// TUI 选择器状态：补全、模型、会话、树、设置、模型循环、登录。
+//
+// 状态与 App 解耦；后续 PickerManager 可在此基础上接管过滤/动作逻辑。
+
+#include "provider/models.hpp"
+
+#include <cstddef>
+#include <filesystem>
+#include <string>
+#include <unordered_map>
+#include <unordered_set>
+#include <vector>
+
+namespace pi::tui {
+
+struct ModelPicker {
+  bool active = false;
+  std::string query;
+  std::vector<const provider::ModelInfo*> all_items;
+  std::vector<const provider::ModelInfo*> items;
+  std::size_t selected = 0;
+};
+
+struct SessionPickerItem {
+  std::filesystem::path path;
+  std::string name;
+};
+
+struct SessionPicker {
+  bool active = false;
+  std::string query;
+  std::vector<SessionPickerItem> all_items;
+  std::vector<SessionPickerItem> items;
+  std::size_t selected = 0;
+  bool show_path = false;
+  bool sort_by_name = false;
+  bool renaming = false;
+  std::string rename_buffer;
+  std::string pending_delete;
+};
+
+struct TreePickerItem {
+  std::string id;
+  std::size_t depth = 0;
+  std::string preview;
+  bool has_children = false;
+  bool is_tool = false;
+  bool is_user = false;
+};
+
+struct TreePicker {
+  bool active = false;
+  std::string query;
+  std::vector<TreePickerItem> all_items;
+  std::vector<TreePickerItem> items;
+  std::size_t selected = 0;
+  std::unordered_set<std::string> collapsed;
+  std::unordered_map<std::string, std::string> labels;
+  std::unordered_map<std::string, std::string> label_timestamps;
+  bool show_label_time = false;
+  bool labeling = false;
+  std::string label_buffer;
+  std::string label_target;
+  enum class Filter { Default, NoTools, UserOnly, LabeledOnly, All };
+  Filter filter = Filter::All;
+};
+
+struct SettingItem {
+  std::string key;
+  std::string label;
+  std::vector<std::string> values;
+  std::size_t index = 0;
+};
+
+struct SettingsPicker {
+  bool active = false;
+  std::vector<SettingItem> items;
+  std::size_t selected = 0;
+};
+
+struct ScopedModelItem {
+  const provider::ModelInfo* info = nullptr;
+  bool enabled = false;
+};
+
+struct ScopedModelsPicker {
+  bool active = false;
+  std::vector<ScopedModelItem> items;
+  std::size_t selected = 0;
+};
+
+struct LoginPicker {
+  bool active = false;
+  std::vector<std::string> providers;
+  std::size_t selected = 0;
+  bool entering_key = false;
+  std::string provider;
+  std::string key;
+};
+
+} // namespace pi::tui
