@@ -258,6 +258,7 @@ pith_add_module(pith_frontend_tui STATIC
     src/frontend/tui/app.cpp
     src/frontend/tui/app_commands.cpp
     src/frontend/tui/app_render_event.cpp
+    src/frontend/tui/app_view.cpp
     src/frontend/tui/app_keys.cpp
     src/frontend/tui/app_mouse.cpp
     src/frontend/tui/app_pickers.cpp
