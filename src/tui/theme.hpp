@@ -1,5 +1,7 @@
 #pragma once
 
+#include "base/error.hpp"
+
 // TUI 主题：语义颜色角色 → ANSI 序列。
 //
 // 内置 dark/light，支持 JSON 主题文件；颜色名映射到 16 色，
@@ -49,14 +51,13 @@ struct Theme {
 [[nodiscard]] Theme builtin_theme(std::string_view name);
 
 // 解析 JSON 主题；extends 支持 dark/light。
-[[nodiscard]] std::optional<Theme> load_theme_file(const std::filesystem::path& path,
-                                                   std::string& error);
+[[nodiscard]] Result<Theme> load_theme_file(const std::filesystem::path& path);
 
 // 按名称查找 agent/themes 或项目资源目录下的 themes。
-[[nodiscard]] std::optional<Theme> find_theme(std::string_view name,
-                                              const std::filesystem::path& agent_dir,
-                                              const std::filesystem::path& project_dir,
-                                              bool load_project, std::string& error);
+[[nodiscard]] Result<Theme> find_theme(std::string_view name,
+                                       const std::filesystem::path& agent_dir,
+                                       const std::filesystem::path& project_dir,
+                                       bool load_project);
 
 // 颜色名 / ANSI 序列 → ANSI 序列（空字符串表示默认色）。
 [[nodiscard]] std::string ansi_for_color(std::string_view value);

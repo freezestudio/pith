@@ -20,7 +20,7 @@ namespace pi::tui {
 namespace {
 
 Theme resolve_theme(const config::Options& options, const runtime::Runtime& runtime) {
-  std::string error;
+  std::string theme_error;
   const std::string name = !options.use_theme.empty()
                                ? options.use_theme
                                : (runtime.settings.theme.empty() ? "dark" : runtime.settings.theme);
@@ -29,10 +29,11 @@ Theme resolve_theme(const config::Options& options, const runtime::Runtime& runt
     std::filesystem::path path{raw};
     std::error_code ec;
     if (std::filesystem::is_regular_file(path, ec)) {
-      if (auto theme = load_theme_file(path, error)) {
+      auto theme = load_theme_file(path);
+      if (theme) {
         return *theme;
       }
-      std::fprintf(stderr, "pith: %s\n", error.c_str());
+      std::fprintf(stderr, "pith: %s\n", theme.error().message.c_str());
       continue;
     }
     if (std::filesystem::is_directory(path, ec)) {
@@ -52,10 +53,11 @@ Theme resolve_theme(const config::Options& options, const runtime::Runtime& runt
                     files.end());
       }
       if (!files.empty()) {
-        if (auto theme = load_theme_file(files.front(), error)) {
+        auto theme = load_theme_file(files.front());
+        if (theme) {
           return *theme;
         }
-        std::fprintf(stderr, "pith: %s\n", error.c_str());
+        std::fprintf(stderr, "pith: %s\n", theme.error().message.c_str());
       }
       continue;
     }
@@ -63,18 +65,22 @@ Theme resolve_theme(const config::Options& options, const runtime::Runtime& runt
   }
 
   if (options.load_themes) {
-    if (auto theme = find_theme(name, runtime.agent_dir, runtime.project_dir,
-                                runtime.project_trusted, error)) {
+    auto theme = find_theme(name, runtime.agent_dir, runtime.project_dir,
+                            runtime.project_trusted);
+    if (theme) {
       return *theme;
     }
+    theme_error = theme.error().message;
     if (runtime.inherit_pi_resources && !runtime.inherit_agent_dir.empty()) {
-      if (auto theme = find_theme(name, runtime.inherit_agent_dir, runtime.inherit_project_dir,
-                                  runtime.project_trusted, error)) {
-        return *theme;
+      auto inherited = find_theme(name, runtime.inherit_agent_dir, runtime.inherit_project_dir,
+                                  runtime.project_trusted);
+      if (inherited) {
+        return *inherited;
       }
+      theme_error = inherited.error().message;
     }
     if (name != "dark" && name != "light") {
-      std::fprintf(stderr, "pith: %s\n", error.c_str());
+      std::fprintf(stderr, "pith: %s\n", theme_error.c_str());
     }
   }
   return builtin_theme(name);

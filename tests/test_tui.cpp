@@ -493,14 +493,13 @@ void test_theme() {
     std::ofstream out(dir / "agent" / "themes" / "custom.json", std::ios::binary);
     out << R"({"name":"custom","extends":"light","colors":{"accent":"red","success":"brightGreen"},"boldHeadings":false})";
   }
-  std::string error;
-  const auto theme = load_theme_file(dir / "agent" / "themes" / "custom.json", error);
-  check(theme.has_value() && theme->name == "custom", "theme: 加载");
-  check(theme.has_value() && theme->accent == "\x1b[31m", "theme: 覆盖 accent");
-  check(theme.has_value() && theme->success == "\x1b[92m", "theme: 覆盖 success");
-  check(theme.has_value() && !theme->bold_headings, "theme: boldHeadings");
-  const auto found = find_theme("custom", dir / "agent", {}, false, error);
-  check(found.has_value() && found->name == "custom", "theme: find_theme");
+  const auto theme = load_theme_file(dir / "agent" / "themes" / "custom.json");
+  check(theme && theme->name == "custom", "theme: 加载");
+  check(theme && theme->accent == "\x1b[31m", "theme: 覆盖 accent");
+  check(theme && theme->success == "\x1b[92m", "theme: 覆盖 success");
+  check(theme && !theme->bold_headings, "theme: boldHeadings");
+  const auto found = find_theme("custom", dir / "agent", {}, false);
+  check(found && found->name == "custom", "theme: find_theme");
   std::error_code ec;
   std::filesystem::remove_all(dir, ec);
 }

@@ -140,11 +140,10 @@ Theme builtin_theme(std::string_view name) {
   return theme;
 }
 
-std::optional<Theme> load_theme_file(const std::filesystem::path& path, std::string& error) {
+Result<Theme> load_theme_file(const std::filesystem::path& path) {
   Json raw;
   if (!read_theme_file(path, raw)) {
-    error = "无法读取主题 JSON: " + path.native();
-    return std::nullopt;
+    return fail("无法读取主题 JSON: " + path.native());
   }
   const std::string parent = raw.value("extends", "dark");
   Theme theme = builtin_theme(parent);
@@ -174,16 +173,14 @@ std::optional<Theme> load_theme_file(const std::filesystem::path& path, std::str
   return theme;
 }
 
-std::optional<Theme> find_theme(std::string_view name, const std::filesystem::path& agent_dir,
-                                const std::filesystem::path& project_dir, bool load_project,
-                                std::string& error) {
+Result<Theme> find_theme(std::string_view name, const std::filesystem::path& agent_dir,
+                         const std::filesystem::path& project_dir, bool load_project) {
   const std::string lowered = lower(name);
   if (lowered == "dark" || lowered == "light") {
     return builtin_theme(lowered);
   }
   if (name.empty()) {
-    error = "主题名为空";
-    return std::nullopt;
+    return fail("主题名为空");
   }
   std::filesystem::path filename{std::string{name}};
   if (filename.extension() != ".json") {
@@ -199,11 +196,10 @@ std::optional<Theme> find_theme(std::string_view name, const std::filesystem::pa
   for (const auto& candidate : candidates) {
     std::error_code ec;
     if (std::filesystem::is_regular_file(candidate, ec)) {
-      return load_theme_file(candidate, error);
+      return load_theme_file(candidate);
     }
   }
-  error = "找不到主题: " + std::string{name};
-  return std::nullopt;
+  return fail("找不到主题: " + std::string{name});
 }
 
 } // namespace pi::tui
