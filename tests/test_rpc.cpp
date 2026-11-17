@@ -7,7 +7,11 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <condition_variable>
+#include <deque>
+#include <mutex>
 #include <sstream>
+#include <streambuf>
 #include <string>
 #include <thread>
 #include <vector>
@@ -426,10 +430,91 @@ void test_rpc_protocol() {
   check(parse_error, "rpc: 非法 JSON 返回 parse 错误");
 }
 
+class BlockingInputBuffer final : public std::streambuf {
+public:
+  void write(std::string_view text) {
+    std::lock_guard lock(mutex_);
+    for (char c : text) {
+      data_.push_back(c);
+    }
+    cv_.notify_all();
+  }
+  void close() {
+    std::lock_guard lock(mutex_);
+    closed_ = true;
+    cv_.notify_all();
+  }
+
+protected:
+  int_type underflow() override {
+    std::unique_lock lock(mutex_);
+    cv_.wait(lock, [&] { return !data_.empty() || closed_; });
+    if (data_.empty()) {
+      return traits_type::eof();
+    }
+    return traits_type::to_int_type(data_.front());
+  }
+  int_type uflow() override {
+    std::unique_lock lock(mutex_);
+    cv_.wait(lock, [&] { return !data_.empty() || closed_; });
+    if (data_.empty()) {
+      return traits_type::eof();
+    }
+    const char c = data_.front();
+    data_.pop_front();
+    return traits_type::to_int_type(c);
+  }
+
+private:
+  std::mutex mutex_;
+  std::condition_variable cv_;
+  std::deque<char> data_;
+  bool closed_ = false;
+};
+
+void test_extension_ui_bridge() {
+  TempDir dir;
+  auto session = pi::session::Session::create(dir.path / "ui.jsonl", "/tmp");
+  BlockingProvider provider;
+  pi::agent::ToolRegistry tools;
+  pi::agent::AgentOptions options;
+  pi::agent::AgentLoop loop(provider, session, tools, options);
+
+  pi::rpc::Meta meta;
+  meta.cwd = dir.path.native();
+  meta.session_file = session.path().native();
+  meta.session_id = session.header().id;
+  meta.provider = "fake";
+  meta.model = "fake";
+  meta.api = "openai-completions";
+
+  BlockingInputBuffer buffer;
+  std::istream input(&buffer);
+  std::ostringstream output;
+  pi::rpc::Server server(loop, session, pi::context::Resources{}, pi::rpc::ModelControl{},
+                         pi::rpc::BashControl{}, pi::rpc::SessionControl{}, std::move(meta), input,
+                         output);
+  std::thread serve_thread([&] { server.serve(); });
+  std::thread writer([&] {
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    buffer.write(
+        R"({"id":"u1","type":"extension_ui_response","requestId":"ui-1","value":"yes"})"
+        "\n");
+  });
+
+  const auto result = server.handle_ui_request(
+      Json{{"kind", "input"}, {"title", "plugin input"}});
+  check(result && *result == "yes", "rpc: extension_ui 请求/响应");
+  writer.join();
+  buffer.close();
+  serve_thread.join();
+}
+
 } // namespace
 
 int main() {
   test_rpc_protocol();
+  test_extension_ui_bridge();
 
   if (g_failures != 0) {
     std::fprintf(stderr, "%d 项失败\n", g_failures);

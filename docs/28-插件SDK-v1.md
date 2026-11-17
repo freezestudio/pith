@@ -128,6 +128,8 @@ struct pith_plugin_v1 {
   TUI 在 `/new` `/fork` `/tree` 与 resume 路径发送。
 - 插件 UI 纯逻辑：`tui/plugin_ui.{hpp,cpp}`（select/input 按键状态机），
   与终端解耦并由 test_tui 覆盖。
+- RPC UI 端到端：`test_rpc` 使用阻塞输入流，验证
+  `extension_ui_request` → `extension_ui_response` 的完整链路。
 - TUI 接入：`App` 设置 UI handler。
   - `confirm` 复用权限确认界面（y/N/Esc）；
   - `select` 支持 ↑/↓、Enter、Esc；
