@@ -4,6 +4,8 @@
 
 #include "base/error.hpp"
 
+#include "base/error.hpp"
+
 #include <filesystem>
 #include <functional>
 #include <optional>
@@ -68,9 +70,9 @@ void merge_resources(Resources& primary, const Resources& fallback);
 // system prompt 中 <skills> section 的内容（不含外层标签）。
 [[nodiscard]] std::string format_skills_prompt(const std::vector<Skill>& skills);
 
-// 展开 /skill:name、模板命令与 MCP prompt 命令；不是已知命令时返回 nullopt。
-// 已知命令执行失败（缺参数、MCP 错误）时返回 nullopt 并写 error。
-[[nodiscard]] std::optional<std::string>
-expand_input(std::string_view input, const Resources& resources, std::string* error = nullptr);
+// 展开 /skill:name、模板命令与 MCP prompt 命令。
+// 成功时 optional 为空表示“不是已知命令”；已知命令执行失败返回 Error。
+[[nodiscard]] Result<std::optional<std::string>>
+expand_input(std::string_view input, const Resources& resources);
 
 } // namespace pi::context

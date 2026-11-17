@@ -284,17 +284,18 @@ void App::submit_follow_up() {
   }
 
   std::string payload = text;
-  std::string expand_error;
-  if (auto expanded = context::expand_input(trimmed, resources_, &expand_error)) {
-    payload = std::move(*expanded);
-  } else if (!expand_error.empty()) {
-    emit_line(paint("\u2717 " + expand_error, c_error()));
+  auto expanded = context::expand_input(trimmed, resources_);
+  if (!expanded) {
+    emit_line(paint("\u2717 " + expanded.error().message, c_error()));
     {
       std::lock_guard lock(io_);
       editor_.set_text(text, text.size());
     }
     draw_footer();
     return;
+  }
+  if (*expanded) {
+    payload = std::move(**expanded);
   }
   loop_.follow_up(std::move(payload));
   emit_line(paint(" \u21b3 queued follow-up: " +

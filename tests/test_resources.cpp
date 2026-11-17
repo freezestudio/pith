@@ -81,28 +81,32 @@ All args: $@. Second: $2.
   check(prompt.find("pdf-tools") != std::string::npos, "resources: skills 名称");
 
   const auto skill = pi::context::expand_input("/skill:pdf-tools focus on tables", resources);
-  check(skill.has_value(), "resources: /skill 展开");
-  if (skill) {
-    check(skill->find("<skill name=\"pdf-tools\"") != std::string::npos, "resources: skill 标签");
-    check(skill->find("Read references/formats.md first.") != std::string::npos,
+  check(skill && *skill, "resources: /skill 展开");
+  if (skill && *skill) {
+    check((*skill)->find("<skill name=\"pdf-tools\"") != std::string::npos,
+          "resources: skill 标签");
+    check((*skill)->find("Read references/formats.md first.") != std::string::npos,
           "resources: skill 正文");
-    check(skill->find("focus on tables") != std::string::npos, "resources: skill 参数");
+    check((*skill)->find("focus on tables") != std::string::npos, "resources: skill 参数");
   }
 
   const auto expanded = pi::context::expand_input("/review src/api", resources);
-  check(expanded.has_value(), "resources: 模板展开");
-  if (expanded) {
-    check(expanded->find("Focus on src/api.") != std::string::npos, "resources: $1");
-    check(expanded->find("All args: src/api.") != std::string::npos, "resources: $@");
-    check(expanded->find("Second: .") != std::string::npos, "resources: 缺省 $2");
+  check(expanded && *expanded, "resources: 模板展开");
+  if (expanded && *expanded) {
+    check((*expanded)->find("Focus on src/api.") != std::string::npos, "resources: $1");
+    check((*expanded)->find("All args: src/api.") != std::string::npos, "resources: $@");
+    check((*expanded)->find("Second: .") != std::string::npos, "resources: 缺省 $2");
   }
 
   const auto fallback = pi::context::expand_input("/review", resources);
-  check(fallback.has_value() && fallback->find("Focus on correctness.") != std::string::npos,
+  check(fallback && *fallback &&
+            (*fallback)->find("Focus on correctness.") != std::string::npos,
         "resources: 默认值");
 
-  check(!pi::context::expand_input("/unknown", resources).has_value(), "resources: 未知命令");
-  check(!pi::context::expand_input("普通消息", resources).has_value(), "resources: 非命令");
+  const auto unknown = pi::context::expand_input("/unknown", resources);
+  check(unknown && !*unknown, "resources: 未知命令");
+  const auto plain = pi::context::expand_input("普通消息", resources);
+  check(plain && !*plain, "resources: 非命令");
 
   const auto disabled = pi::context::load_resources(agent, cwd / ".pi", {}, {}, false, false);
   check(disabled.skills.empty() && disabled.templates.empty(), "resources: 可关闭");
@@ -166,51 +170,45 @@ void test_mcp_prompt_expansion() {
     return std::string{"<mcp>expanded</mcp>"};
   };
 
-  std::string error;
-  auto out = pi::context::expand_input("/mcp__fake__greet Ada brief", resources, &error);
-  check(out.has_value() && error.empty(), "mcp prompt: 位置参数展开");
+  auto out = pi::context::expand_input("/mcp__fake__greet Ada brief", resources);
+  check(out && *out, "mcp prompt: 位置参数展开");
   check(seen.size() == 2 && seen[0].first == "who" && seen[0].second == "Ada" &&
             seen[1].first == "style" && seen[1].second == "brief",
         "mcp prompt: 参数映射");
 
   seen.clear();
-  out = pi::context::expand_input("/mcp__fake__greet who=Ada style=warm", resources, &error);
-  check(out.has_value() && seen.size() == 2 && seen[1].second == "warm", "mcp prompt: key=value");
+  out = pi::context::expand_input("/mcp__fake__greet who=Ada style=warm", resources);
+  check(out && *out && seen.size() == 2 && seen[1].second == "warm", "mcp prompt: key=value");
 
-  error.clear();
-  out = pi::context::expand_input("/mcp__fake__greet style=warm", resources, &error);
-  check(!out.has_value() && error.find("缺少必填参数") != std::string::npos,
+  out = pi::context::expand_input("/mcp__fake__greet style=warm", resources);
+  check(!out && out.error().message.find("缺少必填参数") != std::string::npos,
         "mcp prompt: 缺少必填参数");
 
-  error.clear();
-  out = pi::context::expand_input("/mcp__fake__greet who=Ada nope=x", resources, &error);
-  check(!out.has_value() && error.find("未知参数") != std::string::npos, "mcp prompt: 未知参数");
+  out = pi::context::expand_input("/mcp__fake__greet who=Ada nope=x", resources);
+  check(!out && out.error().message.find("未知参数") != std::string::npos,
+        "mcp prompt: 未知参数");
 
-  error.clear();
-  out = pi::context::expand_input("/mcp__fake__greet Ada brief extra", resources, &error);
-  check(!out.has_value() && error.find("参数过多") != std::string::npos, "mcp prompt: 参数过多");
+  out = pi::context::expand_input("/mcp__fake__greet Ada brief extra", resources);
+  check(!out && out.error().message.find("参数过多") != std::string::npos,
+        "mcp prompt: 参数过多");
 
-  error.clear();
-  out = pi::context::expand_input("/mcp__fake__greet Ada=1", resources, &error);
-  check(!out.has_value() && !error.empty(), "mcp prompt: 混用参数报错");
+  out = pi::context::expand_input("/mcp__fake__greet Ada=1", resources);
+  check(!out && !out.error().message.empty(), "mcp prompt: 混用参数报错");
 
   pi::context::McpPrompt noargs;
   noargs.command = "mcp__fake__noargs";
   resources.mcp_prompts.push_back(noargs);
-  error.clear();
-  out = pi::context::expand_input("/mcp__fake__noargs x", resources, &error);
-  check(!out.has_value() && error.find("不接受参数") != std::string::npos,
+  out = pi::context::expand_input("/mcp__fake__noargs x", resources);
+  check(!out && out.error().message.find("不接受参数") != std::string::npos,
         "mcp prompt: 不接受参数");
 
   resources.expand_mcp_prompt = {};
-  error.clear();
-  out = pi::context::expand_input("/mcp__fake__greet Ada", resources, &error);
-  check(!out.has_value() && error.find("不可用") != std::string::npos,
+  out = pi::context::expand_input("/mcp__fake__greet Ada", resources);
+  check(!out && out.error().message.find("不可用") != std::string::npos,
         "mcp prompt: 未注入 expander");
 
-  error.clear();
-  out = pi::context::expand_input("/not-a-command", resources, &error);
-  check(!out.has_value() && error.empty(), "mcp prompt: 未知命令不报错");
+  const auto unknown_command = pi::context::expand_input("/not-a-command", resources);
+  check(unknown_command && !*unknown_command, "mcp prompt: 未知命令不报错");
 }
 
 void test_explicit_paths() {
@@ -226,7 +224,7 @@ void test_explicit_paths() {
   check(resources.templates.size() == 1 && resources.templates[0].name == "tpl",
         "resources: --prompt-template 文件");
   const auto expanded = pi::context::expand_input("/tpl now", resources);
-  check(expanded.has_value() && expanded->find("Do now.") != std::string::npos,
+  check(expanded && *expanded && (*expanded)->find("Do now.") != std::string::npos,
         "resources: 显式模板展开");
 }
 

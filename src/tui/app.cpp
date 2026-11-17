@@ -1683,14 +1683,15 @@ void App::submit() {
     return;
   }
 
-  std::string expand_error;
-  if (auto expanded = context::expand_input(text, resources_, &expand_error)) {
-    text = std::move(*expanded);
-  } else if (!expand_error.empty()) {
-    emit_line(paint("\u2717 " + expand_error, c_error()));
+  auto expanded = context::expand_input(text, resources_);
+  if (!expanded) {
+    emit_line(paint("\u2717 " + expanded.error().message, c_error()));
     editor_.set_text(text, text.size());
     command_handled = true;
     return;
+  }
+  if (*expanded) {
+    text = std::move(**expanded);
   }
 
   running_ = true;

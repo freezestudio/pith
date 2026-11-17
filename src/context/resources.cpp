@@ -444,10 +444,10 @@ void merge_resources(Resources& primary, const Resources& fallback) {
                           fallback.warnings.end());
 }
 
-std::optional<std::string> expand_input(std::string_view input, const Resources& resources,
-                                        std::string* error) {
+Result<std::optional<std::string>> expand_input(std::string_view input,
+                                                const Resources& resources) {
   if (!input.starts_with("/")) {
-    return std::nullopt;
+    return std::optional<std::string>{};
   }
   const std::size_t space = input.find_first_of(" \t");
   const std::string_view command = input.substr(0, space);
@@ -468,9 +468,9 @@ std::optional<std::string> expand_input(std::string_view input, const Resources&
       if (!args.empty()) {
         out += "\n\n" + args;
       }
-      return out;
+      return std::optional<std::string>{std::move(out)};
     }
-    return std::nullopt;
+    return std::optional<std::string>{};
   }
 
   const std::string name{command.substr(1)};
@@ -479,7 +479,7 @@ std::optional<std::string> expand_input(std::string_view input, const Resources&
       continue;
     }
     const std::vector<std::string> args = split_args(rest);
-    return substitute(prompt.body, args);
+    return std::optional<std::string>{substitute(prompt.body, args)};
   }
 
   for (const auto& prompt : resources.mcp_prompts) {
@@ -487,30 +487,21 @@ std::optional<std::string> expand_input(std::string_view input, const Resources&
       continue;
     }
     if (!resources.expand_mcp_prompt) {
-      if (error != nullptr) {
-        *error = "MCP prompt 不可用（server 未启动）";
-      }
-      return std::nullopt;
+      return fail("MCP prompt 不可用（server 未启动）");
     }
     const std::vector<std::string> tokens = split_args(rest);
     std::string map_error;
     const auto arguments = map_mcp_arguments(prompt, tokens, map_error);
     if (!arguments) {
-      if (error != nullptr) {
-        *error = std::move(map_error);
-      }
-      return std::nullopt;
+      return fail(std::move(map_error));
     }
     auto text = resources.expand_mcp_prompt(prompt, *arguments);
     if (!text) {
-      if (error != nullptr) {
-        *error = text.error().message;
-      }
-      return std::nullopt;
+      return fail(text.error().message);
     }
-    return *text;
+    return std::optional<std::string>{std::move(*text)};
   }
-  return std::nullopt;
+  return std::optional<std::string>{};
 }
 
 } // namespace pi::context

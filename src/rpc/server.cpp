@@ -53,8 +53,13 @@ double usage_cost(const Json& usage) {
 
 std::string expand_message(std::string message, const context::Resources& resources,
                            std::string& error) {
-  if (auto expanded = context::expand_input(message, resources, &error)) {
-    return std::move(*expanded);
+  auto expanded = context::expand_input(message, resources);
+  if (!expanded) {
+    error = expanded.error().message;
+    return message;
+  }
+  if (*expanded) {
+    return std::move(**expanded);
   }
   return message;
 }
