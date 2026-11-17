@@ -5,9 +5,14 @@ on:
     tags:
       - "v*"
 
+concurrency:
+  group: release-${{ github.ref_name }}
+
 jobs:
   build:
     runs-on: linux
+    env:
+      PITH_DIST: /tmp/pith-dist-${{ github.run_id }}
     steps:
       - uses: actions/checkout@v4
       - name: install deps
@@ -25,13 +30,15 @@ jobs:
           PICPP_JOBS: "4"
         run: |
           set -eux
+          export PICPP_RELEASE_BUILD_DIR="$(mktemp -d "${TMPDIR:-/tmp}/pith-release-XXXXXX")"
+          export PICPP_DIST_DIR="$PITH_DIST"
           if command -v g++-14 >/dev/null 2>&1; then
             export CXX="$(command -v g++-14)"
           elif command -v g++-13 >/dev/null 2>&1; then
             export CXX="$(command -v g++-13)"
           fi
           ./scripts/release.sh
-          ls -lh dist
+          ls -lh "$PICPP_DIST_DIR"
       - name: publish release assets
         env:
           TOKEN: ${{ secrets.RELEASE_TOKEN }}
@@ -54,7 +61,7 @@ jobs:
             curl -sS -f -H "$auth" "$api/releases/tags/$TAG" -o /tmp/release.json
           fi
           release_id=$(python3 -c 'import json,sys;print(json.load(open("/tmp/release.json"))["id"])')
-          for file in dist/*.tar.gz dist/*.sha256; do
+          for file in "$PITH_DIST"/*.tar.gz "$PITH_DIST"/*.sha256; do
             [ -f "$file" ] || continue
             name=$(basename "$file")
             echo "upload $name"

@@ -4,6 +4,10 @@ on:
   push:
   pull_request:
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: linux
@@ -25,6 +29,8 @@ jobs:
           PICPP_CI_JOBS: "4"
         run: |
           set -eux
+          # 独立构建目录：runner 工作区可能复用，避免陈旧对象/二进制。
+          export PICPP_CI_BUILD_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/pith-ci-XXXXXX")"
           if command -v g++-14 >/dev/null 2>&1; then
             export CXX="$(command -v g++-14)"
           elif command -v g++-13 >/dev/null 2>&1; then
