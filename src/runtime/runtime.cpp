@@ -7,6 +7,7 @@
 #include "context/settings.hpp"
 #include "context/transcript.hpp"
 #include "extension/extension.hpp"
+#include "plugin/host.hpp"
 #include "tool/tool_search.hpp"
 
 #include <cstdio>
@@ -503,6 +504,7 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
   for (const auto& warning : warnings) {
     std::fprintf(stderr, "pith: %s\n", warning.c_str());
   }
+  warnings.clear();
 
   std::vector<std::string> extension_paths = runtime.settings.extensions;
   extension_paths.insert(extension_paths.end(), options.extension_paths.begin(),
@@ -526,6 +528,27 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
     tmpl.description = command.description;
     tmpl.body = command.body;
     runtime.resources.templates.push_back(std::move(tmpl));
+  }
+
+  std::vector<std::filesystem::path> plugin_paths;
+  plugin_paths.reserve(options.plugin_paths.size());
+  for (const auto& path : options.plugin_paths) {
+    plugin_paths.emplace_back(path);
+  }
+  runtime.plugins = plugin::Manager::start(runtime.agent_dir, runtime.project_dir,
+                                          runtime.project_trusted, plugin_paths,
+                                          options.load_plugins, warnings);
+  for (const auto& tool : runtime.plugins->tools()) {
+    try {
+      runtime.tools->add(tool);
+    } catch (const std::exception& e) {
+      std::fprintf(stderr, "pith: 插件工具 %s 注册失败: %s\n", std::string{tool->name()}.c_str(),
+                   e.what());
+    }
+  }
+  // 插件告警延后到工具注册后输出。
+  for (const auto& warning : warnings) {
+    std::fprintf(stderr, "pith: %s\n", warning.c_str());
   }
 
   // 恢复上次会话中已激活的 deferred 工具（system.toolsAdded）。

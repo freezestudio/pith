@@ -90,6 +90,9 @@ struct Options {
   std::vector<std::string> prompt_template_paths;
   std::vector<std::string> extension_paths;
   bool load_extensions = true;
+  // 进程外插件（pith-plugin.json）。
+  std::vector<std::string> plugin_paths;
+  bool load_plugins = true;
   std::string use_theme;
   std::vector<std::string> theme_paths;
   bool load_themes = true;

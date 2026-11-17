@@ -196,6 +196,18 @@ ParseResult parse_args(int argc, char** argv) {
       options.load_extensions = false;
       continue;
     }
+    if (arg == "--no-plugins") {
+      options.load_plugins = false;
+      continue;
+    }
+    if (arg == "--plugin") {
+      if (i + 1 >= argc) {
+        result.error = "--plugin 需要路径";
+        return result;
+      }
+      options.plugin_paths.push_back(argv[++i]);
+      continue;
+    }
     {
       std::string text;
       int theme_match = take_value("--theme", text);
@@ -754,6 +766,8 @@ std::string help_text() {
   --no-skills, -ns        关闭 skills 发现
   --extension, -e <path>  加载 JSON 扩展（文件/目录，可重复）
   --no-extensions, -ne    关闭扩展发现
+  --plugin <path>         加载进程外插件（可重复）
+  --no-plugins            关闭插件发现
   --theme <path>          加载主题文件/目录（可重复）
   --use-theme <name>      选择主题名（dark/light/自定义）
   --no-themes             关闭主题目录发现

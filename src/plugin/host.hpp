@@ -1,0 +1,90 @@
+#pragma once
+
+// 进程外插件宿主：子进程 + 逐行 JSON 请求/响应。
+//
+// 协议：
+//   {"id":1,"method":"initialize","params":{...}} -> {"id":1,"result":{...}}
+//   {"id":2,"method":"tool/execute","params":{"name":...,"arguments":{...}}}
+//   {"id":3,"method":"shutdown"}（通知，无响应）
+
+#include "tool_api/tool.hpp"
+#include "plugin/manifest.hpp"
+
+#include <sys/types.h>
+
+#include <atomic>
+#include <condition_variable>
+#include <cstdint>
+#include <filesystem>
+#include <future>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <unordered_map>
+#include <vector>
+
+namespace pi::plugin {
+
+class PluginProcess {
+public:
+  ~PluginProcess();
+  PluginProcess(const PluginProcess&) = delete;
+  PluginProcess& operator=(const PluginProcess&) = delete;
+
+  [[nodiscard]] static Result<std::shared_ptr<PluginProcess>>
+  start(const PluginManifest& manifest, std::vector<std::string>& warnings);
+
+  [[nodiscard]] Result<Json> request(std::string_view method, const Json& params,
+                                     int timeout_ms = 5000);
+  void notify(std::string_view method, const Json& params);
+  void stop();
+
+  [[nodiscard]] const PluginManifest& manifest() const noexcept { return manifest_; }
+
+private:
+  PluginProcess() = default;
+  void read_loop();
+  bool write_line(const std::string& line);
+
+  PluginManifest manifest_;
+  int to_child_ = -1;
+  int from_child_ = -1;
+  pid_t pid_ = -1;
+  std::thread reader_;
+  std::mutex write_mutex_;
+  std::mutex pending_mutex_;
+  std::condition_variable pending_cv_;
+  std::unordered_map<std::int64_t, std::shared_ptr<std::promise<Result<Json>>>> pending_;
+  std::atomic<std::int64_t> next_id_{1};
+  std::atomic_bool stopping_{false};
+};
+
+// 把清单中的工具包装成 agent::Tool；进程保持共享。
+[[nodiscard]] std::vector<std::shared_ptr<agent::Tool>>
+make_tools(const std::shared_ptr<PluginProcess>& process);
+
+// 发现、启动并聚合插件工具。
+class Manager {
+public:
+  ~Manager();
+  Manager(const Manager&) = delete;
+  Manager& operator=(const Manager&) = delete;
+
+  [[nodiscard]] static std::shared_ptr<Manager>
+  start(const std::filesystem::path& agent_dir, const std::filesystem::path& project_dir,
+        bool load_project, const std::vector<std::filesystem::path>& explicit_paths, bool enabled,
+        std::vector<std::string>& warnings);
+
+  [[nodiscard]] const std::vector<std::shared_ptr<agent::Tool>>& tools() const noexcept {
+    return tools_;
+  }
+  void stop();
+
+private:
+  Manager() = default;
+  std::vector<std::shared_ptr<PluginProcess>> processes_;
+  std::vector<std::shared_ptr<agent::Tool>> tools_;
+};
+
+} // namespace pi::plugin

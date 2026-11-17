@@ -1,0 +1,308 @@
+#include "plugin/host.hpp"
+
+#include <cerrno>
+#include <chrono>
+#include <csignal>
+#include <cstring>
+#include <sys/wait.h>
+#include <unistd.h>
+
+namespace pi::plugin {
+
+namespace {
+
+Result<Json> parse_response(const std::string& line) {
+  Json message;
+  try {
+    message = Json::parse(line);
+  } catch (const std::exception& e) {
+    return fail(std::string{"插件响应不是合法 JSON: "} + e.what());
+  }
+  if (!message.is_object()) {
+    return fail("插件响应必须是对象");
+  }
+  if (const auto error = message.find("error"); error != message.end()) {
+    if (error->is_string()) {
+      return fail(error->get<std::string>());
+    }
+    if (error->is_object()) {
+      return fail(error->value("message", "插件调用失败"));
+    }
+    return fail("插件返回错误");
+  }
+  if (const auto result = message.find("result"); result != message.end()) {
+    return *result;
+  }
+  return Json::object();
+}
+
+class PluginTool final : public agent::Tool {
+public:
+  PluginTool(std::shared_ptr<PluginProcess> process, PluginToolSpec spec)
+      : process_(std::move(process)), spec_(std::move(spec)) {}
+
+  [[nodiscard]] std::string_view name() const noexcept override { return spec_.name; }
+  [[nodiscard]] std::string_view description() const noexcept override {
+    return spec_.description;
+  }
+  [[nodiscard]] agent::Json parameters() const override { return spec_.parameters; }
+
+  agent::ToolResult execute(const agent::Json& arguments,
+                            const agent::ToolContext& context) override {
+    (void)context;
+    auto response = process_->request(
+        "tool/execute", agent::Json{{"name", spec_.name}, {"arguments", arguments}});
+    if (!response) {
+      return agent::ToolResult{response.error().message, true, agent::Json::object()};
+    }
+    const std::string output = response->value("output", "");
+    const bool is_error = response->value("isError", false);
+    agent::Json details = agent::Json::object();
+    if (const auto it = response->find("details"); it != response->end() && it->is_object()) {
+      details = *it;
+    }
+    return agent::ToolResult{output, is_error, std::move(details)};
+  }
+
+private:
+  std::shared_ptr<PluginProcess> process_;
+  PluginToolSpec spec_;
+};
+
+} // namespace
+
+PluginProcess::~PluginProcess() { stop(); }
+
+Result<std::shared_ptr<PluginProcess>> PluginProcess::start(const PluginManifest& manifest,
+                                                            std::vector<std::string>& warnings) {
+  if (manifest.command.empty()) {
+    return fail("插件 " + manifest.name + " 缺少 command");
+  }
+  int in_pipe[2] = {-1, -1};
+  int out_pipe[2] = {-1, -1};
+  if (::pipe(in_pipe) != 0 || ::pipe(out_pipe) != 0) {
+    return fail("创建插件管道失败: " + std::string{std::strerror(errno)});
+  }
+  const pid_t pid = ::fork();
+  if (pid < 0) {
+    ::close(in_pipe[0]);
+    ::close(in_pipe[1]);
+    ::close(out_pipe[0]);
+    ::close(out_pipe[1]);
+    return fail("fork 插件失败: " + std::string{std::strerror(errno)});
+  }
+  if (pid == 0) {
+    ::dup2(in_pipe[0], STDIN_FILENO);
+    ::dup2(out_pipe[1], STDOUT_FILENO);
+    ::close(in_pipe[0]);
+    ::close(in_pipe[1]);
+    ::close(out_pipe[0]);
+    ::close(out_pipe[1]);
+    std::vector<std::string> args_storage;
+    args_storage.push_back(manifest.command);
+    for (const auto& arg : manifest.args) {
+      args_storage.push_back(arg);
+    }
+    std::vector<char*> argv;
+    argv.reserve(args_storage.size() + 1);
+    for (auto& arg : args_storage) {
+      argv.push_back(arg.data());
+    }
+    argv.push_back(nullptr);
+    ::execvp(manifest.command.c_str(), argv.data());
+    _exit(127);
+  }
+
+  ::close(in_pipe[0]);
+  ::close(out_pipe[1]);
+  auto process = std::shared_ptr<PluginProcess>(new PluginProcess());
+  process->manifest_ = manifest;
+  process->pid_ = pid;
+  process->to_child_ = in_pipe[1];
+  process->from_child_ = out_pipe[0];
+  process->reader_ = std::thread([ptr = process.get()] { ptr->read_loop(); });
+
+  auto initialized = process->request(
+      "initialize", Json{{"name", "pith"}, {"version", "0.1.0"}, {"apiVersion", 1}});
+  if (!initialized) {
+    warnings.push_back("插件 " + manifest.name + " 初始化失败: " + initialized.error().message);
+    process->stop();
+    return fail(initialized.error().message);
+  }
+  return process;
+}
+
+bool PluginProcess::write_line(const std::string& line) {
+  std::lock_guard lock(write_mutex_);
+  const char* data = line.data();
+  std::size_t remaining = line.size();
+  while (remaining > 0) {
+    const ssize_t written = ::write(to_child_, data, remaining);
+    if (written <= 0) {
+      return false;
+    }
+    data += written;
+    remaining -= static_cast<std::size_t>(written);
+  }
+  return true;
+}
+
+Result<Json> PluginProcess::request(std::string_view method, const Json& params, int timeout_ms) {
+  const std::int64_t id = next_id_.fetch_add(1, std::memory_order_relaxed);
+  auto promise = std::make_shared<std::promise<Result<Json>>>();
+  std::future<Result<Json>> future = promise->get_future();
+  {
+    std::lock_guard lock(pending_mutex_);
+    pending_[id] = promise;
+  }
+  Json message = Json::object();
+  message["id"] = id;
+  message["method"] = method;
+  message["params"] = params;
+  if (!write_line(message.dump() + "\n")) {
+    std::lock_guard lock(pending_mutex_);
+    pending_.erase(id);
+    return fail("写入插件失败");
+  }
+  if (future.wait_for(std::chrono::milliseconds(timeout_ms)) != std::future_status::ready) {
+    std::lock_guard lock(pending_mutex_);
+    pending_.erase(id);
+    return fail("插件请求超时: " + std::string{method});
+  }
+  return future.get();
+}
+
+void PluginProcess::notify(std::string_view method, const Json& params) {
+  Json message = Json::object();
+  message["method"] = method;
+  message["params"] = params;
+  write_line(message.dump() + "\n");
+}
+
+void PluginProcess::read_loop() {
+  std::string buffer;
+  char chunk[4096];
+  while (!stopping_.load(std::memory_order_relaxed)) {
+    const ssize_t n = ::read(from_child_, chunk, sizeof(chunk));
+    if (n <= 0) {
+      break;
+    }
+    buffer.append(chunk, static_cast<std::size_t>(n));
+    std::size_t start = 0;
+    while (true) {
+      const std::size_t newline = buffer.find('\n', start);
+      if (newline == std::string::npos) {
+        break;
+      }
+      const std::string line = buffer.substr(start, newline - start);
+      start = newline + 1;
+      if (line.empty()) {
+        continue;
+      }
+      Json message;
+      try {
+        message = Json::parse(line);
+      } catch (const std::exception&) {
+        continue;
+      }
+      if (!message.is_object()) {
+        continue;
+      }
+      const auto id_it = message.find("id");
+      if (id_it == message.end() || !id_it->is_number()) {
+        continue;
+      }
+      const std::int64_t id = id_it->get<std::int64_t>();
+      std::shared_ptr<std::promise<Result<Json>>> promise;
+      {
+        std::lock_guard lock(pending_mutex_);
+        const auto it = pending_.find(id);
+        if (it == pending_.end()) {
+          continue;
+        }
+        promise = it->second;
+        pending_.erase(it);
+      }
+      promise->set_value(parse_response(line));
+    }
+    if (start > 0) {
+      buffer.erase(0, start);
+    }
+  }
+}
+
+void PluginProcess::stop() {
+  if (stopping_.exchange(true)) {
+    return;
+  }
+  notify("shutdown", Json::object());
+  if (to_child_ >= 0) {
+    ::close(to_child_);
+    to_child_ = -1;
+  }
+  if (pid_ > 0) {
+    ::kill(pid_, SIGTERM);
+    int status = 0;
+    ::waitpid(pid_, &status, 0);
+    pid_ = -1;
+  }
+  if (from_child_ >= 0) {
+    ::close(from_child_);
+    from_child_ = -1;
+  }
+  if (reader_.joinable()) {
+    reader_.join();
+  }
+  std::lock_guard lock(pending_mutex_);
+  for (auto& [id, promise] : pending_) {
+    (void)id;
+    promise->set_value(fail("插件已停止"));
+  }
+  pending_.clear();
+}
+
+std::vector<std::shared_ptr<agent::Tool>>
+make_tools(const std::shared_ptr<PluginProcess>& process) {
+  std::vector<std::shared_ptr<agent::Tool>> tools;
+  for (const auto& spec : process->manifest().tools) {
+    tools.push_back(std::make_shared<PluginTool>(process, spec));
+  }
+  return tools;
+}
+
+Manager::~Manager() { stop(); }
+
+std::shared_ptr<Manager>
+Manager::start(const std::filesystem::path& agent_dir, const std::filesystem::path& project_dir,
+               bool load_project, const std::vector<std::filesystem::path>& explicit_paths,
+               bool enabled, std::vector<std::string>& warnings) {
+  auto manager = std::shared_ptr<Manager>(new Manager());
+  if (!enabled) {
+    return manager;
+  }
+  PluginDiscovery discovery =
+      discover_plugins(agent_dir, project_dir, load_project, explicit_paths, enabled);
+  warnings.insert(warnings.end(), discovery.warnings.begin(), discovery.warnings.end());
+  for (const auto& manifest : discovery.plugins) {
+    auto process = PluginProcess::start(manifest, warnings);
+    if (!process) {
+      continue;
+    }
+    auto tools = make_tools(*process);
+    manager->processes_.push_back(*process);
+    for (auto& tool : tools) {
+      manager->tools_.push_back(std::move(tool));
+    }
+  }
+  return manager;
+}
+
+void Manager::stop() {
+  for (auto& process : processes_) {
+    process->stop();
+  }
+  processes_.clear();
+  tools_.clear();
+}
+
+} // namespace pi::plugin

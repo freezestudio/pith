@@ -9,6 +9,7 @@
 #include "context/resources.hpp"
 #include "context/settings.hpp"
 #include "mcp/client.hpp"
+#include "plugin/host.hpp"
 #include "provider/models.hpp"
 #include "provider/provider.hpp"
 #include "provider/relay.hpp"
@@ -60,6 +61,7 @@ struct Runtime {
   std::vector<provider::ToolSpec> tool_specs;
   std::vector<std::filesystem::path> context_files;
   std::shared_ptr<mcp::Manager> mcp;
+  std::shared_ptr<plugin::Manager> plugins;
   std::unique_ptr<session::Session> session;
   std::shared_ptr<provider::RelayProvider> provider;
   std::unique_ptr<agent::ToolRegistry> tools;

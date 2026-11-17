@@ -103,12 +103,17 @@ struct pith_plugin_v1 {
 
 - `include/pith/plugin/plugin_v1.h`：稳定 C ABI。
 - `src/plugin/manifest.{hpp,cpp}`：清单解析、发现、校验。
-- `tests/test_plugin.cpp`：ABI 常量、清单解析、发现、非法 JSON。
-- CMake target：`pith_plugin`（依赖 `pith_base`）。
+- `src/plugin/host.{hpp,cpp}`：进程外宿主（initialize / tool/execute /
+  shutdown，JSONL 请求-响应、超时、子进程生命周期）。
+- `tests/test_plugin.cpp` / `tests/test_plugin_host.cpp`：清单、ABI、
+  fake 插件工具调用。
+- CMake target：`pith_plugin`（依赖 `pith_base`、`pith_tool_api`）。
+- Runtime 集成：`--plugin <path>` / `--no-plugins`，插件工具注册到
+  `ToolRegistry`，与内置/MCP 工具共用过滤与权限。
 
 后续：
 
-1. `PluginHost`：进程启动、JSONL 请求/响应、工具适配到 `ToolRegistry`。
-2. 事件总线接入 agent/turn/tool 事件。
-3. `extension_ui_request/response` 接入 RPC/TUI。
-4. `pith plugin list/add/remove` 子命令。
+1. 插件事件接入 agent/turn/tool 事件总线。
+2. `extension_ui_request/response` 接入 RPC/TUI。
+3. `pith plugin list/add/remove` 子命令。
+4. C ABI 动态库加载器与哈希校验。

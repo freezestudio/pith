@@ -97,6 +97,9 @@ void test_basic_args() {
   check(parse({"hi"}).options.defer_mcp_tools, "args: MCP 工具默认延迟加载");
   check(!parse({"--no-defer-mcp-tools", "hi"}).options.defer_mcp_tools,
         "args: --no-defer-mcp-tools");
+  check(parse({"--plugin", "/tmp/p", "hi"}).options.plugin_paths.size() == 1,
+        "args: --plugin");
+  check(!parse({"--no-plugins", "hi"}).options.load_plugins, "args: --no-plugins");
 
   result = parse({"--system-prompt", "base", "--append-system-prompt", "one",
                   "--append-system-prompt", "two"});
