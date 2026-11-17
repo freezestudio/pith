@@ -124,8 +124,7 @@ std::optional<AuthCredential> resolve_auth_credential(const std::filesystem::pat
     std::string access = entry.value("access", std::string{});
     const bool refreshable = !entry.value("refresh", std::string{}).empty();
     if ((access.empty() || credential_expired(entry)) && refreshable) {
-      std::string refresh_error;
-      if (auto refreshed = refresh_oauth_entry(std::string{provider}, entry, refresh_error)) {
+      if (auto refreshed = refresh_oauth_entry(std::string{provider}, entry)) {
         entry = *refreshed;
         access = entry.value("access", std::string{});
         std::string write_error;
@@ -279,9 +278,9 @@ int run_auth_command(int argc, char** argv) {
       return 1;
     }
     std::string error;
-    auto refreshed = refresh_oauth_entry(provider, it.value(), error);
+    auto refreshed = refresh_oauth_entry(provider, it.value());
     if (!refreshed) {
-      std::cerr << "pith: " << error << '\n';
+      std::cerr << "pith: " << refreshed.error().message << '\n';
       return 1;
     }
     it.value() = *refreshed;
@@ -302,7 +301,6 @@ int run_auth_command(int argc, char** argv) {
     if (provider == "github-copilot" || provider == "copilot") {
       const char* enterprise_env = std::getenv("PITH_COPILOT_ENTERPRISE");
       const std::string enterprise = enterprise_env == nullptr ? std::string{} : enterprise_env;
-      std::string error;
       auto credential = login_github_copilot(
           github_copilot_endpoints(enterprise), 15 * 60 * 1000,
           [](const DeviceCode& device) {
@@ -310,12 +308,13 @@ int run_auth_command(int argc, char** argv) {
                       << '\n';
             std::cout.flush();
           },
-          true, error);
+          true);
       if (!credential) {
-        std::cerr << "pith: " << error << '\n';
+        std::cerr << "pith: " << credential.error().message << '\n';
         return 1;
       }
       auth[provider] = *credential;
+      std::string error;
       if (!write_auth(path, auth, error)) {
         std::cerr << "pith: " << error << '\n';
         return 1;

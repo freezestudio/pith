@@ -125,22 +125,22 @@ OAuthEndpoints github_copilot_endpoints(const std::string& enterprise) {
   return endpoints;
 }
 
-std::optional<Json> login_github_copilot(const OAuthEndpoints& endpoints, std::int64_t timeout_ms,
-                                         const std::function<void(const DeviceCode&)>& on_device,
-                                         bool wait_before_first_poll, std::string& error) {
+Result<Json> login_github_copilot(const OAuthEndpoints& endpoints, std::int64_t timeout_ms,
+                                  const std::function<void(const DeviceCode&)>& on_device,
+                                  bool wait_before_first_poll) {
+  std::string error;
   const std::string form =
       "client_id=" + form_encode(kCopilotClientId) + "&scope=" + form_encode("read:user");
   Json device_json;
   if (!post_form(endpoints.device_code_url, {}, form, device_json, error)) {
-    return std::nullopt;
+    return fail(std::move(error));
   }
 
   DeviceCode device;
   if (!device_json.contains("device_code") || !device_json["device_code"].is_string() ||
       !device_json.contains("user_code") || !device_json["user_code"].is_string() ||
       !device_json.contains("verification_uri") || !device_json["verification_uri"].is_string()) {
-    error = "设备码响应缺少必要字段";
-    return std::nullopt;
+    return fail("设备码响应缺少必要字段");
   }
   device.device_code = device_json["device_code"].get<std::string>();
   device.user_code = device_json["user_code"].get<std::string>();
@@ -175,13 +175,13 @@ std::optional<Json> login_github_copilot(const OAuthEndpoints& endpoints, std::i
         "&grant_type=" + form_encode("urn:ietf:params:oauth:grant-type:device_code");
     Json token_json;
     if (!post_form(endpoints.access_token_url, {}, token_form, token_json, error)) {
-      return std::nullopt;
+      return fail(std::move(error));
     }
     if (token_json.contains("access_token") && token_json["access_token"].is_string()) {
       Json credential;
       if (!copilot_exchange(endpoints, token_json["access_token"].get<std::string>(), "",
                             credential, error)) {
-        return std::nullopt;
+        return fail(std::move(error));
       }
       return credential;
     }
@@ -195,31 +195,29 @@ std::optional<Json> login_github_copilot(const OAuthEndpoints& endpoints, std::i
       continue;
     }
     if (code == "expired_token") {
-      error = "设备码已过期，请重新登录";
-      return std::nullopt;
+      return fail("设备码已过期，请重新登录");
     }
     if (code == "access_denied") {
-      error = "用户拒绝了授权";
-      return std::nullopt;
+      return fail("用户拒绝了授权");
     }
-    error = "设备码登录失败: " + (code.empty() ? token_json.dump() : code);
+    std::string message = "设备码登录失败: " + (code.empty() ? token_json.dump() : code);
     const std::string description = token_json.value("error_description", std::string{});
     if (!description.empty()) {
-      error += ": " + description;
+      message += ": " + description;
     }
-    return std::nullopt;
+    return fail(std::move(message));
   }
 
-  error = "设备码登录超时";
-  return std::nullopt;
+  return fail("设备码登录超时");
 }
 
-std::optional<Json> refresh_github_copilot(const OAuthEndpoints& endpoints,
-                                           const std::string& github_token,
-                                           const std::string& enterprise, std::string& error) {
+Result<Json> refresh_github_copilot(const OAuthEndpoints& endpoints,
+                                    const std::string& github_token,
+                                    const std::string& enterprise) {
   Json credential;
+  std::string error;
   if (!copilot_exchange(endpoints, github_token, enterprise, credential, error)) {
-    return std::nullopt;
+    return fail(std::move(error));
   }
   return credential;
 }
@@ -250,16 +248,13 @@ bool credential_expired(const Json& entry, std::int64_t skew_ms) {
   return expiry <= now + skew_ms;
 }
 
-std::optional<Json> refresh_oauth_entry(const std::string& provider, const Json& entry,
-                                        std::string& error) {
+Result<Json> refresh_oauth_entry(const std::string& provider, const Json& entry) {
   if (!entry.is_object() || entry.value("type", "") != "oauth") {
-    error = "不是 OAuth 凭据";
-    return std::nullopt;
+    return fail("不是 OAuth 凭据");
   }
   const std::string refresh = entry.value("refresh", "");
   if (refresh.empty()) {
-    error = "缺少 refresh token";
-    return std::nullopt;
+    return fail("缺少 refresh token");
   }
 
   if (provider == "github-copilot" || provider == "copilot") {
@@ -270,29 +265,28 @@ std::optional<Json> refresh_oauth_entry(const std::string& provider, const Json&
     if (!token_url.empty()) {
       endpoints.copilot_token_url = token_url;
     }
-    auto refreshed = refresh_github_copilot(endpoints, refresh, enterprise, error);
+    auto refreshed = refresh_github_copilot(endpoints, refresh, enterprise);
     if (!refreshed) {
-      return std::nullopt;
+      return fail(refreshed.error().message);
     }
-    return refreshed;
+    return *refreshed;
   }
 
   const std::string token_url = entry.value("tokenUrl", "");
   const std::string client_id = entry.value("clientId", "");
   if (token_url.empty() || client_id.empty()) {
-    error = "OAuth 凭据缺少 refresh token / tokenUrl / clientId";
-    return std::nullopt;
+    return fail("OAuth 凭据缺少 refresh token / tokenUrl / clientId");
   }
   const std::string form = "grant_type=" + form_encode("refresh_token") +
                            "&refresh_token=" + form_encode(refresh) +
                            "&client_id=" + form_encode(client_id);
   Json token_json;
+  std::string error;
   if (!post_form(token_url, {}, form, token_json, error)) {
-    return std::nullopt;
+    return fail(std::move(error));
   }
   if (!token_json.contains("access_token") || !token_json["access_token"].is_string()) {
-    error = "刷新响应缺少 access_token";
-    return std::nullopt;
+    return fail("刷新响应缺少 access_token");
   }
 
   Json updated = entry;

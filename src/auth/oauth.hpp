@@ -6,6 +6,7 @@
 // Copilot token）；另支持 auth.json 中带 tokenUrl/clientId 的通用
 // refresh_token 流程。浏览器授权码 + PKCE 未实现。
 
+#include "base/error.hpp"
 #include "provider/types.hpp"
 
 #include <cstdint>
@@ -35,20 +36,19 @@ struct OAuthEndpoints {
 
 // 设备码登录。on_device 在拿到 user_code 后调用一次（用于提示用户）。
 // wait_before_first_poll 为 false 时立即轮询（测试用）。
-[[nodiscard]] std::optional<provider::Json>
+[[nodiscard]] Result<provider::Json>
 login_github_copilot(const OAuthEndpoints& endpoints, std::int64_t timeout_ms,
                      const std::function<void(const DeviceCode&)>& on_device,
-                     bool wait_before_first_poll, std::string& error);
+                     bool wait_before_first_poll);
 
 // 用 GitHub access token 换取 Copilot token，写入 type=oauth 条目。
-[[nodiscard]] std::optional<provider::Json> refresh_github_copilot(const OAuthEndpoints& endpoints,
-                                                                   const std::string& github_token,
-                                                                   const std::string& enterprise,
-                                                                   std::string& error);
+[[nodiscard]] Result<provider::Json> refresh_github_copilot(const OAuthEndpoints& endpoints,
+                                                            const std::string& github_token,
+                                                            const std::string& enterprise);
 
 // 刷新 auth.json 中的 oauth 条目；返回更新后的条目。
-[[nodiscard]] std::optional<provider::Json>
-refresh_oauth_entry(const std::string& provider, const provider::Json& entry, std::string& error);
+[[nodiscard]] Result<provider::Json> refresh_oauth_entry(const std::string& provider,
+                                                         const provider::Json& entry);
 
 // 读取 expires（毫秒）；0 表示未知/不过期。
 [[nodiscard]] std::int64_t credential_expires_ms(const provider::Json& entry);

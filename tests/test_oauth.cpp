@@ -184,14 +184,13 @@ void test_device_login() {
   });
 
   bool notified = false;
-  std::string error;
   auto credential = pi::auth::login_github_copilot(
       local_endpoints(server.port()), 30'000,
       [&](const pi::auth::DeviceCode& device) {
         notified = device.user_code == "ABCD-1234" &&
                    device.verification_uri == "https://example.com/device";
       },
-      false, error);
+      false);
   check(credential.has_value(), "oauth: 设备码登录成功");
   check(notified, "oauth: 设备码回调");
   if (credential) {
@@ -222,20 +221,18 @@ void test_login_failure() {
        R"({"device_code":"dev-2","user_code":"CODE","verification_uri":"https://example.com","interval":0,"expires_in":10})"},
       {200, R"({"error":"access_denied","error_description":"user said no"})"},
   });
-  std::string error;
-  auto credential =
-      pi::auth::login_github_copilot(local_endpoints(server.port()), 10'000, {}, false, error);
+  auto credential = pi::auth::login_github_copilot(local_endpoints(server.port()), 10'000, {}, false);
   check(!credential.has_value(), "oauth: 拒绝登录");
-  check(error.find("拒绝") != std::string::npos, "oauth: 拒绝错误信息");
+  check(credential.error().message.find("拒绝") != std::string::npos, "oauth: 拒绝错误信息");
 
   LocalHttpServer bad({
       {200,
        R"({"device_code":"d","user_code":"u","verification_uri":"https://e.com","interval":0,"expires_in":1})"},
       {200, R"({"error":"expired_token"})"},
   });
-  error.clear();
-  credential = pi::auth::login_github_copilot(local_endpoints(bad.port()), 10'000, {}, false, error);
-  check(!credential.has_value() && error.find("过期") != std::string::npos, "oauth: 设备码过期");
+  credential = pi::auth::login_github_copilot(local_endpoints(bad.port()), 10'000, {}, false);
+  check(!credential.has_value() && credential.error().message.find("过期") != std::string::npos,
+        "oauth: 设备码过期");
 }
 
 void test_refresh() {
@@ -248,8 +245,7 @@ void test_refresh() {
   entry["enterpriseUrl"] = "";
   entry["copilotTokenUrl"] =
       "http://127.0.0.1:" + std::to_string(server.port()) + "/copilot_internal/v2/token";
-  std::string error;
-  auto refreshed = pi::auth::refresh_oauth_entry("github-copilot", entry, error);
+  auto refreshed = pi::auth::refresh_oauth_entry("github-copilot", entry);
   check(refreshed.has_value(), "oauth: copilot 刷新");
   if (refreshed) {
     check(refreshed->value("refresh", "") == "gh-token", "oauth: 刷新保留 refresh");
@@ -266,8 +262,7 @@ void test_refresh() {
   generic_entry["refresh"] = "r1";
   generic_entry["tokenUrl"] = "http://127.0.0.1:" + std::to_string(generic.port()) + "/token";
   generic_entry["clientId"] = "client";
-  error.clear();
-  auto generic_refreshed = pi::auth::refresh_oauth_entry("custom", generic_entry, error);
+  auto generic_refreshed = pi::auth::refresh_oauth_entry("custom", generic_entry);
   check(generic_refreshed.has_value(), "oauth: 通用刷新");
   if (generic_refreshed) {
     check(generic_refreshed->value("access", "") == "new-access", "oauth: 通用 access");
@@ -280,10 +275,11 @@ void test_refresh() {
     check(requests[0].find("client_id=client") != std::string::npos, "oauth: 通用 client_id");
   }
 
-  error.clear();
   Json missing = Json::object();
   missing["type"] = "oauth";
-  check(!pi::auth::refresh_oauth_entry("custom", missing, error).has_value(),
+  const auto missing_result = pi::auth::refresh_oauth_entry("custom", missing);
+  check(!missing_result.has_value() &&
+            missing_result.error().message.find("refresh token") != std::string::npos,
         "oauth: 缺少 refresh 报错");
 }
 
