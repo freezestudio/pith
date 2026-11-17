@@ -11,6 +11,8 @@
 #include <utility>
 #include <vector>
 
+#include "provider/types.hpp"
+
 namespace pi::context {
 
 struct Settings {
@@ -29,14 +31,29 @@ struct Settings {
   std::vector<std::pair<std::string, std::string>> permission_tools;
   // off / workspace。
   std::string sandbox;
+  // all / one-at-a-time；空表示 pi 默认逐条。
+  std::string steering_mode;
+  std::string follow_up_mode;
   // 只读继承 pi 的 skills/prompts/themes/keybindings。
   bool inherit_pi_resources = false;
+  bool hide_thinking_block = false;
+  bool show_images = true;
+  // 空表示未配置；否则覆盖 compaction.enabled。
+  bool compaction_enabled_set = false;
+  bool compaction_enabled = true;
+  // /scoped-models 保存的 provider/id 模式；空表示使用全部模型。
+  std::vector<std::string> models;
   std::string theme;
   std::vector<std::string> extensions;
   bool loaded = false;
 };
 
 [[nodiscard]] Settings load_settings(const std::filesystem::path& agent_dir);
+
+// 更新 settings.json 的单个字段（key_path 用 '.' 分隔嵌套），保留其它字段。
+// 原子写入；解析失败时不覆盖原文件。
+bool save_setting(const std::filesystem::path& agent_dir, std::string_view key_path,
+                  const provider::Json& value, std::string& error);
 
 enum class TrustDecision { Unknown, Trusted, Untrusted };
 

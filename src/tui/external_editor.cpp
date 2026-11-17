@@ -26,15 +26,22 @@ std::string shell_quote(const std::string& text) {
   return out;
 }
 
-std::string flatten(std::string text) {
-  // 去掉末尾换行；其余换行折叠为空格（单行编辑器）。
-  while (!text.empty() && (text.back() == '\n' || text.back() == '\r')) {
-    text.pop_back();
-  }
+std::string trim_trailing(std::string text) {
+  // 统一 CRLF/CR 为 '\n'，再去掉末尾换行；保留内部换行（多行编辑器）。
   std::string out;
   out.reserve(text.size());
-  for (char c : text) {
-    out.push_back(c == '\r' || c == '\n' ? ' ' : c);
+  for (std::size_t i = 0; i < text.size(); ++i) {
+    if (text[i] == '\r') {
+      if (i + 1 < text.size() && text[i + 1] == '\n') {
+        ++i;
+      }
+      out.push_back('\n');
+    } else {
+      out.push_back(text[i]);
+    }
+  }
+  while (!out.empty() && out.back() == '\n') {
+    out.pop_back();
   }
   return out;
 }
@@ -83,7 +90,7 @@ std::optional<std::string> edit_externally(std::string_view initial, std::string
     error = "编辑器退出码 " + std::to_string(WIFEXITED(status) ? WEXITSTATUS(status) : status);
     return std::nullopt;
   }
-  return flatten(std::move(text));
+  return trim_trailing(std::move(text));
 }
 
 } // namespace pi::tui

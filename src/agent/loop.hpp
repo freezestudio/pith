@@ -25,6 +25,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace pi::agent {
@@ -143,6 +144,9 @@ struct QueuedMessages {
 
 // 排队消息在下一轮/下一段时的取用方式。
 enum class QueueMode { All, OneAtATime };
+
+// settings.steeringMode / followUpMode → QueueMode；空值按 pi 默认逐条。
+[[nodiscard]] QueueMode queue_mode_from_string(std::string_view value);
 
 class AgentLoop {
 public:

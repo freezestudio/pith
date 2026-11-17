@@ -50,6 +50,10 @@ struct Runtime {
   context::Settings settings;
   bool project_trusted = true;
   bool project_has_local_resources = false;
+  // 是否由 CLI（--approve/--no-approve）显式指定。
+  bool project_trust_explicit = false;
+  // trust.json 中是否已有明确决策。
+  bool project_trust_known = false;
   context::Prompt prompt;
   std::vector<provider::ToolSpec> tool_specs;
   std::vector<std::filesystem::path> context_files;

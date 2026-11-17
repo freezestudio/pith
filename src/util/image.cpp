@@ -94,6 +94,10 @@ std::string base64_encode(std::string_view data) {
   return out;
 }
 
+std::optional<std::string> detect_image_mime_bytes(std::string_view bytes) {
+  return mime_from_magic(bytes.substr(0, std::min<std::size_t>(bytes.size(), 16)));
+}
+
 std::optional<std::string> detect_image_mime(const std::filesystem::path& path) {
   if (auto mime = mime_from_extension(path)) {
     return mime;

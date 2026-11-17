@@ -9,6 +9,7 @@
 #include "tui/markdown.hpp"
 #include "tui/search.hpp"
 #include "tui/theme.hpp"
+#include "tui/terminal_image.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -125,6 +126,163 @@ void test_editor_history() {
   check(!editor.history_prev(), "editor: 到达历史顶部 2");
 }
 
+void test_editor_multiline() {
+  LineEditor editor;
+  editor.insert("ab\ncde");
+  check(editor.text() == "ab\ncde" && editor.cursor() == 6, "editor: 多行插入");
+  check(!editor.at_first_line(), "editor: 末行不是首行");
+  check(editor.at_last_line(), "editor: 末行判断 1");
+
+  editor.move_up();
+  check(editor.cursor() == 2, "editor: 上移到首行同列");
+  check(editor.at_first_line(), "editor: 到首行");
+  check(!editor.move_up(), "editor: 首行无法继续上移");
+
+  editor.move_down();
+  check(editor.cursor() == 6, "editor: 下移到末行同列");
+  check(!editor.move_down(), "editor: 末行无法继续下移");
+
+  // CJK 显示列保持
+  editor.set_text("你好\nabcd", 0);
+  editor.move_end();
+  check(editor.cursor() == 6, "editor: 首行 End");
+  editor.move_up();  // 已在首行
+  editor.move_down();
+  check(editor.cursor() == 11, "editor: 按显示列下移");
+  editor.move_up();
+  check(editor.cursor() == 6, "editor: 按显示列上移");
+
+  // Home/End 只作用于当前行
+  editor.set_text("one\ntwo", 5);
+  editor.move_home();
+  check(editor.cursor() == 4, "editor: 当前行 Home");
+  editor.move_end();
+  check(editor.cursor() == 7, "editor: 当前行 End");
+
+  // Ctrl-U / Ctrl-K 只作用于当前行
+  editor.set_text("one\ntwo", 6);
+  editor.delete_to_start();
+  check(editor.text() == "one\no" && editor.cursor() == 4, "editor: 当前行删到行首");
+  editor.set_text("one\ntwo", 5);
+  editor.delete_to_end();
+  check(editor.text() == "one\nt" && editor.cursor() == 5, "editor: 当前行删到行尾");
+
+  // 跨行退格/删除合并行
+  editor.set_text("a\nb", 2);
+  editor.backspace();
+  check(editor.text() == "ab" && editor.cursor() == 1, "editor: 行首退格合并");
+  editor.set_text("a\nb", 1);
+  editor.delete_forward();
+  check(editor.text() == "ab" && editor.cursor() == 1, "editor: 行尾前向删除合并");
+
+  // 多行历史
+  editor.set_text("multi\nline", 10);
+  check(editor.take() == "multi\nline", "editor: 多行提交");
+  check(editor.history_prev() && editor.text() == "multi\nline", "editor: 多行历史");
+}
+
+void test_terminal_image() {
+  using pi::tui::ImageProtocol;
+  setenv("TERM", "xterm-kitty", 1);
+  unsetenv("TERM_PROGRAM");
+  unsetenv("LC_TERMINAL");
+  unsetenv("PITH_INLINE_IMAGES");
+  check(pi::tui::detect_image_protocol() == ImageProtocol::Kitty, "image: 检测 kitty");
+  const std::string base64(5000, 'A');
+  const std::string sequence =
+      pi::tui::inline_image_sequence(ImageProtocol::Kitty, "image/png", base64, 40);
+  check(sequence.find("\x1b_G") != std::string::npos, "image: kitty 序列");
+  check(sequence.find("m=1;") != std::string::npos, "image: kitty 分块");
+  check(sequence.find("\x1b\\") != std::string::npos, "image: kitty 结束");
+  const std::string transmit = pi::tui::kitty_transmit_sequence(base64, 7);
+  check(transmit.find("a=t,f=100,i=7") != std::string::npos, "image: kitty 传输 id");
+  const std::string place = pi::tui::kitty_place_sequence(7, 40, 10);
+  check(place.find("a=p,i=7,p=7,c=40,r=10") != std::string::npos, "image: kitty 放置");
+  check(pi::tui::kitty_delete_all_sequence() == "\x1b_Ga=d,d=A\x1b\\", "image: kitty 删除");
+
+  setenv("TERM", "xterm", 1);
+  setenv("TERM_PROGRAM", "iTerm.app", 1);
+  check(pi::tui::detect_image_protocol() == ImageProtocol::Iterm2, "image: 检测 iTerm2");
+  const std::string iterm =
+      pi::tui::inline_image_sequence(ImageProtocol::Iterm2, "image/jpeg", "AAAA", 30);
+  check(iterm.starts_with("\x1b]1337;File=inline=1;"), "image: iTerm2 序列");
+
+  setenv("PITH_INLINE_IMAGES", "0", 1);
+  check(pi::tui::detect_image_protocol() == ImageProtocol::None, "image: 可禁用");
+  unsetenv("PITH_INLINE_IMAGES");
+  unsetenv("TERM_PROGRAM");
+  setenv("TERM", "xterm", 1);
+}
+
+void test_editor_paste_markers() {
+  LineEditor editor;
+  std::string big;
+  for (int i = 1; i <= 11; ++i) {
+    if (i > 1) {
+      big.push_back('\n');
+    }
+    big += "line " + std::to_string(i);
+  }
+  editor.insert_paste(big);
+  check(editor.text().find("[paste #1 +11 lines]") != std::string::npos,
+        "editor: 大粘贴使用占位符");
+  check(editor.expanded_text() == big, "editor: 占位符展开");
+  check(editor.take() == big, "editor: 提交时展开粘贴");
+  check(editor.history_prev() && editor.text() == big, "editor: 历史保存展开文本");
+
+  LineEditor small;
+  small.insert_paste("a\nb");
+  check(small.text() == "a\nb", "editor: 小粘贴直接插入");
+
+  LineEditor long_text;
+  const std::string text(2001, 'x');
+  long_text.insert_paste(text);
+  check(long_text.text().find("2001 chars") != std::string::npos,
+        "editor: 超长单行使用字符占位符");
+  check(long_text.expanded_text() == text, "editor: 字符占位符展开");
+}
+
+void test_editor_undo_yank() {
+  LineEditor editor;
+  editor.insert("abc");
+  check(editor.can_undo(), "editor: 有可撤销编辑");
+  check(editor.undo() && editor.empty(), "editor: 连续输入合并为一次撤销");
+
+  editor.insert("hello world");
+  editor.delete_word_backward();
+  check(editor.text() == "hello ", "editor: kill 删除词");
+  editor.yank();
+  check(editor.text() == "hello world", "editor: yank 恢复词");
+  check(editor.undo() && editor.text() == "hello ", "editor: 撤销 yank");
+  check(editor.undo() && editor.text() == "hello world", "editor: 撤销删除");
+
+  editor.move_left();
+  editor.insert("X");
+  check(editor.undo() && editor.text() == "hello world", "editor: 光标移动打断 undo 分组");
+  check(editor.undo() && editor.empty(), "editor: 撤销到最初");
+
+  editor.insert("foo bar");
+  editor.move_home();
+  editor.delete_word_forward();
+  check(editor.text() == " bar", "editor: 删除下一个词");
+  editor.yank();
+  check(editor.text() == "foo bar", "editor: yank 恢复删除的下一个词");
+
+  LineEditor pop;
+  pop.insert("one two three");
+  pop.move_end();
+  pop.delete_word_backward();
+  pop.delete_word_backward();
+  pop.yank();
+  check(pop.text() == "one two ", "editor: yank 最近 kill");
+  pop.yank_pop();
+  check(pop.text() == "one three", "editor: yank-pop 切换到更早 kill");
+
+  editor.insert("tmp");
+  editor.take();
+  check(!editor.can_undo() && !editor.undo(), "editor: 提交后清空 undo");
+}
+
 std::vector<Key> feed(KeyParser& parser, std::string_view bytes) {
   return parser.feed(bytes);
 }
@@ -139,14 +297,18 @@ void test_key_parser() {
   keys = feed(parser, "\x1b");
   check(keys.empty(), "keys: 单独 ESC 等待后续");
   keys = feed(parser, "a");
-  check(keys.size() == 2 && keys[0].kind == Key::Kind::Escape && keys[1].kind == Key::Kind::Char,
-        "keys: ESC 后普通字符");
+  check(keys.size() == 1 && keys[0].kind == Key::Kind::Char && keys[0].text == "a" &&
+            (keys[0].modifiers & pi::tui::kModAlt) != 0,
+        "keys: ESC+字符是 Alt+字符");
 
   keys = feed(parser, "\x1b");
   check(keys.empty() && parser.awaiting_escape(), "keys: 单独 ESC 等待 flush");
   keys = parser.flush_pending();
   check(keys.size() == 1 && keys[0].kind == Key::Kind::Escape && !parser.awaiting_escape(),
         "keys: 超时 flush ESC");
+  keys = feed(parser, "a");
+  check(keys.size() == 1 && keys[0].kind == Key::Kind::Char && keys[0].modifiers == 0,
+        "keys: flush 后普通字符");
 
   keys = feed(parser, "\x1b[");
   check(keys.empty(), "keys: 不完整 CSI");
@@ -173,6 +335,53 @@ void test_key_parser() {
   check(keys.size() == 1 && keys[0].kind == Key::Kind::CtrlOther && keys[0].ctrl == 'y',
         "keys: 通用 Ctrl+字母");
 
+  keys = feed(parser, "\x1b\r");
+  check(keys.size() == 1 && keys[0].kind == Key::Kind::AltEnter,
+        "keys: ESC+CR 是 Alt+Enter，不是 Escape+Enter");
+
+  keys = feed(parser, "\x1b[13;2u");
+  check(keys.size() == 1 && keys[0].kind == Key::Kind::Enter &&
+            (keys[0].modifiers & pi::tui::kModShift) != 0,
+        "keys: CSI-u Shift+Enter");
+
+  keys = feed(parser, "\x1b[97;5u");
+  check(keys.size() == 1 && keys[0].kind == Key::Kind::Char && keys[0].text == "a" &&
+            (keys[0].modifiers & pi::tui::kModCtrl) != 0,
+        "keys: CSI-u Ctrl+A");
+
+  keys = feed(parser, "\x1b[49;2u");
+  check(keys.size() == 1 && keys[0].kind == Key::Kind::Char && keys[0].text == "!" &&
+            (keys[0].modifiers & pi::tui::kModShift) != 0,
+        "keys: CSI-u Shift+1 映射为 !");
+
+  keys = feed(parser, "\x1b[27;5;99~");
+  check(keys.size() == 1 && keys[0].kind == Key::Kind::Char && keys[0].text == "c" &&
+            (keys[0].modifiers & pi::tui::kModCtrl) != 0,
+        "keys: modifyOtherKeys Ctrl+C");
+
+  keys = feed(parser, "\x1b[1;2A");
+  check(keys.size() == 1 && keys[0].kind == Key::Kind::Up &&
+            (keys[0].modifiers & pi::tui::kModShift) != 0,
+        "keys: Shift+Up");
+
+  keys = feed(parser, "\x1b[3;5~");
+  check(keys.size() == 1 && keys[0].kind == Key::Kind::Delete &&
+            (keys[0].modifiers & pi::tui::kModCtrl) != 0,
+        "keys: Ctrl+Delete");
+
+  keys = feed(parser, "\x1b[Z");
+  check(keys.size() == 1 && keys[0].kind == Key::Kind::Tab &&
+            (keys[0].modifiers & pi::tui::kModShift) != 0,
+        "keys: Shift+Tab");
+
+  keys = feed(parser, "\x1b[13;2:3u");
+  check(keys.empty(), "keys: Kitty release 事件忽略");
+
+  keys = feed(parser, "\x1b[1;5F");
+  check(keys.size() == 1 && keys[0].kind == Key::Kind::End &&
+            (keys[0].modifiers & pi::tui::kModCtrl) != 0,
+        "keys: Ctrl+End");
+
   keys = feed(parser, "\r");
   check(keys.size() == 1 && keys[0].kind == Key::Kind::Enter, "keys: Enter");
 
@@ -183,9 +392,14 @@ void test_key_parser() {
   check(keys.size() == 1 && keys[0].kind == Key::Kind::Char && keys[0].text == "你",
         "keys: UTF-8 拼接");
 
-  keys = feed(parser, "\x1b[200~line1\nline2\x1b[201~");
-  check(keys.size() == 1 && keys[0].kind == Key::Kind::Char && keys[0].text == "line1 line2",
-        "keys: bracketed paste 折叠换行");
+  keys = feed(parser, "\x1b[200~line1\r\nline2\rline3\x1b[201~");
+  check(keys.size() == 1 && keys[0].kind == Key::Kind::Paste &&
+            keys[0].text == "line1\nline2\nline3",
+        "keys: bracketed paste 统一换行");
+
+  keys = feed(parser, "\n");
+  check(keys.size() == 1 && keys[0].kind == Key::Kind::CtrlOther && keys[0].ctrl == 'j',
+        "keys: LF 是 Ctrl+J");
 
   keys = feed(parser, "\x1b[<64;10;5M");
   check(keys.size() == 1 && keys[0].kind == Key::Kind::Mouse && keys[0].mouse.button == 64 &&
@@ -210,6 +424,13 @@ void test_markdown() {
   check(markdown.feed("# Title\n") == " Title\n", "markdown: 标题");
   check(markdown.feed("**bold** and `code`\n") == " bold and code\n", "markdown: 行内样式");
   check(markdown.feed("[x](https://e.com)\n") == " x (https://e.com)\n", "markdown: 链接");
+  check(markdown.feed("$x^2 + \\alpha$\n") == " x² + α\n", "markdown: 行内 LaTeX");
+  check(markdown.feed("$\\frac{a}{b}$\n") == " a/b\n", "markdown: LaTeX frac");
+  const std::string mermaid =
+      markdown.feed("```mermaid\ngraph TD\nA[Start] --> B[End]\n```\n");
+  check(mermaid.find("[Start]") != std::string::npos &&
+            mermaid.find("[End]") != std::string::npos,
+        "markdown: mermaid 近似");
   check(markdown.feed("```cpp\nint x = 1;\n```\n") == " ```cpp\n  int x = 1;\n ```\n",
         "markdown: 代码围栏");
   check(markdown.feed("partial") == "", "markdown: 未完成行缓冲");
@@ -317,6 +538,25 @@ void test_clipboard() {
   check(!pi::tui::copy_to_clipboard("x", error) && !error.empty(), "clipboard: 失败报错");
   unsetenv("PITH_CLIPBOARD_CMD");
 
+  setenv("PITH_CLIPBOARD_TEXT_CMD", "printf hi", 1);
+  error.clear();
+  const auto text = pi::tui::read_clipboard_text(error);
+  check(text.has_value() && *text == "hi", "clipboard: 读取文本");
+  unsetenv("PITH_CLIPBOARD_TEXT_CMD");
+
+  const auto png = dir / "one.png";
+  {
+    std::ofstream out(png, std::ios::binary);
+    const char signature[] = "\x89PNG\r\n\x1a\n";
+    out.write(signature, 8);
+  }
+  setenv("PITH_CLIPBOARD_IMAGE_CMD", ("cat '" + png.string() + "'").c_str(), 1);
+  error.clear();
+  const auto image = pi::tui::read_clipboard_image(error);
+  check(image.has_value() && image->mime == "image/png" && image->bytes.size() == 8,
+        "clipboard: 读取图片");
+  unsetenv("PITH_CLIPBOARD_IMAGE_CMD");
+
   std::error_code ec;
   std::filesystem::remove_all(dir, ec);
 }
@@ -341,7 +581,7 @@ void test_external_editor() {
   unsetenv("VISUAL");
   std::string error;
   const auto text = pi::tui::edit_externally("BASE", error);
-  check(text.has_value() && *text == "line1 line2", "editor: 读取并折叠换行");
+  check(text.has_value() && *text == "line1\nline2", "editor: 读取并保留换行");
 
   {
     std::ofstream out(script, std::ios::binary | std::ios::trunc);
@@ -378,6 +618,14 @@ void test_keybindings() {
   Keybindings defaults;
   check(defaults.matches("app.model.cycleForward", Key{Key::Kind::CtrlP, {}}), "keybind: ctrl+p");
   check(defaults.matches("tui.input.submit", Key{Key::Kind::Enter, {}}), "keybind: enter");
+  check(defaults.matches("tui.input.newLine", Key{Key::Kind::CtrlOther, {}, 'j'}),
+        "keybind: ctrl+j 换行");
+  check(defaults.matches("tui.input.newLine", Key{Key::Kind::Enter, {}, 0, {}, pi::tui::kModShift}),
+        "keybind: shift+enter 换行");
+  check(defaults.matches("app.message.followUp", Key{Key::Kind::AltEnter, {}}),
+        "keybind: alt+enter follow-up");
+  check(defaults.matches("tui.altScreen.bottom", Key{Key::Kind::End, {}, 0, {}, pi::tui::kModCtrl}),
+        "keybind: ctrl+end bottom");
   check(defaults.matches("tui.editor.historyPrevious", Key{Key::Kind::Up, {}}), "keybind: up");
   check(defaults.matches("tui.select.cancel", Key{Key::Kind::Escape, {}}), "keybind: esc cancel");
   check(!defaults.matches("tui.input.submit", Key{Key::Kind::Tab, {}}), "keybind: 不匹配");
@@ -388,8 +636,18 @@ void test_keybindings() {
 
   check(Keybindings::parse_binding("Ctrl+P") == "ctrl+p", "keybind: 解析大小写");
   check(Keybindings::parse_binding("pgup") == "pageup", "keybind: 解析 pgup");
-  check(Keybindings::parse_binding("shift+tab").empty(), "keybind: 拒绝 shift");
-  check(Keybindings::parse_binding("alt+enter").empty(), "keybind: 拒绝 alt");
+  check(Keybindings::parse_binding("shift+tab") == "shift+tab", "keybind: 解析 shift+tab");
+  check(Keybindings::parse_binding("alt+enter") == "alt+enter", "keybind: 解析 alt+enter");
+  check(Keybindings::parse_binding("ctrl+shift+p") == "ctrl+shift+p",
+        "keybind: 解析 ctrl+shift+p");
+  check(Keybindings::parse_binding("alt+left") == "alt+left", "keybind: 解析 alt+left");
+  check(Keybindings::parse_binding("shift+a") == "shift+a", "keybind: 解析 shift+字符");
+  check(Keybindings::parse_binding("hyper+x").empty(), "keybind: 拒绝未知修饰");
+  check(Keybindings::key_id(Key{Key::Kind::Tab, {}, 0, {}, pi::tui::kModShift}) == "shift+tab",
+        "keybind: key id shift+tab");
+  check(Keybindings::key_id(Key{Key::Kind::Char, "p", 0, {},
+                                pi::tui::kModCtrl | pi::tui::kModShift}) == "ctrl+shift+p",
+        "keybind: key id ctrl+shift+p");
 
   const auto dir = std::filesystem::temp_directory_path() /
                    ("pith-keybind-test-" +
@@ -407,7 +665,7 @@ void test_keybindings() {
         "keybind: ctrl+y 生效");
   check(custom.matches("app.model.cycleForward", Key{Key::Kind::Char, "y"}) == false,
         "keybind: 普通字符不匹配 ctrl");
-  check(warnings.size() == 2, "keybind: 非法项警告");
+  check(warnings.size() == 1, "keybind: 非法项警告");
 
   {
     std::ofstream out(dir / "extra.json", std::ios::binary);
@@ -608,6 +866,7 @@ void test_format() {
   info.cost = 0.001;
   info.context_tokens = 570000;
   info.context_window = 1'000'000;
+  info.queued_count = 2;
   info.provider = "deepseek";
   info.model = "deepseek-flash";
   info.thinking = "high";
@@ -620,6 +879,7 @@ void test_format() {
   check(line.find("57.0%/1M") != std::string::npos, "status: context %");
   check(line.find("$0.001") != std::string::npos, "status: cost");
   check(line.find("(auto)") != std::string::npos, "status: auto compact");
+  check(line.find("\u21b32") != std::string::npos, "status: queued count");
   check(line.find("(deepseek) deepseek-flash \u2022 high") != std::string::npos, "status: model");
 
   StatusInfo sandboxed = info;
@@ -652,6 +912,10 @@ int main() {
   test_editor_utf8();
   test_editor_words();
   test_editor_history();
+  test_editor_multiline();
+  test_editor_paste_markers();
+  test_terminal_image();
+  test_editor_undo_yank();
   test_key_parser();
   test_markdown();
   test_theme();

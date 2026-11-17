@@ -123,6 +123,7 @@ int run(const cli::Options& options) {
 
   for (;;) {
     int exit_code = 0;
+    const bool no_session_option = current.no_session;
     auto runtime = cli::build_runtime(current, exit_code);
     if (!runtime) {
       return exit_code;
@@ -130,6 +131,11 @@ int run(const cli::Options& options) {
 
     pi::agent::AgentLoop loop(*runtime->provider, *runtime->session, *runtime->tools,
                               runtime->agent_options);
+    loop.set_steering_mode(agent::queue_mode_from_string(runtime->settings.steering_mode));
+    loop.set_follow_up_mode(agent::queue_mode_from_string(runtime->settings.follow_up_mode));
+    if (runtime->settings.compaction_enabled_set) {
+      loop.options().compaction.enabled = runtime->settings.compaction_enabled;
+    }
 
     std::string initial_prompt;
     std::vector<provider::Json> initial_images;
@@ -161,10 +167,17 @@ int run(const cli::Options& options) {
       note = "Forked \u2192 " + runtime->session_path.filename().native();
     } else if (note_action == App::SessionAction::Resume) {
       note = "Resumed  " + runtime->session_path.filename().native();
+    } else if (note_action == App::SessionAction::Reload) {
+      note = "Reloaded  " + runtime->session_path.filename().native();
+    } else if (note_action == App::SessionAction::Import) {
+      note = "Imported  " + runtime->session_path.filename().native();
     }
 
     const std::string tui_mode =
-        current.tui_mode_set ? current.tui_mode : runtime->settings.tui_mode;
+        current.tui_mode_set
+            ? current.tui_mode
+            : (runtime->settings.tui_mode.empty() ? std::string{"fullscreen"}
+                                                  : runtime->settings.tui_mode);
     const bool fullscreen = tui_mode == "fullscreen";
 
     App app(loop, *runtime->session, *runtime, runtime->resources, runtime->model.id, runtime->cwd,
@@ -221,13 +234,20 @@ int run(const cli::Options& options) {
         return 1;
       }
       current.session_path = destination;
+    } else if (request.action == App::SessionAction::Reload) {
+      // 保持当前会话文件，重建 runtime/资源/keybindings/theme。
+      if (no_session_option) {
+        current.session_path.clear();
+      } else {
+        current.session_path = runtime->session_path;
+      }
     } else {
       current.session_path = request.path;
     }
 
     current.continue_latest = false;
     current.fork_ref.clear();
-    current.no_session = false;
+    current.no_session = (request.action == App::SessionAction::Reload && no_session_option);
     current.resume = false;
     current.prompt.clear();
     current.file_args.clear();

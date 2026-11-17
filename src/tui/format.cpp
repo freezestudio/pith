@@ -128,6 +128,9 @@ std::string format_status_line(const StatusInfo& info, std::size_t width) {
   if (info.auto_compaction) {
     left += " (auto)";
   }
+  if (info.queued_count > 0) {
+    left += " \u21b3" + std::to_string(info.queued_count);
+  }
 
   std::string right;
   if (!info.provider.empty()) {

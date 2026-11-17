@@ -90,8 +90,11 @@ AgentLoop::AgentLoop(provider::Provider& provider, session::Session& session, To
   });
 }
 
-void AgentLoop::steer(std::string text) {
-  std::lock_guard lock(mutex_);
+QueueMode queue_mode_from_string(std::string_view value) {
+  return value == "all" ? QueueMode::All : QueueMode::OneAtATime;
+}
+
+void AgentLoop::steer(std::string text) {  std::lock_guard lock(mutex_);
   steering_.push_back(std::move(text));
 }
 

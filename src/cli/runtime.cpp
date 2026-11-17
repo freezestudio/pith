@@ -360,14 +360,17 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
   }
   runtime.project_has_local_resources = context::project_has_local_resources(
       runtime.cwd, runtime.project_dir, runtime.inherit_project_dir);
+  runtime.project_trust_explicit = options.project_trust_set;
   if (options.project_trust_set) {
     runtime.project_trusted = options.project_trusted;
   } else {
     const auto decision = context::get_project_trust(runtime.agent_dir, runtime.cwd);
     if (decision == context::TrustDecision::Trusted) {
       runtime.project_trusted = true;
+      runtime.project_trust_known = true;
     } else if (decision == context::TrustDecision::Untrusted) {
       runtime.project_trusted = false;
+      runtime.project_trust_known = true;
     } else {
       runtime.project_trusted = !runtime.project_has_local_resources;
     }
@@ -384,9 +387,11 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
   }
   warnings.clear();
 
-  runtime.model_cycle = runtime.registry.match_patterns(options.models);
-  if (!options.models.empty() && runtime.model_cycle.empty()) {
-    std::fprintf(stderr, "pith: 警告: --models 没有匹配到任何模型，Ctrl+P 将使用全部模型\n");
+  const std::vector<std::string> cycle_patterns =
+      options.models.empty() ? runtime.settings.models : options.models;
+  runtime.model_cycle = runtime.registry.match_patterns(cycle_patterns);
+  if (!cycle_patterns.empty() && runtime.model_cycle.empty()) {
+    std::fprintf(stderr, "pith: 警告: models 没有匹配到任何模型，Ctrl+P 将使用全部模型\n");
     runtime.model_cycle = runtime.registry.match_patterns({});
   }
 

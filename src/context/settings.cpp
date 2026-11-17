@@ -62,10 +62,31 @@ Settings load_settings(const std::filesystem::path& agent_dir) {
   }
   settings.tui_mode = raw.value("tuiMode", "");
   settings.inherit_pi_resources = raw.value("inheritPiResources", false);
+  settings.hide_thinking_block = raw.value("hideThinkingBlock", false);
+  settings.show_images = raw.value("showImages", true);
+  if (const auto compaction = raw.find("compaction");
+      compaction != raw.end() && compaction->is_object()) {
+    if (const auto enabled = compaction->find("enabled");
+        enabled != compaction->end() && enabled->is_boolean()) {
+      settings.compaction_enabled_set = true;
+      settings.compaction_enabled = enabled->get<bool>();
+    }
+  }
   const std::string sandbox = raw.value("sandbox", "");
   if (sandbox == "off" || sandbox == "workspace") {
     settings.sandbox = sandbox;
   }
+  const auto queue_mode = [](const std::string& value) -> std::string {
+    if (value == "all") {
+      return "all";
+    }
+    if (value == "one-at-a-time" || value == "one_at_a_time" || value == "oneatatime") {
+      return "one-at-a-time";
+    }
+    return {};
+  };
+  settings.steering_mode = queue_mode(raw.value("steeringMode", ""));
+  settings.follow_up_mode = queue_mode(raw.value("followUpMode", ""));
   const std::string tool_execution = raw.value("toolExecution", "");
   if (tool_execution == "parallel" || tool_execution == "sequential") {
     settings.tool_execution = tool_execution;
@@ -98,6 +119,14 @@ Settings load_settings(const std::filesystem::path& agent_dir) {
     }
   }
   settings.theme = raw.value("theme", "");
+  if (const auto models = raw.find("models");
+      models != raw.end() && models->is_array()) {
+    for (const auto& item : *models) {
+      if (item.is_string() && !item.get<std::string>().empty()) {
+        settings.models.push_back(item.get<std::string>());
+      }
+    }
+  }
   if (const auto extensions = raw.find("extensions");
       extensions != raw.end() && extensions->is_array()) {
     for (const auto& item : *extensions) {
@@ -107,6 +136,74 @@ Settings load_settings(const std::filesystem::path& agent_dir) {
     }
   }
   return settings;
+}
+
+bool save_setting(const std::filesystem::path& agent_dir, std::string_view key_path,
+                  const provider::Json& value, std::string& error) {
+  if (agent_dir.empty()) {
+    error = "agent 目录为空";
+    return false;
+  }
+  if (key_path.empty()) {
+    error = "settings key 为空";
+    return false;
+  }
+  std::error_code ec;
+  std::filesystem::create_directories(agent_dir, ec);
+  const std::filesystem::path path = agent_dir / "settings.json";
+  Json root = Json::object();
+  if (std::filesystem::exists(path, ec)) {
+    if (!read_json_file(path, root)) {
+      error = "settings.json 解析失败，未覆盖原文件";
+      return false;
+    }
+  }
+
+  std::vector<std::string> parts;
+  std::size_t start = 0;
+  while (start <= key_path.size()) {
+    const std::size_t dot = key_path.find('.', start);
+    if (dot == std::string_view::npos) {
+      parts.emplace_back(key_path.substr(start));
+      break;
+    }
+    parts.emplace_back(key_path.substr(start, dot - start));
+    start = dot + 1;
+  }
+  if (parts.empty() || parts.back().empty()) {
+    error = "settings key 非法";
+    return false;
+  }
+
+  Json* current = &root;
+  for (std::size_t i = 0; i + 1 < parts.size(); ++i) {
+    if (!(*current)[parts[i]].is_object()) {
+      (*current)[parts[i]] = Json::object();
+    }
+    current = &(*current)[parts[i]];
+  }
+  (*current)[parts.back()] = value;
+
+  const std::filesystem::path temp = path.string() + ".tmp";
+  {
+    std::ofstream out(temp, std::ios::binary | std::ios::trunc);
+    if (!out) {
+      error = "无法写入 " + temp.string();
+      return false;
+    }
+    out << root.dump(2) << '\n';
+    if (!out) {
+      error = "写入 settings.json 失败";
+      return false;
+    }
+  }
+  std::filesystem::rename(temp, path, ec);
+  if (ec) {
+    std::filesystem::remove(temp, ec);
+    error = "替换 settings.json 失败";
+    return false;
+  }
+  return true;
 }
 
 TrustDecision get_project_trust(const std::filesystem::path& agent_dir,

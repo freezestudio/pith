@@ -24,6 +24,8 @@ struct StatusInfo {
   std::int64_t context_tokens = 0;
   std::int64_t context_window = 0;
   bool auto_compaction = true;
+  // 尚未消费的 steer/follow-up 条数。
+  std::size_t queued_count = 0;
   std::string provider;
   std::string model;
   std::string thinking;

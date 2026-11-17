@@ -30,7 +30,7 @@ pi（https://pi.dev）核心功能的 C++ 移植版。可执行文件名为 `pit
 - [x] CLI（print / json、`@file`、会话续写、`-r` 会话选择器、SIGINT 中止）
 - [x] CLI / RPC 导出（`--export`、RPC `export_html`，自包含 HTML）
 - [x] RPC 模式（JSONL stdio，prompt/steer/abort/会话切换/fork/clone/bash/export/模型与 thinking 控制/自动重试，含单测与真实冒烟）
-- [x] TUI（regular/fullscreen：原生 pi 风格状态栏、`/`/`@` 补全、`!bash`、工具渲染、Markdown（表格/嵌套列表/代码着色）、会话切换、fullscreen 鼠标滚轮/点击、运行中 steering、组件树 footer、transcript 搜索、keybindings、外部编辑器、assistant 文本复制、工具输出展开、`/export`，含单测与真实终端冒烟）
+- [x] TUI（默认 fullscreen，可 `--tui-mode regular`：原生 pi 风格状态栏、`/`/`@` 补全、`!bash`、多行输入与 bracketed paste、CSI-u/modifyOtherKeys、follow-up/dequeue、undo/yank、全局工具折叠（含流式 bash）与工具块点击、全屏翻页/顶底/用户消息跳转与滚动条、鼠标拖选复制、model/session/tree 选择器过滤与树折叠/过滤/标签、`/settings`/`/scoped-models`/`/reload`、`/bug`/`/share`、`Ctrl-V` 剪贴板与拖放图片、regular 内联图片预览、工具渲染、Markdown（表格/嵌套列表/代码着色）、会话切换、fullscreen 鼠标滚轮/点击、运行中 steering、组件树 footer、transcript 搜索、keybindings、外部编辑器、assistant 文本复制、`/export`，含单测与真实终端冒烟）
 
 ## 依赖
 

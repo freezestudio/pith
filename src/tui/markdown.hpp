@@ -32,6 +32,9 @@ private:
   [[nodiscard]] std::string render_line(std::string_view line) const;
   [[nodiscard]] std::string render_inline(std::string_view text) const;
   [[nodiscard]] std::string highlight_code(std::string_view line) const;
+  [[nodiscard]] std::string render_mermaid(std::string_view line) const;
+  [[nodiscard]] std::string
+  render_mermaid_block(const std::vector<std::string>& lines) const;
   [[nodiscard]] std::string render_table() const;
   [[nodiscard]] std::string flush_table();
   [[nodiscard]] std::string paint(std::string_view text, std::string_view code) const;
@@ -40,6 +43,8 @@ private:
   bool color_ = true;
   bool in_code_ = false;
   std::string code_language_;
+  bool in_mermaid_ = false;
+  std::vector<std::string> mermaid_lines_;
   std::string pending_;
   std::string table_header_;
   std::vector<std::string> table_rows_;

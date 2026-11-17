@@ -31,6 +31,11 @@ int run(const cli::Options& options) {
 
   pi::agent::AgentLoop loop(*runtime->provider, *runtime->session, *runtime->tools,
                             runtime->agent_options);
+  loop.set_steering_mode(agent::queue_mode_from_string(runtime->settings.steering_mode));
+  loop.set_follow_up_mode(agent::queue_mode_from_string(runtime->settings.follow_up_mode));
+  if (runtime->settings.compaction_enabled_set) {
+    loop.options().compaction.enabled = runtime->settings.compaction_enabled;
+  }
 
   Meta meta;
   meta.cwd = runtime->cwd.native();

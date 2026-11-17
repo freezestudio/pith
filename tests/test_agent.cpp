@@ -493,6 +493,12 @@ void test_queue_modes() {
   loop.set_follow_up_mode(pi::agent::QueueMode::OneAtATime);
   check(loop.steering_mode() == pi::agent::QueueMode::OneAtATime, "queue: steering 切换");
   check(loop.follow_up_mode() == pi::agent::QueueMode::OneAtATime, "queue: follow-up 切换");
+  check(pi::agent::queue_mode_from_string("") == pi::agent::QueueMode::OneAtATime,
+        "queue: 空值默认逐条");
+  check(pi::agent::queue_mode_from_string("all") == pi::agent::QueueMode::All,
+        "queue: all 解析");
+  check(pi::agent::queue_mode_from_string("one-at-a-time") == pi::agent::QueueMode::OneAtATime,
+        "queue: one-at-a-time 解析");
 }
 
 void test_branch_summary_request() {

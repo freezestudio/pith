@@ -1,6 +1,7 @@
 #include "tui/keybindings.hpp"
 
 #include "provider/types.hpp"
+#include "util/utf8.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -17,12 +18,20 @@ using Json = provider::Json;
 const std::unordered_set<std::string>& known_actions() {
   static const std::unordered_set<std::string> actions = {
       "app.clear",
+      "app.clipboard.pasteImage",
       "app.search",
       "app.editor.external",
       "app.exit",
       "app.interrupt",
       "app.message.copy",
+      "app.message.dequeue",
+      "app.message.followUp",
+      "app.model.cycleBackward",
       "app.model.cycleForward",
+      "app.model.select",
+      "app.suspend",
+      "app.thinking.cycle",
+      "app.thinking.toggle",
       "app.tools.expand",
       "tui.editor.cursorDown",
       "tui.editor.cursorLeft",
@@ -30,21 +39,34 @@ const std::unordered_set<std::string>& known_actions() {
       "tui.editor.cursorLineStart",
       "tui.editor.cursorRight",
       "tui.editor.cursorUp",
+      "tui.editor.cursorWordLeft",
+      "tui.editor.cursorWordRight",
       "tui.editor.deleteCharBackward",
       "tui.editor.deleteCharForward",
       "tui.editor.deleteToLineEnd",
       "tui.editor.deleteToLineStart",
       "tui.editor.deleteWordBackward",
+      "tui.editor.deleteWordForward",
       "tui.editor.historyNext",
       "tui.editor.historyPrevious",
       "tui.editor.pageDown",
       "tui.editor.pageUp",
+      "tui.editor.undo",
+      "tui.editor.yank",
+      "tui.editor.yankPop",
       "tui.input.submit",
       "tui.input.tab",
+      "tui.input.newLine",
       "tui.select.cancel",
       "tui.select.confirm",
       "tui.select.down",
       "tui.select.up",
+      "tui.altScreen.bottom",
+      "tui.altScreen.lineDown",
+      "tui.altScreen.lineUp",
+      "tui.altScreen.nextPrompt",
+      "tui.altScreen.previousPrompt",
+      "tui.altScreen.top",
   };
   return actions;
 }
@@ -66,16 +88,76 @@ std::string lower_trim(std::string_view text) {
   return out;
 }
 
+std::string modifier_prefix(unsigned modifiers) {
+  std::string out;
+  if ((modifiers & kModCtrl) != 0) {
+    out += "ctrl+";
+  }
+  if ((modifiers & kModAlt) != 0) {
+    out += "alt+";
+  }
+  if ((modifiers & kModShift) != 0) {
+    out += "shift+";
+  }
+  if ((modifiers & kModMeta) != 0) {
+    out += "meta+";
+  }
+  return out;
+}
+
+bool is_single_codepoint(std::string_view text) {
+  return !text.empty() && pi::utf8::next_codepoint(text, 0) == text.size();
+}
+
+std::string named_key(std::string_view name) {
+  if (name == "enter" || name == "return") {
+    return "enter";
+  }
+  if (name == "escape" || name == "esc") {
+    return "escape";
+  }
+  if (name == "tab") {
+    return "tab";
+  }
+  if (name == "backspace") {
+    return "backspace";
+  }
+  if (name == "delete" || name == "del") {
+    return "delete";
+  }
+  if (name == "up" || name == "down" || name == "left" || name == "right") {
+    return std::string{name};
+  }
+  if (name == "home" || name == "end") {
+    return std::string{name};
+  }
+  if (name == "pageup" || name == "pgup") {
+    return "pageup";
+  }
+  if (name == "pagedown" || name == "pgdn" || name == "pgdown") {
+    return "pagedown";
+  }
+  return {};
+}
+
 } // namespace
 
 Keybindings::Keybindings() {
   set("app.clear", {"ctrl+c"});
-  set("app.search", {"ctrl+f"});
+  set("app.clipboard.pasteImage", {"ctrl+v"});
+  set("app.search", {"ctrl+f", "ctrl+shift+f"});
   set("app.editor.external", {"ctrl+g"});
   set("app.exit", {"ctrl+d"});
   set("app.interrupt", {"escape"});
   set("app.message.copy", {"ctrl+x"});
+  set("app.message.followUp", {"alt+enter"});
+  set("app.message.dequeue", {"alt+up"});
+  set("app.model.cycleBackward", {"ctrl+shift+p"});
   set("app.model.cycleForward", {"ctrl+p"});
+  set("app.model.select", {"ctrl+l"});
+  set("app.suspend", {"ctrl+z"});
+  set("app.thinking.cycle", {"shift+tab"});
+  set("app.thinking.toggle", {"ctrl+t"});
   set("app.tools.expand", {"ctrl+o"});
 
   set("tui.editor.cursorUp", {"up"});
@@ -84,11 +166,17 @@ Keybindings::Keybindings() {
   set("tui.editor.cursorRight", {"right", "ctrl+f"});
   set("tui.editor.cursorLineStart", {"home", "ctrl+a"});
   set("tui.editor.cursorLineEnd", {"end", "ctrl+e"});
+  set("tui.editor.cursorWordLeft", {"alt+left", "ctrl+left", "alt+b"});
+  set("tui.editor.cursorWordRight", {"alt+right", "ctrl+right", "alt+f"});
   set("tui.editor.deleteCharBackward", {"backspace"});
   set("tui.editor.deleteCharForward", {"delete"});
-  set("tui.editor.deleteWordBackward", {"ctrl+w"});
+  set("tui.editor.deleteWordBackward", {"ctrl+w", "alt+backspace"});
+  set("tui.editor.deleteWordForward", {"alt+d"});
   set("tui.editor.deleteToLineStart", {"ctrl+u"});
   set("tui.editor.deleteToLineEnd", {"ctrl+k"});
+  set("tui.editor.undo", {"ctrl+-", "ctrl+_"});
+  set("tui.editor.yank", {"ctrl+y"});
+  set("tui.editor.yankPop", {"alt+y"});
   set("tui.editor.historyPrevious", {"up"});
   set("tui.editor.historyNext", {"down", "ctrl+n"});
   set("tui.editor.pageUp", {"pageup"});
@@ -96,73 +184,138 @@ Keybindings::Keybindings() {
 
   set("tui.input.submit", {"enter"});
   set("tui.input.tab", {"tab"});
+  set("tui.input.newLine", {"shift+enter", "ctrl+j"});
   set("tui.select.up", {"up"});
   set("tui.select.down", {"down"});
   set("tui.select.confirm", {"enter"});
   set("tui.select.cancel", {"escape", "ctrl+c"});
+
+  set("tui.altScreen.top", {"ctrl+home"});
+  set("tui.altScreen.bottom", {"ctrl+end"});
+  set("tui.altScreen.lineUp", {"alt+pageup"});
+  set("tui.altScreen.lineDown", {"alt+pagedown"});
+  set("tui.altScreen.previousPrompt", {"ctrl+shift+up"});
+  set("tui.altScreen.nextPrompt", {"ctrl+shift+down"});
 }
 
 std::string Keybindings::key_id(const Key& key) {
-  switch (key.kind) {
-  case Key::Kind::Enter:
-    return "enter";
-  case Key::Kind::Backspace:
-    return "backspace";
-  case Key::Kind::Delete:
-    return "delete";
-  case Key::Kind::Left:
-    return "left";
-  case Key::Kind::Right:
-    return "right";
-  case Key::Kind::Up:
-    return "up";
-  case Key::Kind::Down:
-    return "down";
-  case Key::Kind::Home:
-    return "home";
-  case Key::Kind::End:
-    return "end";
-  case Key::Kind::CtrlA:
-    return "ctrl+a";
-  case Key::Kind::CtrlB:
-    return "ctrl+b";
-  case Key::Kind::CtrlC:
-    return "ctrl+c";
-  case Key::Kind::CtrlD:
-    return "ctrl+d";
-  case Key::Kind::CtrlE:
-    return "ctrl+e";
-  case Key::Kind::CtrlF:
-    return "ctrl+f";
-  case Key::Kind::CtrlK:
-    return "ctrl+k";
-  case Key::Kind::CtrlN:
-    return "ctrl+n";
-  case Key::Kind::CtrlP:
-    return "ctrl+p";
-  case Key::Kind::CtrlU:
-    return "ctrl+u";
-  case Key::Kind::CtrlW:
-    return "ctrl+w";
-  case Key::Kind::PageUp:
-    return "pageup";
-  case Key::Kind::PageDown:
-    return "pagedown";
-  case Key::Kind::Escape:
-    return "escape";
-  case Key::Kind::Tab:
-    return "tab";
-  case Key::Kind::CtrlOther:
-    if (key.ctrl >= 'a' && key.ctrl <= 'z') {
-      return std::string{"ctrl+"} + key.ctrl;
+  if (key.kind == Key::Kind::AltEnter) {
+    return "alt+enter";
+  }
+  if (key.kind == Key::Kind::Char) {
+    if (key.modifiers == 0 || !is_single_codepoint(key.text)) {
+      return {};
     }
-    return {};
-  case Key::Kind::Char:
-  case Key::Kind::Mouse:
-  case Key::Kind::Unknown:
+    return modifier_prefix(key.modifiers) + key.text;
+  }
+  if (key.kind == Key::Kind::Paste || key.kind == Key::Kind::Mouse ||
+      key.kind == Key::Kind::Unknown) {
     return {};
   }
-  return {};
+
+  unsigned modifiers = key.modifiers;
+  std::string base;
+  switch (key.kind) {
+  case Key::Kind::Enter:
+    base = "enter";
+    break;
+  case Key::Kind::Backspace:
+    base = "backspace";
+    break;
+  case Key::Kind::Delete:
+    base = "delete";
+    break;
+  case Key::Kind::Left:
+    base = "left";
+    break;
+  case Key::Kind::Right:
+    base = "right";
+    break;
+  case Key::Kind::Up:
+    base = "up";
+    break;
+  case Key::Kind::Down:
+    base = "down";
+    break;
+  case Key::Kind::Home:
+    base = "home";
+    break;
+  case Key::Kind::End:
+    base = "end";
+    break;
+  case Key::Kind::CtrlA:
+    base = "a";
+    modifiers |= kModCtrl;
+    break;
+  case Key::Kind::CtrlB:
+    base = "b";
+    modifiers |= kModCtrl;
+    break;
+  case Key::Kind::CtrlC:
+    base = "c";
+    modifiers |= kModCtrl;
+    break;
+  case Key::Kind::CtrlD:
+    base = "d";
+    modifiers |= kModCtrl;
+    break;
+  case Key::Kind::CtrlE:
+    base = "e";
+    modifiers |= kModCtrl;
+    break;
+  case Key::Kind::CtrlF:
+    base = "f";
+    modifiers |= kModCtrl;
+    break;
+  case Key::Kind::CtrlK:
+    base = "k";
+    modifiers |= kModCtrl;
+    break;
+  case Key::Kind::CtrlN:
+    base = "n";
+    modifiers |= kModCtrl;
+    break;
+  case Key::Kind::CtrlP:
+    base = "p";
+    modifiers |= kModCtrl;
+    break;
+  case Key::Kind::CtrlU:
+    base = "u";
+    modifiers |= kModCtrl;
+    break;
+  case Key::Kind::CtrlW:
+    base = "w";
+    modifiers |= kModCtrl;
+    break;
+  case Key::Kind::PageUp:
+    base = "pageup";
+    break;
+  case Key::Kind::PageDown:
+    base = "pagedown";
+    break;
+  case Key::Kind::Escape:
+    base = "escape";
+    break;
+  case Key::Kind::Tab:
+    base = "tab";
+    break;
+  case Key::Kind::CtrlOther:
+    if (key.ctrl >= 'a' && key.ctrl <= 'z') {
+      base = std::string(1, key.ctrl);
+      modifiers |= kModCtrl;
+    }
+    break;
+  case Key::Kind::AltEnter:
+  case Key::Kind::Char:
+  case Key::Kind::Paste:
+  case Key::Kind::Mouse:
+  case Key::Kind::Unknown:
+    break;
+  }
+  if (base.empty()) {
+    return {};
+  }
+  return modifier_prefix(modifiers) + base;
 }
 
 std::string Keybindings::parse_binding(std::string_view text) {
@@ -171,47 +324,55 @@ std::string Keybindings::parse_binding(std::string_view text) {
     return {};
   }
   if (value.find('+') == std::string::npos) {
-    if (value == "enter" || value == "return") {
-      return "enter";
+    // 无修饰的普通字符仍不可绑定，避免与输入冲突。
+    return named_key(value);
+  }
+
+  std::vector<std::string> parts;
+  std::size_t start = 0;
+  while (true) {
+    const std::size_t plus = value.find('+', start);
+    if (plus == std::string::npos) {
+      parts.push_back(value.substr(start));
+      break;
     }
-    if (value == "escape" || value == "esc") {
-      return "escape";
-    }
-    if (value == "tab") {
-      return "tab";
-    }
-    if (value == "backspace") {
-      return "backspace";
-    }
-    if (value == "delete" || value == "del") {
-      return "delete";
-    }
-    if (value == "up" || value == "down" || value == "left" || value == "right") {
-      return value;
-    }
-    if (value == "home" || value == "end") {
-      return value;
-    }
-    if (value == "pageup" || value == "pgup") {
-      return "pageup";
-    }
-    if (value == "pagedown" || value == "pgdn" || value == "pgdown") {
-      return "pagedown";
-    }
+    parts.push_back(value.substr(start, plus - start));
+    start = plus + 1;
+  }
+  if (parts.size() < 2) {
     return {};
   }
 
-  const std::size_t plus = value.find('+');
-  if (plus == std::string::npos) {
+  std::string key = parts.back();
+  unsigned modifiers = 0;
+  for (std::size_t i = 0; i + 1 < parts.size(); ++i) {
+    const std::string& part = parts[i];
+    if (part == "ctrl" || part == "control") {
+      modifiers |= kModCtrl;
+    } else if (part == "alt" || part == "option" || part == "opt") {
+      modifiers |= kModAlt;
+    } else if (part == "shift") {
+      modifiers |= kModShift;
+    } else if (part == "meta" || part == "super" || part == "cmd" || part == "command") {
+      modifiers |= kModMeta;
+    } else {
+      return {};
+    }
+  }
+  if (modifiers == 0) {
     return {};
   }
-  const std::string modifier = value.substr(0, plus);
-  const std::string key = value.substr(plus + 1);
-  if ((modifier != "ctrl" && modifier != "control") || key.size() != 1 || key[0] < 'a' ||
-      key[0] > 'z') {
+
+  std::string base;
+  if (key.size() == 1) {
+    base = std::move(key);
+  } else {
+    base = named_key(key);
+  }
+  if (base.empty()) {
     return {};
   }
-  return "ctrl+" + key;
+  return modifier_prefix(modifiers) + base;
 }
 
 bool Keybindings::merge_file(const std::filesystem::path& path,

@@ -394,10 +394,19 @@ void test_rpc_protocol() {
         "rpc: get_fork_messages 返回用户消息");
   const Json* new_session = find_response(records, "ns");
   check(new_session != nullptr && (*new_session).value("success", false), "rpc: new_session");
+  if (new_session != nullptr && !(*new_session).value("success", true)) {
+    std::fprintf(stderr, "  new_session error: %s\n", (*new_session).value("error", "").c_str());
+  }
   const Json* clone = find_response(records, "cl");
   check(clone != nullptr && (*clone).value("success", false), "rpc: clone");
+  if (clone != nullptr && !(*clone).value("success", true)) {
+    std::fprintf(stderr, "  clone error: %s\n", (*clone).value("error", "").c_str());
+  }
   const Json* fork = find_response(records, "fk");
   check(fork != nullptr && (*fork).value("success", false), "rpc: fork");
+  if (fork != nullptr && !(*fork).value("success", true)) {
+    std::fprintf(stderr, "  fork error: %s\n", (*fork).value("error", "").c_str());
+  }
 
   const Json* unsupported = find_response(records, "x1");
   check(unsupported != nullptr && !(*unsupported).value("success", true),

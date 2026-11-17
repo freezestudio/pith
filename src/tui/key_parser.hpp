@@ -1,7 +1,7 @@
 #pragma once
 
 // 原始 stdin 字节流 → 按键。支持 ANSI CSI 方向键/Home/End/Delete、
-// bracketed paste、SGR 鼠标（ESC[<b;x;yM/m）与 UTF-8；
+// bracketed paste（保留原文换行）、SGR 鼠标（ESC[<b;x;yM/m）与 UTF-8；
 // 未完成的序列留到下一次 feed。
 
 #include <string>
@@ -19,10 +19,20 @@ struct MouseEvent {
   bool pressed = false;
 };
 
+// 修饰键位（与终端 CSI-u / modifyOtherKeys 解耦）。
+enum KeyModifier : unsigned {
+  kModCtrl = 1u,
+  kModAlt = 2u,
+  kModShift = 4u,
+  kModMeta = 8u,
+};
+
 struct Key {
   enum class Kind {
     Char,
     Enter,
+    // ESC + CR/LF：Alt+Enter（也兼容部分终端的 Shift+Enter 映射）。
+    AltEnter,
     Backspace,
     Delete,
     Left,
@@ -47,6 +57,8 @@ struct Key {
     Escape,
     Tab,
     Mouse,
+    // bracketed paste：text 为完整原文（保留换行）。
+    Paste,
     // 未单独列出的 Ctrl+字母（CtrlOther 时 ctrl 为 'a'..'z'）。
     CtrlOther,
     Unknown,
@@ -59,6 +71,8 @@ struct Key {
   char ctrl = 0;
   // Mouse 事件（其余 Kind 忽略）。
   MouseEvent mouse{};
+  // 修饰键位；CSI-u / modifyOtherKeys / 带修饰的 CSI 序列使用。
+  unsigned modifiers = 0;
 };
 
 class KeyParser {

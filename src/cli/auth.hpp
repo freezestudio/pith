@@ -5,6 +5,8 @@
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <string_view>
+#include <vector>
 
 namespace pi::cli {
 
@@ -21,6 +23,17 @@ resolve_auth_credential(const std::filesystem::path& agent_dir, std::string_view
 // 便捷封装：只取 access token。
 [[nodiscard]] std::optional<std::string> resolve_auth_key(const std::filesystem::path& agent_dir,
                                                           std::string_view provider);
+
+// 写入/覆盖 API key 凭据；provider 为 auth.json 的键名。
+bool save_auth_api_key(const std::filesystem::path& agent_dir, std::string_view provider,
+                       std::string_view key, std::string& error);
+
+// 删除 provider 凭据（不存在也视为成功）。
+bool remove_auth_provider(const std::filesystem::path& agent_dir, std::string_view provider,
+                          std::string& error);
+
+// 列出 auth.json 中已配置的 provider。
+[[nodiscard]] std::vector<std::string> list_auth_providers(const std::filesystem::path& agent_dir);
 
 // argv[0] == "auth"。
 int run_auth_command(int argc, char** argv);

@@ -50,7 +50,7 @@ pith --list-sessions
 |---|---|
 | `-p, --print` | print 模式（默认）；不会覆盖显式 `--mode json` |
 | `--mode <print\|json\|rpc\|tui>` | 输出模式；rpc 见 `docs/11-rpc模块.md`，tui 见 `docs/12-tui模块.md` |
-| `--tui-mode <regular\|fullscreen>` | TUI 模式，默认 regular；settings.tuiMode 可设置 |
+| `--tui-mode <regular\|fullscreen>` | TUI 模式，默认 fullscreen；settings.tuiMode 可设置 |
 | `--api <openai\|anthropic\|openai-responses\|google\|azure-*\|bedrock>` | 协议；默认由模型元数据决定 |
 | `--provider <name>` | provider 过滤 |
 | `--model <id\|provider/id>` | 模型，支持 `:thinking` 与模糊匹配 |
@@ -125,9 +125,10 @@ pith --list-sessions
 ### settings / trust
 
 - `~/.pith/settings.json` 支持 `defaultProvider`、`defaultModel`、
-  `defaultThinkingLevel`、`tuiMode`、`toolExecution`、`cacheRetention`、`cacheWarming`、
-  `permissions`（default/tools）、`sandbox`、`inheritPiResources`、`theme`、`extensions`（路径数组）。
-  CLI 与会话记录优先于 settings。
+  `defaultThinkingLevel`、`tuiMode`、`toolExecution`、`steeringMode`、`followUpMode`、
+  `hideThinkingBlock`、`cacheRetention`、`cacheWarming`、`permissions`（default/tools）、`sandbox`、
+  `inheritPiResources`、`theme`、`extensions`（路径数组）、`models`（Ctrl+P 循环集合）。
+  `steeringMode`/`followUpMode` 取 `all` 或 `one-at-a-time`（默认逐条）。CLI 与会话记录优先于 settings。
 - `~/.pith/trust.json` 为 `{"<绝对路径>": true|false}`，从 cwd 向上取最近条目。
 - 项目存在 `.pith`（或继承的 `.pi`）配置或 AGENTS/CLAUDE 时，默认不加载；使用 `--approve` 或 TUI
   `/trust` 保存信任后重启。

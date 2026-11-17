@@ -160,6 +160,42 @@ std::optional<std::string> resolve_auth_key(const std::filesystem::path& agent_d
   return credential->key;
 }
 
+bool save_auth_api_key(const std::filesystem::path& agent_dir, std::string_view provider,
+                       std::string_view key, std::string& error) {
+  if (provider.empty() || key.empty()) {
+    error = "provider 或 key 为空";
+    return false;
+  }
+  const auto path = agent_dir / "auth.json";
+  Json auth = Json::object();
+  (void)read_auth(path, auth);
+  auth[std::string{provider}] = Json{{"type", "api_key"}, {"key", std::string{key}}};
+  return write_auth(path, auth, error);
+}
+
+bool remove_auth_provider(const std::filesystem::path& agent_dir, std::string_view provider,
+                          std::string& error) {
+  const auto path = agent_dir / "auth.json";
+  Json auth = Json::object();
+  if (!read_auth(path, auth)) {
+    return true;
+  }
+  auth.erase(std::string{provider});
+  return write_auth(path, auth, error);
+}
+
+std::vector<std::string> list_auth_providers(const std::filesystem::path& agent_dir) {
+  std::vector<std::string> providers;
+  Json auth;
+  if (!read_auth(agent_dir / "auth.json", auth)) {
+    return providers;
+  }
+  for (auto it = auth.begin(); it != auth.end(); ++it) {
+    providers.push_back(it.key());
+  }
+  return providers;
+}
+
 int run_auth_command(int argc, char** argv) {
   const auto agent_dir = context::default_agent_dir();
   const auto path = agent_dir / "auth.json";

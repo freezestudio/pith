@@ -724,7 +724,7 @@ std::string help_text() {
   --mode <print|json|rpc|tui>
                           输出模式；rpc/tui 分别见 docs/11、docs/12
   --tui-mode <regular|fullscreen>
-                          TUI 模式，默认 regular；settings.tuiMode 可覆盖
+                          TUI 模式，默认 fullscreen；settings.tuiMode 可覆盖
   --api <openai|anthropic|openai-responses|google|azure-*|bedrock>
                           协议，默认由模型决定
   --provider <name>       provider 过滤（models.json / 内置）
