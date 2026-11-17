@@ -531,20 +531,18 @@ void test_clipboard() {
   const std::string command = "cat > '" + target.native() + "'";
   setenv("PITH_CLIPBOARD_CMD", command.c_str(), 1);
 
-  std::string error;
-  check(pi::tui::copy_to_clipboard("clip-text", error), "clipboard: 写入成功");
+  check(pi::tui::copy_to_clipboard("clip-text").has_value(), "clipboard: 写入成功");
   std::ifstream in(target, std::ios::binary);
   const std::string content{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
   check(content == "clip-text", "clipboard: 内容一致");
 
   setenv("PITH_CLIPBOARD_CMD", "false", 1);
-  error.clear();
-  check(!pi::tui::copy_to_clipboard("x", error) && !error.empty(), "clipboard: 失败报错");
+  const auto copy_failed = pi::tui::copy_to_clipboard("x");
+  check(!copy_failed && !copy_failed.error().message.empty(), "clipboard: 失败报错");
   unsetenv("PITH_CLIPBOARD_CMD");
 
   setenv("PITH_CLIPBOARD_TEXT_CMD", "printf hi", 1);
-  error.clear();
-  const auto text = pi::tui::read_clipboard_text(error);
+  const auto text = pi::tui::read_clipboard_text();
   check(text.has_value() && *text == "hi", "clipboard: 读取文本");
   unsetenv("PITH_CLIPBOARD_TEXT_CMD");
 
@@ -555,8 +553,7 @@ void test_clipboard() {
     out.write(signature, 8);
   }
   setenv("PITH_CLIPBOARD_IMAGE_CMD", ("cat '" + png.native() + "'").c_str(), 1);
-  error.clear();
-  const auto image = pi::tui::read_clipboard_image(error);
+  const auto image = pi::tui::read_clipboard_image();
   check(image.has_value() && image->mime == "image/png" && image->bytes.size() == 8,
         "clipboard: 读取图片");
   unsetenv("PITH_CLIPBOARD_IMAGE_CMD");
@@ -583,24 +580,22 @@ void test_external_editor() {
 
   setenv("EDITOR", script.c_str(), 1);
   unsetenv("VISUAL");
-  std::string error;
-  const auto text = pi::tui::edit_externally("BASE", error);
-  check(text.has_value() && *text == "line1\nline2", "editor: 读取并保留换行");
+  const auto text = pi::tui::edit_externally("BASE");
+  check(text && *text == "line1\nline2", "editor: 读取并保留换行");
 
   {
     std::ofstream out(script, std::ios::binary | std::ios::trunc);
     out << "#!/bin/sh\nexit 3\n";
   }
-  error.clear();
-  check(!pi::tui::edit_externally("BASE", error).has_value() &&
-            error.find("3") != std::string::npos,
+  const auto editor_failed = pi::tui::edit_externally("BASE");
+  check(!editor_failed && editor_failed.error().message.find("3") != std::string::npos,
         "editor: 非零退出码");
 
   unsetenv("EDITOR");
   unsetenv("VISUAL");
-  error.clear();
-  check(!pi::tui::edit_externally("BASE", error).has_value() &&
-            error.find("VISUAL") != std::string::npos,
+  const auto editor_missing = pi::tui::edit_externally("BASE");
+  check(!editor_missing &&
+            editor_missing.error().message.find("VISUAL") != std::string::npos,
         "editor: 未配置编辑器");
 
   std::error_code ec;

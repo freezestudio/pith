@@ -48,15 +48,14 @@ std::string trim_trailing(std::string text) {
 
 } // namespace
 
-std::optional<std::string> edit_externally(std::string_view initial, std::string& error) {
+Result<std::string> edit_externally(std::string_view initial) {
   const char* visual = std::getenv("VISUAL");
   const char* editor = std::getenv("EDITOR");
   const char* command = (visual != nullptr && *visual != '\0')
                             ? visual
                             : ((editor != nullptr && *editor != '\0') ? editor : nullptr);
   if (command == nullptr) {
-    error = "未设置 $VISUAL 或 $EDITOR";
-    return std::nullopt;
+    return fail("未设置 $VISUAL 或 $EDITOR");
   }
 
   std::string pattern = (std::filesystem::temp_directory_path() / "pith-edit-XXXXXX").native();
@@ -64,8 +63,7 @@ std::optional<std::string> edit_externally(std::string_view initial, std::string
   buffer.push_back('\0');
   const int fd = ::mkstemp(buffer.data());
   if (fd < 0) {
-    error = "无法创建临时文件";
-    return std::nullopt;
+    return fail("无法创建临时文件");
   }
   const std::string path{buffer.data()};
   {
@@ -87,8 +85,8 @@ std::optional<std::string> edit_externally(std::string_view initial, std::string
   std::filesystem::remove(path, ec);
 
   if (status != 0) {
-    error = "编辑器退出码 " + std::to_string(WIFEXITED(status) ? WEXITSTATUS(status) : status);
-    return std::nullopt;
+    return fail("编辑器退出码 " +
+                std::to_string(WIFEXITED(status) ? WEXITSTATUS(status) : status));
   }
   return trim_trailing(std::move(text));
 }

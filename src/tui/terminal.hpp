@@ -1,5 +1,7 @@
 #pragma once
 
+#include "base/error.hpp"
+
 // 终端基础：原始模式 RAII、尺寸查询、TTY 判断。
 
 #include <termios.h>
@@ -26,7 +28,7 @@ public:
   RawTerminal(const RawTerminal&) = delete;
   RawTerminal& operator=(const RawTerminal&) = delete;
 
-  bool enable(std::string& error);
+  Result<void> enable();
   void restore();
 
 private:

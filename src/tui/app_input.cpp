@@ -558,8 +558,8 @@ void App::copy_last_message() {
     return;
   }
 
-  std::string error;
-  if (copy_to_clipboard(text, error)) {
+  auto copied = copy_to_clipboard(text);
+  if (copied) {
     emit_line(paint("\u2713 已复制 " + std::to_string(text.size()) + " 字符", c_success()));
   } else {
     // OSC 52 兜底；部分终端/tmux 需要显式开启。
@@ -567,15 +567,15 @@ void App::copy_last_message() {
       std::lock_guard lock(io_);
       std::cout << "\x1b]52;c;" << base::base64_encode(text) << '\a' << std::flush;
     }
-    emit_line(paint("\u00b7 剪贴板命令不可用，已尝试 OSC 52（" + error + "）", c_warning()));
+    emit_line(paint("\u00b7 剪贴板命令不可用，已尝试 OSC 52（" + copied.error().message + "）",
+                    c_warning()));
   }
   ensure_blank_line();
   draw_footer();
 }
 
 void App::paste_clipboard() {
-  std::string error;
-  if (auto image = read_clipboard_image(error)) {
+  if (auto image = read_clipboard_image()) {
     if (!runtime_.model.image_input) {
       emit_line(paint("\u2717 当前模型不支持图片输入", c_error()));
     } else if (pending_images_.size() >= 8) {
@@ -597,10 +597,11 @@ void App::paste_clipboard() {
     return;
   }
 
-  if (auto text = read_clipboard_text(error)) {
+  auto text_result = read_clipboard_text();
+  if (text_result) {
     {
       std::lock_guard lock(io_);
-      editor_.insert_paste(*text);
+      editor_.insert_paste(*text_result);
       refresh_completion();
     }
     if (running_ && steerable_.load(std::memory_order_relaxed)) {
@@ -610,7 +611,7 @@ void App::paste_clipboard() {
     return;
   }
 
-  emit_line(paint("\u00b7 剪贴板不可用: " + error, c_dim()));
+  emit_line(paint("\u00b7 剪贴板不可用: " + text_result.error().message, c_dim()));
   ensure_blank_line();
   draw_footer();
 }
@@ -717,12 +718,11 @@ void App::open_external_editor() {
   }
   terminal_.restore();
 
-  std::string error;
-  auto text = edit_externally(editor_.expanded_text(), error);
+  auto text = edit_externally(editor_.expanded_text());
 
-  std::string enable_error;
-  if (!terminal_.enable(enable_error)) {
-    std::fprintf(stderr, "pith: %s\n", enable_error.c_str());
+  auto enabled = terminal_.enable();
+  if (!enabled) {
+    std::fprintf(stderr, "pith: %s\n", enabled.error().message.c_str());
     quit_ = true;
     return;
   }
@@ -734,7 +734,7 @@ void App::open_external_editor() {
   enable_keyboard_protocol(true);
 
   if (!text) {
-    emit_line(paint("\u2717 " + error, c_error()));
+    emit_line(paint("\u2717 " + text.error().message, c_error()));
     ensure_blank_line();
   } else {
     editor_.set_text(*text, text->size());
@@ -995,15 +995,16 @@ void App::copy_selection() {
     render_fullscreen();
     return;
   }
-  std::string error;
-  if (copy_to_clipboard(text, error)) {
+  auto copied = copy_to_clipboard(text);
+  if (copied) {
     emit_line(paint("\u2713 已复制 " + std::to_string(text.size()) + " 字符", c_success()));
   } else {
     {
       std::lock_guard lock(io_);
       std::cout << "\x1b]52;c;" << base::base64_encode(text) << '\a' << std::flush;
     }
-    emit_line(paint("\u00b7 剪贴板命令不可用，已尝试 OSC 52（" + error + "）", c_warning()));
+    emit_line(paint("\u00b7 剪贴板命令不可用，已尝试 OSC 52（" + copied.error().message + "）",
+                    c_warning()));
   }
   ensure_blank_line();
   render_fullscreen();

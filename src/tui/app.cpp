@@ -2091,9 +2091,9 @@ void App::render_event(const agent::AgentEvent& event) {
 }
 
 int App::run() {
-  std::string error;
-  if (!terminal_.enable(error)) {
-    std::fprintf(stderr, "pith: %s\n", error.c_str());
+  auto enabled = terminal_.enable();
+  if (!enabled) {
+    std::fprintf(stderr, "pith: %s\n", enabled.error().message.c_str());
     return 1;
   }
   // bracketed paste：让终端把整段粘贴包裹在 200~/201~ 中，避免多行内容

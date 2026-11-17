@@ -335,9 +335,9 @@ void App::suspend() {
   // raw 模式禁用了 ISIG，Ctrl-Z 不会自动产生信号；主动停止自己。
   ::raise(SIGTSTP);
 
-  std::string error;
-  if (!terminal_.enable(error)) {
-    std::fprintf(stderr, "pith: %s\n", error.c_str());
+  auto enabled = terminal_.enable();
+  if (!enabled) {
+    std::fprintf(stderr, "pith: %s\n", enabled.error().message.c_str());
     quit_ = true;
     return;
   }

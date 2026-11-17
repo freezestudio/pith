@@ -72,18 +72,17 @@ std::vector<std::string> image_read_commands() {
 
 } // namespace
 
-std::optional<std::string> read_clipboard_text(std::string& error) {
+Result<std::string> read_clipboard_text() {
   for (const auto& command : text_read_commands()) {
     std::string text;
     if (run_capture(command, text)) {
       return text;
     }
   }
-  error = "剪贴板没有可用文本或读取命令不可用";
-  return std::nullopt;
+  return fail("剪贴板没有可用文本或读取命令不可用");
 }
 
-std::optional<ClipboardImage> read_clipboard_image(std::string& error) {
+Result<ClipboardImage> read_clipboard_image() {
   for (const auto& command : image_read_commands()) {
     std::string bytes;
     if (!run_capture(command, bytes)) {
@@ -93,11 +92,10 @@ std::optional<ClipboardImage> read_clipboard_image(std::string& error) {
       return ClipboardImage{*mime, std::move(bytes)};
     }
   }
-  error = "剪贴板没有可用图片或读取命令不可用";
-  return std::nullopt;
+  return fail("剪贴板没有可用图片或读取命令不可用");
 }
 
-bool copy_to_clipboard(std::string_view text, std::string& error) {
+Result<void> copy_to_clipboard(std::string_view text) {
   std::vector<std::string> candidates;
   if (const char* override_command = std::getenv("PITH_CLIPBOARD_CMD");
       override_command != nullptr && *override_command != '\0') {
@@ -112,11 +110,11 @@ bool copy_to_clipboard(std::string_view text, std::string& error) {
 
   for (const auto& command : candidates) {
     if (run_command(command, text)) {
-      return true;
+      return {};
     }
   }
-  error = candidates.empty() ? "没有可用的剪贴板命令" : "剪贴板命令失败: " + candidates.front();
-  return false;
+  return fail(candidates.empty() ? "没有可用的剪贴板命令"
+                                 : "剪贴板命令失败: " + candidates.front());
 }
 
 } // namespace pi::tui

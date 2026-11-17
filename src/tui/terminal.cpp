@@ -36,13 +36,12 @@ RawTerminal::~RawTerminal() {
   restore();
 }
 
-bool RawTerminal::enable(std::string& error) {
+Result<void> RawTerminal::enable() {
   if (active_) {
-    return true;
+    return {};
   }
   if (::tcgetattr(STDIN_FILENO, &saved_) != 0) {
-    error = std::string{"读取终端设置失败: "} + std::strerror(errno);
-    return false;
+    return fail(std::string{"读取终端设置失败: "} + std::strerror(errno));
   }
 
   termios raw = saved_;
@@ -53,11 +52,10 @@ bool RawTerminal::enable(std::string& error) {
   raw.c_cc[VTIME] = 0;
 
   if (::tcsetattr(STDIN_FILENO, TCSANOW, &raw) != 0) {
-    error = std::string{"进入原始模式失败: "} + std::strerror(errno);
-    return false;
+    return fail(std::string{"进入原始模式失败: "} + std::strerror(errno));
   }
   active_ = true;
-  return true;
+  return {};
 }
 
 void RawTerminal::restore() {
