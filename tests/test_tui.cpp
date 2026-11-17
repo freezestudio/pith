@@ -974,8 +974,7 @@ void test_transcript_model() {
 }
 
 void test_picker_helpers() {
-  std::size_t selected = 0;
-  pi::tui::move_selection(selected, 3, -1);
+  std::size_t selected = 0;  pi::tui::move_selection(selected, 3, -1);
   check(selected == 2, "pickers: 循环到末尾");
   pi::tui::move_selection(selected, 3, 1);
   check(selected == 0, "pickers: 循环到开头");
@@ -1006,6 +1005,32 @@ void test_picker_helpers() {
   check(tree.items.size() == 1 && tree.items[0].id == "u1", "pickers: 树折叠子节点");
 }
 
+void test_picker_manager() {
+  pi::tui::PickerManager manager;
+  pi::provider::ModelInfo first;
+  first.id = "m1";
+  first.provider = "p1";
+  pi::provider::ModelInfo second;
+  second.id = "m2";
+  second.provider = "p2";
+  manager.open_model({&first, &second}, second);
+  check(manager.model.active && manager.model.selected == 1, "picker: open model 选中当前模型");
+  check(!manager.session.active && !manager.login.active, "picker: close_others");
+
+  manager.open_session({{"/tmp/a.jsonl", "a"}}, "/tmp/a.jsonl");
+  check(manager.session.active && manager.session.selected == 0, "picker: open session");
+
+  manager.open_settings({pi::tui::SettingItem{"k", "label", {"a", "b"}, 1}});
+  check(manager.settings.active && manager.settings.items.size() == 1, "picker: open settings");
+
+  manager.open_scoped_models({pi::tui::ScopedModelItem{&first, true}}, first);
+  check(manager.scoped_models.active && manager.scoped_models.selected == 0,
+        "picker: open scoped models");
+
+  manager.open_login({"p1", "p2"}, "p2");
+  check(manager.login.active && manager.login.selected == 1, "picker: open login");
+}
+
 void test_app_helpers() {
   const std::string timestamp = pi::tui::detail::local_timestamp();
   check(timestamp.size() == 15 && timestamp[8] == '-', "helpers: 本地时间格式");
@@ -1018,6 +1043,7 @@ void test_app_helpers() {
 }
 
 int main() {
+  test_picker_manager();
   test_tool_view();
   test_transcript_model();
   test_picker_helpers();

@@ -80,19 +80,7 @@ bool App::apply_selected_completion() {
 }
 
 void App::open_model_picker() {
-  pickers_.completion = CompletionState{};
-  pickers_.model.query.clear();
-  pickers_.model.all_items = runtime_.registry.search("");
-  pickers_.model.items = pickers_.model.all_items;
-  pickers_.model.selected = 0;
-  for (std::size_t i = 0; i < pickers_.model.items.size(); ++i) {
-    const auto* item = pickers_.model.items[i];
-    if (item->provider == runtime_.model.provider && item->id == runtime_.model.id) {
-      pickers_.model.selected = i;
-      break;
-    }
-  }
-  pickers_.model.active = !pickers_.model.items.empty();
+  pickers_.open_model(runtime_.registry.search(""), runtime_.model);
 }
 
 void App::update_model_filter() {
@@ -363,33 +351,16 @@ void App::suspend() {
 }
 
 void App::open_session_picker() {
-  pickers_.completion = CompletionState{};
-  pickers_.model.active = false;
   const auto session_dir = runtime_.options.session_dir.empty() ? runtime_.agent_dir / "sessions"
                                                                 : runtime_.options.session_dir;
   auto sessions = config::list_sessions(session_dir, runtime_.cwd);
   std::reverse(sessions.begin(), sessions.end());
-  pickers_.session.query.clear();
-  pickers_.session.all_items.clear();
-  pickers_.session.show_path = false;
-  pickers_.session.sort_by_name = false;
-  pickers_.session.renaming = false;
-  pickers_.session.rename_buffer.clear();
-  pickers_.session.pending_delete.clear();
-  pickers_.session.all_items.reserve(sessions.size());
+  std::vector<SessionPickerItem> items;
+  items.reserve(sessions.size());
   for (const auto& path : sessions) {
-    pickers_.session.all_items.push_back(
-        SessionPickerItem{path, session::Session::read_session_name(path).value_or("")});
+    items.push_back(SessionPickerItem{path, session::Session::read_session_name(path).value_or("")});
   }
-  pickers_.session.items = pickers_.session.all_items;
-  pickers_.session.selected = 0;
-  for (std::size_t i = 0; i < pickers_.session.items.size(); ++i) {
-    if (pickers_.session.items[i].path == runtime_.session_path) {
-      pickers_.session.selected = i;
-      break;
-    }
-  }
-  pickers_.session.active = !pickers_.session.items.empty();
+  pickers_.open_session(std::move(items), runtime_.session_path);
   if (!pickers_.session.active) {
     emit_line(paint("当前目录没有可恢复的会话", c_dim()));
   }
@@ -599,12 +570,6 @@ void App::commit_tree_label() {
 }
 
 void App::open_settings() {
-  pickers_.completion = CompletionState{};
-  pickers_.model.active = false;
-  pickers_.session.active = false;
-  pickers_.tree.active = false;
-  pickers_.settings.items.clear();
-
   const auto index_of = [](const std::vector<std::string>& values, const std::string& value) {
     for (std::size_t i = 0; i < values.size(); ++i) {
       if (values[i] == value) {
@@ -613,32 +578,27 @@ void App::open_settings() {
     }
     return std::size_t{0};
   };
-
+  std::vector<SettingItem> items;
   const std::vector<std::string> thinking_levels = {"off",    "minimal", "low",  "medium",
                                                     "high",   "xhigh",   "max"};
   const std::string thinking = loop_.options().thinking ? loop_.options().thinking_level : "off";
-  pickers_.settings.items.push_back(
-      SettingItem{"thinking", "Thinking level", thinking_levels, index_of(thinking_levels, thinking)});
-  pickers_.settings.items.push_back(SettingItem{"thinking-visible", "Thinking output",
-                                               {"visible", "hidden"},
-                                               static_cast<std::size_t>(hide_thinking_ ? 1 : 0)});
-  pickers_.settings.items.push_back(SettingItem{"inline-images", "Inline images",
-                                               {"visible", "hidden"},
-                                               static_cast<std::size_t>(show_images_ ? 0 : 1)});
-  pickers_.settings.items.push_back(
-      SettingItem{"auto-compact", "Auto compaction", {"on", "off"},
-                  static_cast<std::size_t>(loop_.options().compaction.enabled ? 0 : 1)});
-  pickers_.settings.items.push_back(
-      SettingItem{"steering-mode", "Steering mode", {"one-at-a-time", "all"},
-                  static_cast<std::size_t>(loop_.steering_mode() == agent::QueueMode::All ? 1 : 0)});
-  pickers_.settings.items.push_back(
-      SettingItem{"follow-up-mode", "Follow-up mode", {"one-at-a-time", "all"},
-                  static_cast<std::size_t>(loop_.follow_up_mode() == agent::QueueMode::All ? 1 : 0)});
-  pickers_.settings.items.push_back(
-      SettingItem{"tui-mode", "TUI mode", {"fullscreen", "regular"},
-                  static_cast<std::size_t>(fullscreen_ ? 0 : 1)});
-  pickers_.settings.selected = 0;
-  pickers_.settings.active = true;
+  items.push_back(SettingItem{"thinking", "Thinking level", thinking_levels,
+                              index_of(thinking_levels, thinking)});
+  items.push_back(SettingItem{"thinking-visible", "Thinking output", {"visible", "hidden"},
+                              static_cast<std::size_t>(hide_thinking_ ? 1 : 0)});
+  items.push_back(SettingItem{"inline-images", "Inline images", {"visible", "hidden"},
+                              static_cast<std::size_t>(show_images_ ? 0 : 1)});
+  items.push_back(SettingItem{"auto-compact", "Auto compaction", {"on", "off"},
+                              static_cast<std::size_t>(loop_.options().compaction.enabled ? 0 : 1)});
+  items.push_back(SettingItem{
+      "steering-mode", "Steering mode", {"one-at-a-time", "all"},
+      static_cast<std::size_t>(loop_.steering_mode() == agent::QueueMode::All ? 1 : 0)});
+  items.push_back(SettingItem{
+      "follow-up-mode", "Follow-up mode", {"one-at-a-time", "all"},
+      static_cast<std::size_t>(loop_.follow_up_mode() == agent::QueueMode::All ? 1 : 0)});
+  items.push_back(SettingItem{"tui-mode", "TUI mode", {"fullscreen", "regular"},
+                              static_cast<std::size_t>(fullscreen_ ? 0 : 1)});
+  pickers_.open_settings(std::move(items));
 }
 
 void App::move_settings(int delta) { move_selection(pickers_.settings.selected, pickers_.settings.items.size(), delta); }
@@ -693,12 +653,7 @@ void App::apply_setting(bool forward) {
 }
 
 void App::open_scoped_models() {
-  pickers_.completion = CompletionState{};
-  pickers_.model.active = false;
-  pickers_.session.active = false;
-  pickers_.tree.active = false;
-  pickers_.settings.active = false;
-  pickers_.scoped_models.items.clear();
+  std::vector<ScopedModelItem> items;
   for (const auto* info : runtime_.registry.search("")) {
     bool enabled = runtime_.model_cycle.empty();
     for (const auto* item : runtime_.model_cycle) {
@@ -707,17 +662,9 @@ void App::open_scoped_models() {
         break;
       }
     }
-    pickers_.scoped_models.items.push_back(ScopedModelItem{info, enabled});
+    items.push_back(ScopedModelItem{info, enabled});
   }
-  pickers_.scoped_models.selected = 0;
-  for (std::size_t i = 0; i < pickers_.scoped_models.items.size(); ++i) {
-    const auto* info = pickers_.scoped_models.items[i].info;
-    if (info->provider == runtime_.model.provider && info->id == runtime_.model.id) {
-      pickers_.scoped_models.selected = i;
-      break;
-    }
-  }
-  pickers_.scoped_models.active = !pickers_.scoped_models.items.empty();
+  pickers_.open_scoped_models(std::move(items), runtime_.model);
 }
 
 void App::move_scoped_models(int delta) { move_selection(pickers_.scoped_models.selected, pickers_.scoped_models.items.size(), delta); }
@@ -760,44 +707,25 @@ void App::save_scoped_models() {
 }
 
 void App::open_login() {
-  pickers_.completion = CompletionState{};
-  pickers_.model.active = false;
-  pickers_.session.active = false;
-  pickers_.tree.active = false;
-  pickers_.settings.active = false;
-  pickers_.scoped_models.active = false;
-  pickers_.login.providers.clear();
+  std::vector<std::string> providers;
   for (const auto* info : runtime_.registry.search("")) {
-    if (std::find(pickers_.login.providers.begin(), pickers_.login.providers.end(), info->provider) ==
-        pickers_.login.providers.end()) {
-      pickers_.login.providers.push_back(info->provider);
+    if (std::find(providers.begin(), providers.end(), info->provider) == providers.end()) {
+      providers.push_back(info->provider);
     }
   }
   for (const auto& provider : auth::list_auth_providers(runtime_.agent_dir)) {
-    if (std::find(pickers_.login.providers.begin(), pickers_.login.providers.end(), provider) ==
-        pickers_.login.providers.end()) {
-      pickers_.login.providers.push_back(provider);
+    if (std::find(providers.begin(), providers.end(), provider) == providers.end()) {
+      providers.push_back(provider);
     }
   }
-  if (std::find(pickers_.login.providers.begin(), pickers_.login.providers.end(),
-                runtime_.model.provider) == pickers_.login.providers.end()) {
-    pickers_.login.providers.push_back(runtime_.model.provider);
+  if (std::find(providers.begin(), providers.end(), runtime_.model.provider) == providers.end()) {
+    providers.push_back(runtime_.model.provider);
   }
-  if (std::find(pickers_.login.providers.begin(), pickers_.login.providers.end(),
-                "github-copilot") == pickers_.login.providers.end()) {
-    pickers_.login.providers.push_back("github-copilot");
+  if (std::find(providers.begin(), providers.end(), "github-copilot") == providers.end()) {
+    providers.push_back("github-copilot");
   }
-  std::sort(pickers_.login.providers.begin(), pickers_.login.providers.end());
-  pickers_.login.selected = 0;
-  for (std::size_t i = 0; i < pickers_.login.providers.size(); ++i) {
-    if (pickers_.login.providers[i] == runtime_.model.provider) {
-      pickers_.login.selected = i;
-      break;
-    }
-  }
-  pickers_.login.entering_key = false;
-  pickers_.login.key.clear();
-  pickers_.login.active = !pickers_.login.providers.empty();
+  std::sort(providers.begin(), providers.end());
+  pickers_.open_login(std::move(providers), runtime_.model.provider);
 }
 
 void App::move_login(int delta) { move_selection(pickers_.login.selected, pickers_.login.providers.size(), delta); }

@@ -111,6 +111,15 @@ public:
   ScopedModelsPicker scoped_models;
   LoginPicker login;
   CompletionState completion;
+
+  void close_others();
+  void open_model(std::vector<const provider::ModelInfo*> all, const provider::ModelInfo& current);
+  void open_session(std::vector<SessionPickerItem> items, const std::filesystem::path& current);
+  void open_tree(std::vector<TreePickerItem> items, const std::string& active_id);
+  void open_settings(std::vector<SettingItem> items);
+  void open_scoped_models(std::vector<ScopedModelItem> items,
+                          const provider::ModelInfo& current);
+  void open_login(std::vector<std::string> providers, const std::string& current);
 };
 
 // 选择器纯逻辑（可单测，不依赖 App/终端）。

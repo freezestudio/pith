@@ -81,8 +81,7 @@ void update_tree_filter(TreePicker& picker) {
   picker.active = !picker.all_items.empty();
 }
 
-void rebuild_tree_visible(TreePicker& picker) {
-  std::string selected_id;
+void rebuild_tree_visible(TreePicker& picker) {  std::string selected_id;
   if (picker.selected < picker.items.size()) {
     selected_id = picker.items[picker.selected].id;
   }
@@ -113,6 +112,99 @@ void rebuild_tree_visible(TreePicker& picker) {
     }
   }
   picker.active = !picker.all_items.empty();
+}
+
+void PickerManager::close_others() {
+  completion = CompletionState{};
+  model.active = false;
+  session.active = false;
+  tree.active = false;
+  settings.active = false;
+  scoped_models.active = false;
+  login.active = false;
+}
+
+void PickerManager::open_model(std::vector<const provider::ModelInfo*> all,
+                               const provider::ModelInfo& current) {
+  close_others();
+  model = ModelPicker{};
+  model.all_items = std::move(all);
+  model.items = model.all_items;
+  for (std::size_t i = 0; i < model.items.size(); ++i) {
+    if (model.items[i]->provider == current.provider && model.items[i]->id == current.id) {
+      model.selected = i;
+      break;
+    }
+  }
+  model.active = !model.items.empty();
+}
+
+void PickerManager::open_session(std::vector<SessionPickerItem> items,
+                                 const std::filesystem::path& current) {
+  close_others();
+  session = SessionPicker{};
+  session.all_items = std::move(items);
+  session.items = session.all_items;
+  for (std::size_t i = 0; i < session.items.size(); ++i) {
+    if (session.items[i].path == current) {
+      session.selected = i;
+      break;
+    }
+  }
+  session.active = !session.items.empty();
+}
+
+void PickerManager::open_tree(std::vector<TreePickerItem> items, const std::string& active_id) {
+  close_others();
+  tree.query.clear();
+  tree.all_items = std::move(items);
+  tree.items = tree.all_items;
+  tree.selected = 0;
+  if (!active_id.empty()) {
+    for (std::size_t i = 0; i < tree.items.size(); ++i) {
+      if (tree.items[i].id == active_id) {
+        tree.selected = i;
+        break;
+      }
+    }
+  }
+  tree.active = !tree.items.empty();
+}
+
+void PickerManager::open_settings(std::vector<SettingItem> items) {
+  close_others();
+  settings = SettingsPicker{};
+  settings.items = std::move(items);
+  settings.selected = 0;
+  settings.active = true;
+}
+
+void PickerManager::open_scoped_models(std::vector<ScopedModelItem> items,
+                                       const provider::ModelInfo& current) {
+  close_others();
+  scoped_models = ScopedModelsPicker{};
+  scoped_models.items = std::move(items);
+  for (std::size_t i = 0; i < scoped_models.items.size(); ++i) {
+    const auto* info = scoped_models.items[i].info;
+    if (info->provider == current.provider && info->id == current.id) {
+      scoped_models.selected = i;
+      break;
+    }
+  }
+  scoped_models.active = !scoped_models.items.empty();
+}
+
+void PickerManager::open_login(std::vector<std::string> providers, const std::string& current) {
+  close_others();
+  login = LoginPicker{};
+  login.providers = std::move(providers);
+  for (std::size_t i = 0; i < login.providers.size(); ++i) {
+    if (login.providers[i] == current) {
+      login.selected = i;
+      break;
+    }
+  }
+  login.active = !login.providers.empty();
 }
 
 } // namespace pi::tui
