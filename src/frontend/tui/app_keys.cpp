@@ -592,6 +592,10 @@ void App::handle_key(const Key& key) {
     handle_search_key(key);
     return;
   }
+  if (plugin_ui_.active) {
+    handle_plugin_ui_key(key);
+    return;
+  }
   if (permission_pending_.load(std::memory_order_relaxed)) {
     handle_permission_key(key);
     return;

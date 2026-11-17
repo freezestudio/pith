@@ -436,6 +436,20 @@ std::vector<std::string> App::footer_lines(std::size_t width, std::size_t& curso
     push(paint(detail, c_warning()));
   }
 
+  if (plugin_ui_.active) {
+    push(paint(clip_display(" \u26a0 " + plugin_ui_.title, width), c_warning()));
+    if (plugin_ui_.select) {
+      if (plugin_ui_.selected < plugin_ui_.items.size()) {
+        push(paint(clip_display("   \u203a " + plugin_ui_.items[plugin_ui_.selected].label +
+                                    "  [\u2191/\u2193 Enter Esc]",
+                                width),
+                    c_accent()));
+      }
+    } else {
+      push(paint(clip_display("   " + plugin_ui_.input + "  [Enter Esc]", width), c_accent()));
+    }
+  }
+
   std::string cwd_line = cwd_.native();
   // 运行中 worker 可能 append entry，session_name() 不是线程安全的快照。
   const std::string session_name = running_ ? std::string{} : session_.session_name();

@@ -280,6 +280,7 @@ pith_add_module(pith_frontend_tui STATIC
     src/frontend/tui/app_keys.cpp
     src/frontend/tui/app_mouse.cpp
     src/frontend/tui/app_pickers.cpp
+    src/frontend/tui/app_plugin_ui.cpp
     src/frontend/tui/run.cpp
   DEPS
     pith_agent

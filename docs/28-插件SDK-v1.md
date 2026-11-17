@@ -116,8 +116,11 @@ struct pith_plugin_v1 {
   before/after hook 发送。
 - 插件 UI：`Manager::set_ui_handler`（进程外 `ui/request`、进程内
   `host.ui_request`）；fake 进程插件与 fake `.so` 均覆盖。
-- TUI 接入：`App` 设置 UI handler，`confirm` 请求复用权限确认界面（y/N/Esc），
-  select/input 暂返回“不支持”。RPC 端仍为“UI 不可用”。
+- TUI 接入：`App` 设置 UI handler。
+  - `confirm` 复用权限确认界面（y/N/Esc）；
+  - `select` 支持 ↑/↓、Enter、Esc；
+  - `input` 支持字符输入、Backspace、Ctrl-U、Enter、Esc。
+  RPC 端仍为“UI 不可用”。
 - CMake target：`pith_plugin`（依赖 `pith_base`、`pith_tool_api`）。
 - Runtime 集成：`--plugin <path>` / `--no-plugins`，插件工具注册到
   `ToolRegistry`，与内置/MCP 工具共用过滤与权限。

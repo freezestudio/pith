@@ -34,6 +34,20 @@
 
 namespace pi::tui {
 
+struct PluginUiItem {
+  std::string value;
+  std::string label;
+};
+
+struct PluginUiState {
+  bool active = false;
+  bool select = false;
+  std::string title;
+  std::vector<PluginUiItem> items;
+  std::size_t selected = 0;
+  std::string input;
+};
+
 class App {
 public:
   enum class SessionAction { None, Resume, New, Fork, Reload, Import };
@@ -88,6 +102,7 @@ private:
   bool confirm_tool_call(const std::string& tool, const provider::Json& args,
                          const std::string& reason, const std::atomic_bool* abort);
   void handle_permission_key(const Key& key);
+  void handle_plugin_ui_key(const Key& key);
   // transcript 搜索（fullscreen）。
   void open_search(std::string initial);
   void close_search();
@@ -256,6 +271,13 @@ private:
   std::string permission_tool_;
   std::string permission_reason_;
   provider::Json permission_args_ = provider::Json::object();
+  // 插件 UI 请求（select/input）。pending 供主循环判断；字段由 io_ 保护。
+  PluginUiState plugin_ui_;
+  std::atomic_bool plugin_ui_pending_{false};
+  std::mutex plugin_ui_mutex_;
+  std::condition_variable plugin_ui_cv_;
+  bool plugin_ui_done_ = false;
+  Result<provider::Json> plugin_ui_answer_ = provider::Json::object();
   std::atomic_bool shell_abort_{false};
   // 启动时等待项目 trust 决策（y/N）。
   bool trust_prompt_active_ = false;
