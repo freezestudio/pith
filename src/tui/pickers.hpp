@@ -100,4 +100,10 @@ struct LoginPicker {
   std::string key;
 };
 
+// 选择器纯逻辑（可单测，不依赖 App/终端）。
+void move_selection(std::size_t& selected, std::size_t count, int delta);
+void update_session_filter(SessionPicker& picker);
+void update_tree_filter(TreePicker& picker);
+void rebuild_tree_visible(TreePicker& picker);
+
 } // namespace pi::tui

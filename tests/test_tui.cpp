@@ -1,3 +1,4 @@
+#include "tui/pickers.hpp"
 #include "tui/app_helpers.hpp"
 #include "tui/clipboard.hpp"
 #include "tui/completion.hpp"
@@ -908,6 +909,39 @@ void test_format() {
 
 } // namespace
 
+void test_picker_helpers() {
+  std::size_t selected = 0;
+  pi::tui::move_selection(selected, 3, -1);
+  check(selected == 2, "pickers: 循环到末尾");
+  pi::tui::move_selection(selected, 3, 1);
+  check(selected == 0, "pickers: 循环到开头");
+
+  pi::tui::SessionPicker sessions;
+  sessions.all_items.push_back({"/tmp/a.jsonl", "Alpha"});
+  sessions.all_items.push_back({"/tmp/b.jsonl", "beta"});
+  sessions.query = "alp";
+  pi::tui::update_session_filter(sessions);
+  check(sessions.items.size() == 1 && sessions.items[0].name == "Alpha",
+        "pickers: 会话过滤");
+
+  sessions.query.clear();
+  sessions.sort_by_name = true;
+  pi::tui::update_session_filter(sessions);
+  check(sessions.items.size() == 2 && sessions.items[0].name == "Alpha",
+        "pickers: 会话按名称排序");
+
+  pi::tui::TreePicker tree;
+  tree.filter = pi::tui::TreePicker::Filter::NoTools;
+  tree.all_items.push_back({"u1", 0, "user", true, false, true});
+  tree.all_items.push_back({"t1", 1, "tool", false, true, false});
+  tree.all_items.push_back({"a1", 1, "assistant", false, false, false});
+  pi::tui::update_tree_filter(tree);
+  check(tree.items.size() == 2 && tree.items[1].id == "a1", "pickers: 树过滤工具");
+  tree.collapsed.insert("u1");
+  pi::tui::rebuild_tree_visible(tree);
+  check(tree.items.size() == 1 && tree.items[0].id == "u1", "pickers: 树折叠子节点");
+}
+
 void test_app_helpers() {
   const std::string timestamp = pi::tui::detail::local_timestamp();
   check(timestamp.size() == 15 && timestamp[8] == '-', "helpers: 本地时间格式");
@@ -920,6 +954,7 @@ void test_app_helpers() {
 }
 
 int main() {
+  test_picker_helpers();
   test_app_helpers();
   test_editor_basic();
   test_editor_utf8();

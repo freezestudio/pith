@@ -63,19 +63,7 @@ void App::refresh_completion() {
   completion_ = std::move(*state);
 }
 
-void App::move_completion(int delta) {
-  if (completion_.items.empty()) {
-    return;
-  }
-  const auto size = static_cast<long long>(completion_.items.size());
-  auto index = static_cast<long long>(completion_.selected) + delta;
-  if (index < 0) {
-    index = size - 1;
-  } else if (index >= size) {
-    index = 0;
-  }
-  completion_.selected = static_cast<std::size_t>(index);
-}
+void App::move_completion(int delta) { move_selection(completion_.selected, completion_.items.size(), delta); }
 
 bool App::apply_selected_completion() {
   if (completion_.items.empty()) {
@@ -117,19 +105,7 @@ void App::update_model_filter() {
   model_picker_.active = !model_picker_.all_items.empty();
 }
 
-void App::move_model_picker(int delta) {
-  if (model_picker_.items.empty()) {
-    return;
-  }
-  const auto size = static_cast<long long>(model_picker_.items.size());
-  auto index = static_cast<long long>(model_picker_.selected) + delta;
-  if (index < 0) {
-    index = size - 1;
-  } else if (index >= size) {
-    index = 0;
-  }
-  model_picker_.selected = static_cast<std::size_t>(index);
-}
+void App::move_model_picker(int delta) { move_selection(model_picker_.selected, model_picker_.items.size(), delta); }
 
 void App::apply_model_picker() {
   if (!model_picker_.active || model_picker_.items.empty()) {
@@ -420,33 +396,7 @@ void App::open_session_picker() {
   }
 }
 
-void App::update_session_filter() {
-  session_picker_.items.clear();
-  const std::string query = lower_copy(session_picker_.query);
-  for (const auto& item : session_picker_.all_items) {
-    if (query.empty()) {
-      session_picker_.items.push_back(item);
-      continue;
-    }
-    const std::string name = lower_copy(item.name);
-    const std::string path = lower_copy(item.path.native());
-    if (name.find(query) != std::string::npos || path.find(query) != std::string::npos) {
-      session_picker_.items.push_back(item);
-    }
-  }
-  if (session_picker_.sort_by_name) {
-    std::stable_sort(session_picker_.items.begin(), session_picker_.items.end(),
-                     [](const SessionPickerItem& a, const SessionPickerItem& b) {
-                       const std::string left = lower_copy(a.name.empty() ? a.path.filename().native()
-                                                                          : a.name);
-                       const std::string right = lower_copy(b.name.empty() ? b.path.filename().native()
-                                                                           : b.name);
-                       return left < right;
-                     });
-  }
-  session_picker_.selected = 0;
-  session_picker_.active = !session_picker_.all_items.empty();
-}
+void App::update_session_filter() { pi::tui::update_session_filter(session_picker_); }
 
 void App::commit_session_rename() {
   if (session_picker_.items.empty()) {
@@ -512,19 +462,7 @@ void App::delete_selected_session() {
   draw_footer();
 }
 
-void App::move_session_picker(int delta) {
-  if (session_picker_.items.empty()) {
-    return;
-  }
-  const auto size = static_cast<long long>(session_picker_.items.size());
-  auto index = static_cast<long long>(session_picker_.selected) + delta;
-  if (index < 0) {
-    index = size - 1;
-  } else if (index >= size) {
-    index = 0;
-  }
-  session_picker_.selected = static_cast<std::size_t>(index);
-}
+void App::move_session_picker(int delta) { move_selection(session_picker_.selected, session_picker_.items.size(), delta); }
 
 void App::apply_session_picker() {
   if (!session_picker_.active || session_picker_.items.empty()) {
@@ -630,71 +568,9 @@ void App::open_tree_picker() {
   }
 }
 
-void App::update_tree_filter() {
-  if (tree_picker_.query.empty()) {
-    rebuild_tree_visible();
-    return;
-  }
-  tree_picker_.items.clear();
-  const std::string query = lower_copy(tree_picker_.query);
-  for (const auto& item : tree_picker_.all_items) {
-    const bool visible =
-        tree_picker_.filter == TreePicker::Filter::All ||
-        (tree_picker_.filter == TreePicker::Filter::NoTools && !item.is_tool) ||
-        (tree_picker_.filter == TreePicker::Filter::UserOnly && item.is_user) ||
-        (tree_picker_.filter == TreePicker::Filter::LabeledOnly &&
-         tree_picker_.labels.contains(item.id));
-    if (!visible) {
-      continue;
-    }
-    if (lower_copy(item.id).find(query) != std::string::npos ||
-        lower_copy(item.preview).find(query) != std::string::npos) {
-      tree_picker_.items.push_back(item);
-    }
-  }
-  tree_picker_.selected = 0;
-  tree_picker_.active = !tree_picker_.all_items.empty();
-}
+void App::update_tree_filter() { pi::tui::update_tree_filter(tree_picker_); }
 
-void App::rebuild_tree_visible() {
-  std::string selected_id;
-  if (tree_picker_.selected < tree_picker_.items.size()) {
-    selected_id = tree_picker_.items[tree_picker_.selected].id;
-  }
-  tree_picker_.items.clear();
-  std::vector<std::size_t> collapsed_depths;
-  for (const auto& item : tree_picker_.all_items) {
-    const bool visible =
-        tree_picker_.filter == TreePicker::Filter::All ||
-        (tree_picker_.filter == TreePicker::Filter::NoTools && !item.is_tool) ||
-        (tree_picker_.filter == TreePicker::Filter::UserOnly && item.is_user) ||
-        (tree_picker_.filter == TreePicker::Filter::LabeledOnly &&
-         tree_picker_.labels.contains(item.id));
-    if (!visible) {
-      continue;
-    }
-    while (!collapsed_depths.empty() && item.depth <= collapsed_depths.back()) {
-      collapsed_depths.pop_back();
-    }
-    if (!collapsed_depths.empty()) {
-      continue;
-    }
-    tree_picker_.items.push_back(item);
-    if (tree_picker_.collapsed.contains(item.id)) {
-      collapsed_depths.push_back(item.depth);
-    }
-  }
-  tree_picker_.selected = 0;
-  if (!selected_id.empty()) {
-    for (std::size_t i = 0; i < tree_picker_.items.size(); ++i) {
-      if (tree_picker_.items[i].id == selected_id) {
-        tree_picker_.selected = i;
-        break;
-      }
-    }
-  }
-  tree_picker_.active = !tree_picker_.all_items.empty();
-}
+void App::rebuild_tree_visible() { pi::tui::rebuild_tree_visible(tree_picker_); }
 
 void App::commit_tree_label() {
   const std::string target = tree_picker_.label_target;
@@ -766,19 +642,7 @@ void App::open_settings() {
   settings_picker_.active = true;
 }
 
-void App::move_settings(int delta) {
-  if (settings_picker_.items.empty()) {
-    return;
-  }
-  const auto size = static_cast<long long>(settings_picker_.items.size());
-  auto index = static_cast<long long>(settings_picker_.selected) + delta;
-  if (index < 0) {
-    index = size - 1;
-  } else if (index >= size) {
-    index = 0;
-  }
-  settings_picker_.selected = static_cast<std::size_t>(index);
-}
+void App::move_settings(int delta) { move_selection(settings_picker_.selected, settings_picker_.items.size(), delta); }
 
 void App::apply_setting(bool forward) {
   if (settings_picker_.items.empty()) {
@@ -857,19 +721,7 @@ void App::open_scoped_models() {
   scoped_models_picker_.active = !scoped_models_picker_.items.empty();
 }
 
-void App::move_scoped_models(int delta) {
-  if (scoped_models_picker_.items.empty()) {
-    return;
-  }
-  const auto size = static_cast<long long>(scoped_models_picker_.items.size());
-  auto index = static_cast<long long>(scoped_models_picker_.selected) + delta;
-  if (index < 0) {
-    index = size - 1;
-  } else if (index >= size) {
-    index = 0;
-  }
-  scoped_models_picker_.selected = static_cast<std::size_t>(index);
-}
+void App::move_scoped_models(int delta) { move_selection(scoped_models_picker_.selected, scoped_models_picker_.items.size(), delta); }
 
 void App::toggle_scoped_model() {
   if (scoped_models_picker_.items.empty()) {
@@ -949,19 +801,7 @@ void App::open_login() {
   login_picker_.active = !login_picker_.providers.empty();
 }
 
-void App::move_login(int delta) {
-  if (login_picker_.providers.empty()) {
-    return;
-  }
-  const auto size = static_cast<long long>(login_picker_.providers.size());
-  auto index = static_cast<long long>(login_picker_.selected) + delta;
-  if (index < 0) {
-    index = size - 1;
-  } else if (index >= size) {
-    index = 0;
-  }
-  login_picker_.selected = static_cast<std::size_t>(index);
-}
+void App::move_login(int delta) { move_selection(login_picker_.selected, login_picker_.providers.size(), delta); }
 
 void App::begin_login_key() {
   if (login_picker_.providers.empty()) {
@@ -1015,19 +855,7 @@ void App::logout_provider(const std::string& provider) {
   draw_footer();
 }
 
-void App::move_tree_picker(int delta) {
-  if (tree_picker_.items.empty()) {
-    return;
-  }
-  const auto size = static_cast<long long>(tree_picker_.items.size());
-  auto index = static_cast<long long>(tree_picker_.selected) + delta;
-  if (index < 0) {
-    index = size - 1;
-  } else if (index >= size) {
-    index = 0;
-  }
-  tree_picker_.selected = static_cast<std::size_t>(index);
-}
+void App::move_tree_picker(int delta) { move_selection(tree_picker_.selected, tree_picker_.items.size(), delta); }
 
 void App::apply_tree_picker(bool summarize) {
   if (!tree_picker_.active || tree_picker_.items.empty()) {
