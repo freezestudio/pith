@@ -406,15 +406,15 @@ std::vector<std::string> App::footer_lines(std::size_t width, std::size_t& curso
     push(paint(rule, c_dim()));
   }
 
-  if (!completion_.items.empty()) {
-    const std::size_t visible = std::min<std::size_t>(completion_.items.size(), 6);
-    completion_.selected = std::min(completion_.selected, completion_.items.size() - 1);
+  if (!pickers_.completion.items.empty()) {
+    const std::size_t visible = std::min<std::size_t>(pickers_.completion.items.size(), 6);
+    pickers_.completion.selected = std::min(pickers_.completion.selected, pickers_.completion.items.size() - 1);
     const std::size_t first =
-        completion_.selected >= visible ? completion_.selected - visible + 1 : 0;
-    const std::size_t last = std::min(completion_.items.size(), first + visible);
+        pickers_.completion.selected >= visible ? pickers_.completion.selected - visible + 1 : 0;
+    const std::size_t last = std::min(pickers_.completion.items.size(), first + visible);
     for (std::size_t i = first; i < last; ++i) {
-      const bool selected = i == completion_.selected;
-      const auto& item = completion_.items[i];
+      const bool selected = i == pickers_.completion.selected;
+      const auto& item = pickers_.completion.items[i];
       std::string line = std::string{" "} + (selected ? "\u2192 " : "  ") + item.label;
       if (!item.description.empty()) {
         line += "  " + item.description;
@@ -422,24 +422,24 @@ std::vector<std::string> App::footer_lines(std::size_t width, std::size_t& curso
       push(paint(clip_display(line, width), selected ? c_accent() : c_dim()),
            FooterHit{FooterHit::Kind::Completion, i});
     }
-    push(paint("  (" + std::to_string(completion_.selected + 1) + "/" +
-                   std::to_string(completion_.items.size()) + ")",
+    push(paint("  (" + std::to_string(pickers_.completion.selected + 1) + "/" +
+                   std::to_string(pickers_.completion.items.size()) + ")",
                c_dim()));
   }
 
-  if (model_picker_.active) {
-    push(paint(clip_display(" Filter: " + model_picker_.query, width), c_dim()));
-    if (model_picker_.items.empty()) {
+  if (pickers_.model.active) {
+    push(paint(clip_display(" Filter: " + pickers_.model.query, width), c_dim()));
+    if (pickers_.model.items.empty()) {
       push(paint("  (no matches)", c_dim()));
     } else {
-      const std::size_t visible = std::min<std::size_t>(model_picker_.items.size(), 8);
-      model_picker_.selected = std::min(model_picker_.selected, model_picker_.items.size() - 1);
+      const std::size_t visible = std::min<std::size_t>(pickers_.model.items.size(), 8);
+      pickers_.model.selected = std::min(pickers_.model.selected, pickers_.model.items.size() - 1);
       const std::size_t first =
-          model_picker_.selected >= visible ? model_picker_.selected - visible + 1 : 0;
-      const std::size_t last = std::min(model_picker_.items.size(), first + visible);
+          pickers_.model.selected >= visible ? pickers_.model.selected - visible + 1 : 0;
+      const std::size_t last = std::min(pickers_.model.items.size(), first + visible);
       for (std::size_t i = first; i < last; ++i) {
-        const auto* item = model_picker_.items[i];
-        const bool selected = i == model_picker_.selected;
+        const auto* item = pickers_.model.items[i];
+        const bool selected = i == pickers_.model.selected;
         const bool current =
             item->provider == runtime_.model.provider && item->id == runtime_.model.id;
         std::string line = std::string{" "} + (selected ? "\u2192 " : "  ") +
@@ -449,38 +449,38 @@ std::vector<std::string> App::footer_lines(std::size_t width, std::size_t& curso
                    selected ? c_accent() : (current ? c_success() : c_dim())),
              FooterHit{FooterHit::Kind::Model, i});
       }
-      push(paint("  (" + std::to_string(model_picker_.selected + 1) + "/" +
-                     std::to_string(model_picker_.items.size()) + ")",
+      push(paint("  (" + std::to_string(pickers_.model.selected + 1) + "/" +
+                     std::to_string(pickers_.model.items.size()) + ")",
                  c_dim()));
     }
   }
 
-  if (session_picker_.active) {
-    if (session_picker_.renaming) {
-      push(paint(clip_display(" Rename: " + session_picker_.rename_buffer, width), c_accent()));
+  if (pickers_.session.active) {
+    if (pickers_.session.renaming) {
+      push(paint(clip_display(" Rename: " + pickers_.session.rename_buffer, width), c_accent()));
       push(paint(clip_display(" Enter 保存  \u00b7  Esc 取消", width), c_dim()));
     } else {
       push(paint(clip_display(
                      " Ctrl-R 重命名  \u00b7  Ctrl-D 删除  \u00b7  Ctrl-S 排序  \u00b7  Ctrl-P 路径  \u00b7  Esc 取消",
                      width),
                  c_dim()));
-      push(paint(clip_display(" Filter: " + session_picker_.query, width), c_dim()));
+      push(paint(clip_display(" Filter: " + pickers_.session.query, width), c_dim()));
     }
-    if (session_picker_.items.empty()) {
+    if (pickers_.session.items.empty()) {
       push(paint("  (no matches)", c_dim()));
     } else {
-      const std::size_t visible = std::min<std::size_t>(session_picker_.items.size(), 8);
-      session_picker_.selected =
-          std::min(session_picker_.selected, session_picker_.items.size() - 1);
+      const std::size_t visible = std::min<std::size_t>(pickers_.session.items.size(), 8);
+      pickers_.session.selected =
+          std::min(pickers_.session.selected, pickers_.session.items.size() - 1);
       const std::size_t first =
-          session_picker_.selected >= visible ? session_picker_.selected - visible + 1 : 0;
-      const std::size_t last = std::min(session_picker_.items.size(), first + visible);
+          pickers_.session.selected >= visible ? pickers_.session.selected - visible + 1 : 0;
+      const std::size_t last = std::min(pickers_.session.items.size(), first + visible);
       for (std::size_t i = first; i < last; ++i) {
-        const auto& item = session_picker_.items[i];
-        const bool selected = i == session_picker_.selected;
+        const auto& item = pickers_.session.items[i];
+        const bool selected = i == pickers_.session.selected;
         const bool current = item.path == runtime_.session_path;
         const std::string label =
-            session_picker_.show_path
+            pickers_.session.show_path
                 ? item.path.native()
                 : (item.name.empty() ? item.path.filename().native() : item.name);
         std::string line =
@@ -489,44 +489,44 @@ std::vector<std::string> App::footer_lines(std::size_t width, std::size_t& curso
                    selected ? c_accent() : (current ? c_success() : c_dim())),
              FooterHit{FooterHit::Kind::Session, i});
       }
-      push(paint("  (" + std::to_string(session_picker_.selected + 1) + "/" +
-                     std::to_string(session_picker_.items.size()) + ")",
+      push(paint("  (" + std::to_string(pickers_.session.selected + 1) + "/" +
+                     std::to_string(pickers_.session.items.size()) + ")",
                  c_dim()));
     }
   }
 
-  if (tree_picker_.active) {
+  if (pickers_.tree.active) {
     push(paint(clip_display(
                    " Enter 切换并总结  \u00b7  Tab 直接切换  \u00b7  Ctrl-\u2190/\u2192 折叠/展开  \u00b7  Ctrl-D/T/U/L/A 过滤  \u00b7  Alt-L 标签  \u00b7  Alt-T 时间戳  \u00b7  Esc 取消",
                    width),
                c_dim()));
-    if (tree_picker_.labeling) {
-      push(paint(clip_display(" Label: " + tree_picker_.label_buffer, width), c_accent()));
+    if (pickers_.tree.labeling) {
+      push(paint(clip_display(" Label: " + pickers_.tree.label_buffer, width), c_accent()));
     }
-    push(paint(clip_display(" Filter: " + tree_picker_.query, width), c_dim()));
-    if (tree_picker_.items.empty()) {
+    push(paint(clip_display(" Filter: " + pickers_.tree.query, width), c_dim()));
+    if (pickers_.tree.items.empty()) {
       push(paint("  (no matches)", c_dim()));
     } else {
-      const std::size_t visible = std::min<std::size_t>(tree_picker_.items.size(), 8);
-      tree_picker_.selected = std::min(tree_picker_.selected, tree_picker_.items.size() - 1);
+      const std::size_t visible = std::min<std::size_t>(pickers_.tree.items.size(), 8);
+      pickers_.tree.selected = std::min(pickers_.tree.selected, pickers_.tree.items.size() - 1);
       const std::size_t first =
-          tree_picker_.selected >= visible ? tree_picker_.selected - visible + 1 : 0;
-      const std::size_t last = std::min(tree_picker_.items.size(), first + visible);
+          pickers_.tree.selected >= visible ? pickers_.tree.selected - visible + 1 : 0;
+      const std::size_t last = std::min(pickers_.tree.items.size(), first + visible);
       std::string current_leaf;
       if (const auto leaf = session_.active_leaf()) {
         current_leaf = std::string{*leaf};
       }
       for (std::size_t i = first; i < last; ++i) {
-        const auto& item = tree_picker_.items[i];
-        const bool selected = i == tree_picker_.selected;
+        const auto& item = pickers_.tree.items[i];
+        const bool selected = i == pickers_.tree.selected;
         const bool current = item.id == current_leaf;
         std::string label_prefix;
-        if (const auto found = tree_picker_.labels.find(item.id);
-            found != tree_picker_.labels.end()) {
+        if (const auto found = pickers_.tree.labels.find(item.id);
+            found != pickers_.tree.labels.end()) {
           label_prefix = "[" + found->second;
-          if (tree_picker_.show_label_time) {
-            if (const auto stamp = tree_picker_.label_timestamps.find(item.id);
-                stamp != tree_picker_.label_timestamps.end() && !stamp->second.empty()) {
+          if (pickers_.tree.show_label_time) {
+            if (const auto stamp = pickers_.tree.label_timestamps.find(item.id);
+                stamp != pickers_.tree.label_timestamps.end() && !stamp->second.empty()) {
               label_prefix += " @" + stamp->second;
             }
           }
@@ -535,29 +535,29 @@ std::vector<std::string> App::footer_lines(std::size_t width, std::size_t& curso
         std::string line = std::string{" "} + (selected ? "\u2192 " : "  ") +
                            std::string(std::min<std::size_t>(item.depth, 16) * 2, ' ') +
                            (item.has_children
-                                ? (tree_picker_.collapsed.contains(item.id) ? "\u25b8 " : "\u25be ")
+                                ? (pickers_.tree.collapsed.contains(item.id) ? "\u25b8 " : "\u25be ")
                                 : "  ") +
                            (current ? "* " : "") + item.id + "  " + label_prefix + item.preview;
         push(paint(clip_display(line, width),
                    selected ? c_accent() : (current ? c_success() : c_dim())),
              FooterHit{FooterHit::Kind::Tree, i});
       }
-      push(paint("  (" + std::to_string(tree_picker_.selected + 1) + "/" +
-                     std::to_string(tree_picker_.items.size()) + ")  filter=" +
-                     (tree_picker_.filter == TreePicker::Filter::NoTools
+      push(paint("  (" + std::to_string(pickers_.tree.selected + 1) + "/" +
+                     std::to_string(pickers_.tree.items.size()) + ")  filter=" +
+                     (pickers_.tree.filter == TreePicker::Filter::NoTools
                           ? "no-tools"
-                          : tree_picker_.filter == TreePicker::Filter::UserOnly
+                          : pickers_.tree.filter == TreePicker::Filter::UserOnly
                                 ? "user"
-                                : tree_picker_.filter == TreePicker::Filter::LabeledOnly ? "labeled"
+                                : pickers_.tree.filter == TreePicker::Filter::LabeledOnly ? "labeled"
                                                                                         : "all"),
                  c_dim()));
     }
   }
 
-  if (login_picker_.active) {
-    if (login_picker_.entering_key) {
-      push(paint(clip_display(" API key for " + login_picker_.provider + ": " +
-                                  std::string(login_picker_.key.size(), '*'),
+  if (pickers_.login.active) {
+    if (pickers_.login.entering_key) {
+      push(paint(clip_display(" API key for " + pickers_.login.provider + ": " +
+                                  std::string(pickers_.login.key.size(), '*'),
                               width),
                  c_accent()));
       push(paint(clip_display(" Enter 保存  \u00b7  Esc 取消", width), c_dim()));
@@ -565,33 +565,33 @@ std::vector<std::string> App::footer_lines(std::size_t width, std::size_t& curso
       push(paint(clip_display(" \u2191/\u2193 选择 provider  \u00b7  Enter 输入 API key  \u00b7  Esc 取消",
                               width),
                  c_dim()));
-      const std::size_t visible = std::min<std::size_t>(login_picker_.providers.size(), 10);
-      login_picker_.selected =
-          std::min(login_picker_.selected, login_picker_.providers.size() - 1);
+      const std::size_t visible = std::min<std::size_t>(pickers_.login.providers.size(), 10);
+      pickers_.login.selected =
+          std::min(pickers_.login.selected, pickers_.login.providers.size() - 1);
       const std::size_t first =
-          login_picker_.selected >= visible ? login_picker_.selected - visible + 1 : 0;
+          pickers_.login.selected >= visible ? pickers_.login.selected - visible + 1 : 0;
       const std::size_t last =
-          std::min(login_picker_.providers.size(), first + visible);
+          std::min(pickers_.login.providers.size(), first + visible);
       for (std::size_t i = first; i < last; ++i) {
-        const bool selected = i == login_picker_.selected;
+        const bool selected = i == pickers_.login.selected;
         if (selected) {
-          push(paint(clip_display(" \u2192 " + login_picker_.providers[i], width), c_accent()));
+          push(paint(clip_display(" \u2192 " + pickers_.login.providers[i], width), c_accent()));
         } else {
-          push(paint(clip_display("   " + login_picker_.providers[i], width), c_dim()));
+          push(paint(clip_display("   " + pickers_.login.providers[i], width), c_dim()));
         }
       }
-      push(paint("  (" + std::to_string(login_picker_.selected + 1) + "/" +
-                     std::to_string(login_picker_.providers.size()) + ")",
+      push(paint("  (" + std::to_string(pickers_.login.selected + 1) + "/" +
+                     std::to_string(pickers_.login.providers.size()) + ")",
                  c_dim()));
     }
   }
 
-  if (settings_picker_.active) {
+  if (pickers_.settings.active) {
     push(paint(clip_display(" \u2191/\u2193 选择  \u00b7  \u2190/\u2192 修改  \u00b7  Esc 关闭", width),
                c_dim()));
-    for (std::size_t i = 0; i < settings_picker_.items.size(); ++i) {
-      const auto& item = settings_picker_.items[i];
-      const bool selected = i == settings_picker_.selected;
+    for (std::size_t i = 0; i < pickers_.settings.items.size(); ++i) {
+      const auto& item = pickers_.settings.items[i];
+      const bool selected = i == pickers_.settings.selected;
       const std::string value = item.values.empty()
                                     ? std::string{}
                                     : item.values[std::min(item.index, item.values.size() - 1)];
@@ -600,27 +600,27 @@ std::vector<std::string> App::footer_lines(std::size_t width, std::size_t& curso
       push(paint(clip_display(line, width), selected ? c_accent() : c_dim()),
            FooterHit{FooterHit::Kind::None, i});
     }
-    push(paint("  (" + std::to_string(settings_picker_.selected + 1) + "/" +
-                   std::to_string(settings_picker_.items.size()) + ")",
+    push(paint("  (" + std::to_string(pickers_.settings.selected + 1) + "/" +
+                   std::to_string(pickers_.settings.items.size()) + ")",
                c_dim()));
   }
 
-  if (scoped_models_picker_.active) {
+  if (pickers_.scoped_models.active) {
     push(paint(clip_display(
                    " Space/Enter 切换  \u00b7  Ctrl-A 全选  \u00b7  Ctrl-X 全不选  \u00b7  Ctrl-S 保存  \u00b7  Esc 取消",
                    width),
                c_dim()));
-    const std::size_t visible = std::min<std::size_t>(scoped_models_picker_.items.size(), 10);
-    scoped_models_picker_.selected = std::min(
-        scoped_models_picker_.selected, scoped_models_picker_.items.size() - 1);
-    const std::size_t first = scoped_models_picker_.selected >= visible
-                                  ? scoped_models_picker_.selected - visible + 1
+    const std::size_t visible = std::min<std::size_t>(pickers_.scoped_models.items.size(), 10);
+    pickers_.scoped_models.selected = std::min(
+        pickers_.scoped_models.selected, pickers_.scoped_models.items.size() - 1);
+    const std::size_t first = pickers_.scoped_models.selected >= visible
+                                  ? pickers_.scoped_models.selected - visible + 1
                                   : 0;
     const std::size_t last =
-        std::min(scoped_models_picker_.items.size(), first + visible);
+        std::min(pickers_.scoped_models.items.size(), first + visible);
     for (std::size_t i = first; i < last; ++i) {
-      const auto& item = scoped_models_picker_.items[i];
-      const bool selected = i == scoped_models_picker_.selected;
+      const auto& item = pickers_.scoped_models.items[i];
+      const bool selected = i == pickers_.scoped_models.selected;
       const bool current = item.info->provider == runtime_.model.provider &&
                            item.info->id == runtime_.model.id;
       std::string line = std::string{" "} + (selected ? "\u2192 " : "  ") +
@@ -630,13 +630,13 @@ std::vector<std::string> App::footer_lines(std::size_t width, std::size_t& curso
                  selected ? c_accent() : (current ? c_success() : c_dim())));
     }
     std::size_t enabled = 0;
-    for (const auto& item : scoped_models_picker_.items) {
+    for (const auto& item : pickers_.scoped_models.items) {
       if (item.enabled) {
         ++enabled;
       }
     }
     push(paint("  (" + std::to_string(enabled) + "/" +
-                   std::to_string(scoped_models_picker_.items.size()) + " enabled)",
+                   std::to_string(pickers_.scoped_models.items.size()) + " enabled)",
                c_dim()));
   }
 
@@ -1127,7 +1127,7 @@ void App::submit() {
     return;
   }
   std::string text = editor_.take();
-  completion_ = CompletionState{};
+  pickers_.completion = CompletionState{};
   transcript_.scroll_offset() = 0;
   const std::string command = trim_copy(text);
   if (command == "/exit" || command == "/quit") {
@@ -1498,9 +1498,9 @@ void App::submit() {
     if (provider.empty()) {
       open_login();
     } else {
-      login_picker_.providers = {provider};
-      login_picker_.selected = 0;
-      login_picker_.active = true;
+      pickers_.login.providers = {provider};
+      pickers_.login.selected = 0;
+      pickers_.login.active = true;
       begin_login_key();
       draw_footer();
     }

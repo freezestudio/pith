@@ -5,6 +5,7 @@
 // 状态与 App 解耦；后续 PickerManager 可在此基础上接管过滤/动作逻辑。
 
 #include "provider/models.hpp"
+#include "tui/completion.hpp"
 
 #include <cstddef>
 #include <filesystem>
@@ -98,6 +99,18 @@ struct LoginPicker {
   bool entering_key = false;
   std::string provider;
   std::string key;
+};
+
+// 所有选择器/补全状态。动作方法仍在 frontend，后续可继续下沉。
+class PickerManager {
+public:
+  ModelPicker model;
+  SessionPicker session;
+  TreePicker tree;
+  SettingsPicker settings;
+  ScopedModelsPicker scoped_models;
+  LoginPicker login;
+  CompletionState completion;
 };
 
 // 选择器纯逻辑（可单测，不依赖 App/终端）。

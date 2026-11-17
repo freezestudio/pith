@@ -178,17 +178,11 @@ private:
   LineEditor editor_;
   KeyParser parser_;
   MarkdownRenderer markdown_;
-  CompletionState completion_;
-  ModelPicker model_picker_;
+  PickerManager pickers_;
   void update_model_filter();
-  SessionPicker session_picker_;
   void update_session_filter();
   void commit_session_rename();
   void delete_selected_session();
-  TreePicker tree_picker_;
-  SettingsPicker settings_picker_;
-  ScopedModelsPicker scoped_models_picker_;
-  LoginPicker login_picker_;
   void update_tree_filter();
   void rebuild_tree_visible();
   void commit_tree_label();

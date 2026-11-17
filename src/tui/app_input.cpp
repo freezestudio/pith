@@ -49,23 +49,23 @@ void App::handle_idle_key(const Key& key) {
     return keybindings_.matches(action, key);
   };
 
-  if (login_picker_.active) {
-    if (login_picker_.entering_key) {
+  if (pickers_.login.active) {
+    if (pickers_.login.entering_key) {
       if (match("tui.select.confirm")) {
         save_login_key();
       } else if (match("tui.select.cancel")) {
-        login_picker_.entering_key = false;
-        login_picker_.key.clear();
+        pickers_.login.entering_key = false;
+        pickers_.login.key.clear();
         draw_footer();
       } else if (key.kind == Kind::Char &&
                  (key.modifiers & (kModCtrl | kModAlt | kModMeta)) == 0) {
-        login_picker_.key += key.text;
+        pickers_.login.key += key.text;
         draw_footer();
       } else if (key.kind == Kind::Backspace) {
-        if (!login_picker_.key.empty()) {
+        if (!pickers_.login.key.empty()) {
           const std::size_t prev =
-              pi::utf8::prev_codepoint(login_picker_.key, login_picker_.key.size());
-          login_picker_.key.erase(prev);
+              pi::utf8::prev_codepoint(pickers_.login.key, pickers_.login.key.size());
+          pickers_.login.key.erase(prev);
         }
         draw_footer();
       }
@@ -81,13 +81,13 @@ void App::handle_idle_key(const Key& key) {
       begin_login_key();
       draw_footer();
     } else if (match("tui.select.cancel")) {
-      login_picker_.active = false;
+      pickers_.login.active = false;
       draw_footer();
     }
     return;
   }
 
-  if (scoped_models_picker_.active) {
+  if (pickers_.scoped_models.active) {
     const std::string id = Keybindings::key_id(key);
     if (match("tui.select.up")) {
       move_scoped_models(-1);
@@ -99,25 +99,25 @@ void App::handle_idle_key(const Key& key) {
       toggle_scoped_model();
       draw_footer();
     } else if (id == "ctrl+a") {
-      for (auto& item : scoped_models_picker_.items) {
+      for (auto& item : pickers_.scoped_models.items) {
         item.enabled = true;
       }
       draw_footer();
     } else if (id == "ctrl+x") {
-      for (auto& item : scoped_models_picker_.items) {
+      for (auto& item : pickers_.scoped_models.items) {
         item.enabled = false;
       }
       draw_footer();
     } else if (id == "ctrl+s") {
       save_scoped_models();
     } else if (match("tui.select.cancel")) {
-      scoped_models_picker_.active = false;
+      pickers_.scoped_models.active = false;
       draw_footer();
     }
     return;
   }
 
-  if (settings_picker_.active) {
+  if (pickers_.settings.active) {
     if (match("tui.select.up")) {
       move_settings(-1);
       draw_footer();
@@ -129,31 +129,31 @@ void App::handle_idle_key(const Key& key) {
     } else if (key.kind == Kind::Left) {
       apply_setting(false);
     } else if (match("tui.select.cancel")) {
-      settings_picker_.active = false;
+      pickers_.settings.active = false;
       draw_footer();
     }
     return;
   }
 
-  if (tree_picker_.active) {
+  if (pickers_.tree.active) {
     const std::string key_id = Keybindings::key_id(key);
-    if (tree_picker_.labeling) {
+    if (pickers_.tree.labeling) {
       if (match("tui.select.confirm")) {
         commit_tree_label();
       } else if (match("tui.select.cancel")) {
-        tree_picker_.labeling = false;
-        tree_picker_.label_buffer.clear();
-        tree_picker_.label_target.clear();
+        pickers_.tree.labeling = false;
+        pickers_.tree.label_buffer.clear();
+        pickers_.tree.label_target.clear();
         draw_footer();
       } else if (key.kind == Kind::Char &&
                  (key.modifiers & (kModCtrl | kModAlt | kModMeta)) == 0) {
-        tree_picker_.label_buffer += key.text;
+        pickers_.tree.label_buffer += key.text;
         draw_footer();
       } else if (key.kind == Kind::Backspace) {
-        if (!tree_picker_.label_buffer.empty()) {
+        if (!pickers_.tree.label_buffer.empty()) {
           const std::size_t prev = pi::utf8::prev_codepoint(
-              tree_picker_.label_buffer, tree_picker_.label_buffer.size());
-          tree_picker_.label_buffer.erase(prev);
+              pickers_.tree.label_buffer, pickers_.tree.label_buffer.size());
+          pickers_.tree.label_buffer.erase(prev);
         }
         draw_footer();
       }
@@ -170,14 +170,14 @@ void App::handle_idle_key(const Key& key) {
     } else if (match("tui.input.tab")) {
       apply_tree_picker(false);
     } else if (match("tui.select.cancel")) {
-      tree_picker_.active = false;
+      pickers_.tree.active = false;
       draw_footer();
     } else if (key_id == "ctrl+left") {
-      if (tree_picker_.selected < tree_picker_.items.size()) {
-        const std::string id = tree_picker_.items[tree_picker_.selected].id;
-        for (const auto& item : tree_picker_.all_items) {
+      if (pickers_.tree.selected < pickers_.tree.items.size()) {
+        const std::string id = pickers_.tree.items[pickers_.tree.selected].id;
+        for (const auto& item : pickers_.tree.all_items) {
           if (item.id == id && item.has_children) {
-            tree_picker_.collapsed.insert(id);
+            pickers_.tree.collapsed.insert(id);
             rebuild_tree_visible();
             break;
           }
@@ -185,47 +185,47 @@ void App::handle_idle_key(const Key& key) {
       }
       draw_footer();
     } else if (key_id == "ctrl+right") {
-      if (tree_picker_.selected < tree_picker_.items.size()) {
-        tree_picker_.collapsed.erase(tree_picker_.items[tree_picker_.selected].id);
+      if (pickers_.tree.selected < pickers_.tree.items.size()) {
+        pickers_.tree.collapsed.erase(pickers_.tree.items[pickers_.tree.selected].id);
         rebuild_tree_visible();
       }
       draw_footer();
     } else if (key_id == "ctrl+d" || key_id == "ctrl+a" || key_id == "ctrl+t" ||
                key_id == "ctrl+u" || key_id == "ctrl+l") {
       if (key_id == "ctrl+t") {
-        tree_picker_.filter = TreePicker::Filter::NoTools;
+        pickers_.tree.filter = TreePicker::Filter::NoTools;
       } else if (key_id == "ctrl+u") {
-        tree_picker_.filter = TreePicker::Filter::UserOnly;
+        pickers_.tree.filter = TreePicker::Filter::UserOnly;
       } else if (key_id == "ctrl+l") {
-        tree_picker_.filter = TreePicker::Filter::LabeledOnly;
+        pickers_.tree.filter = TreePicker::Filter::LabeledOnly;
       } else {
-        tree_picker_.filter = TreePicker::Filter::All;
+        pickers_.tree.filter = TreePicker::Filter::All;
       }
       update_tree_filter();
       draw_footer();
     } else if (key_id == "alt+t") {
-      tree_picker_.show_label_time = !tree_picker_.show_label_time;
+      pickers_.tree.show_label_time = !pickers_.tree.show_label_time;
       draw_footer();
     } else if (key_id == "shift+l" || key_id == "alt+l") {
-      if (tree_picker_.selected < tree_picker_.items.size()) {
-        const std::string id = tree_picker_.items[tree_picker_.selected].id;
-        tree_picker_.label_target = id;
-        const auto found = tree_picker_.labels.find(id);
-        tree_picker_.label_buffer =
-            found == tree_picker_.labels.end() ? std::string{} : found->second;
-        tree_picker_.labeling = true;
+      if (pickers_.tree.selected < pickers_.tree.items.size()) {
+        const std::string id = pickers_.tree.items[pickers_.tree.selected].id;
+        pickers_.tree.label_target = id;
+        const auto found = pickers_.tree.labels.find(id);
+        pickers_.tree.label_buffer =
+            found == pickers_.tree.labels.end() ? std::string{} : found->second;
+        pickers_.tree.labeling = true;
       }
       draw_footer();
     } else if (key.kind == Kind::Char &&
                (key.modifiers & (kModCtrl | kModAlt | kModMeta)) == 0) {
-      tree_picker_.query += key.text;
+      pickers_.tree.query += key.text;
       update_tree_filter();
       draw_footer();
     } else if (key.kind == Kind::Backspace) {
-      if (!tree_picker_.query.empty()) {
+      if (!pickers_.tree.query.empty()) {
         const std::size_t prev =
-            pi::utf8::prev_codepoint(tree_picker_.query, tree_picker_.query.size());
-        tree_picker_.query.erase(prev);
+            pi::utf8::prev_codepoint(pickers_.tree.query, pickers_.tree.query.size());
+        pickers_.tree.query.erase(prev);
         update_tree_filter();
       }
       draw_footer();
@@ -233,24 +233,24 @@ void App::handle_idle_key(const Key& key) {
     return;
   }
 
-  if (session_picker_.active) {
+  if (pickers_.session.active) {
     const std::string key_id = Keybindings::key_id(key);
-    if (session_picker_.renaming) {
+    if (pickers_.session.renaming) {
       if (match("tui.select.confirm")) {
         commit_session_rename();
       } else if (match("tui.select.cancel")) {
-        session_picker_.renaming = false;
-        session_picker_.rename_buffer.clear();
+        pickers_.session.renaming = false;
+        pickers_.session.rename_buffer.clear();
         draw_footer();
       } else if (key.kind == Kind::Char &&
                  (key.modifiers & (kModCtrl | kModAlt | kModMeta)) == 0) {
-        session_picker_.rename_buffer += key.text;
+        pickers_.session.rename_buffer += key.text;
         draw_footer();
       } else if (key.kind == Kind::Backspace) {
-        if (!session_picker_.rename_buffer.empty()) {
+        if (!pickers_.session.rename_buffer.empty()) {
           const std::size_t prev = pi::utf8::prev_codepoint(
-              session_picker_.rename_buffer, session_picker_.rename_buffer.size());
-          session_picker_.rename_buffer.erase(prev);
+              pickers_.session.rename_buffer, pickers_.session.rename_buffer.size());
+          pickers_.session.rename_buffer.erase(prev);
         }
         draw_footer();
       }
@@ -258,7 +258,7 @@ void App::handle_idle_key(const Key& key) {
     }
 
     if (key_id != "ctrl+d") {
-      session_picker_.pending_delete.clear();
+      pickers_.session.pending_delete.clear();
     }
     if (match("tui.select.up")) {
       move_session_picker(-1);
@@ -269,34 +269,34 @@ void App::handle_idle_key(const Key& key) {
     } else if (match("tui.select.confirm")) {
       apply_session_picker();
     } else if (match("tui.select.cancel")) {
-      session_picker_.active = false;
+      pickers_.session.active = false;
       draw_footer();
     } else if (key_id == "ctrl+r") {
-      if (!session_picker_.items.empty()) {
-        session_picker_.renaming = true;
-        session_picker_.rename_buffer =
-            session_picker_.items[session_picker_.selected].name;
+      if (!pickers_.session.items.empty()) {
+        pickers_.session.renaming = true;
+        pickers_.session.rename_buffer =
+            pickers_.session.items[pickers_.session.selected].name;
       }
       draw_footer();
     } else if (key_id == "ctrl+d") {
       delete_selected_session();
     } else if (key_id == "ctrl+s") {
-      session_picker_.sort_by_name = !session_picker_.sort_by_name;
+      pickers_.session.sort_by_name = !pickers_.session.sort_by_name;
       update_session_filter();
       draw_footer();
     } else if (key_id == "ctrl+p") {
-      session_picker_.show_path = !session_picker_.show_path;
+      pickers_.session.show_path = !pickers_.session.show_path;
       draw_footer();
     } else if (key.kind == Kind::Char &&
                (key.modifiers & (kModCtrl | kModAlt | kModMeta)) == 0) {
-      session_picker_.query += key.text;
+      pickers_.session.query += key.text;
       update_session_filter();
       draw_footer();
     } else if (key.kind == Kind::Backspace) {
-      if (!session_picker_.query.empty()) {
+      if (!pickers_.session.query.empty()) {
         const std::size_t prev =
-            pi::utf8::prev_codepoint(session_picker_.query, session_picker_.query.size());
-        session_picker_.query.erase(prev);
+            pi::utf8::prev_codepoint(pickers_.session.query, pickers_.session.query.size());
+        pickers_.session.query.erase(prev);
         update_session_filter();
       }
       draw_footer();
@@ -304,7 +304,7 @@ void App::handle_idle_key(const Key& key) {
     return;
   }
 
-  if (model_picker_.active) {
+  if (pickers_.model.active) {
     if (match("tui.select.up")) {
       move_model_picker(-1);
       draw_footer();
@@ -314,18 +314,18 @@ void App::handle_idle_key(const Key& key) {
     } else if (match("tui.select.confirm")) {
       apply_model_picker();
     } else if (match("tui.select.cancel")) {
-      model_picker_.active = false;
+      pickers_.model.active = false;
       draw_footer();
     } else if (key.kind == Kind::Char &&
                (key.modifiers & (kModCtrl | kModAlt | kModMeta)) == 0) {
-      model_picker_.query += key.text;
+      pickers_.model.query += key.text;
       update_model_filter();
       draw_footer();
     } else if (key.kind == Kind::Backspace || match("tui.editor.deleteCharBackward")) {
-      if (!model_picker_.query.empty()) {
+      if (!pickers_.model.query.empty()) {
         const std::size_t prev =
-            pi::utf8::prev_codepoint(model_picker_.query, model_picker_.query.size());
-        model_picker_.query.erase(prev);
+            pi::utf8::prev_codepoint(pickers_.model.query, pickers_.model.query.size());
+        pickers_.model.query.erase(prev);
         update_model_filter();
       }
       draw_footer();
@@ -343,7 +343,7 @@ void App::handle_idle_key(const Key& key) {
     return;
   }
 
-  if (!completion_.items.empty()) {
+  if (!pickers_.completion.items.empty()) {
     if (match("tui.select.up")) {
       move_completion(-1);
       draw_footer();
@@ -360,12 +360,12 @@ void App::handle_idle_key(const Key& key) {
       return;
     }
     if (match("tui.select.cancel")) {
-      completion_ = CompletionState{};
+      pickers_.completion = CompletionState{};
       draw_footer();
       return;
     }
     if (match("tui.select.confirm")) {
-      const CompletionItem item = completion_.items[completion_.selected];
+      const CompletionItem item = pickers_.completion.items[pickers_.completion.selected];
       const bool command = !item.is_directory && !item.value.empty() && item.value.front() == '/';
       apply_selected_completion();
       if (command) {
@@ -422,7 +422,7 @@ void App::handle_idle_key(const Key& key) {
     handle_ctrl_c();
     return;
   } else if (match("app.interrupt")) {
-    completion_ = CompletionState{};
+    pickers_.completion = CompletionState{};
     if (editor_.empty()) {
       const auto now = std::chrono::steady_clock::now();
       if (last_escape_valid_ && now - last_escape_ < std::chrono::milliseconds(500)) {
@@ -1019,8 +1019,8 @@ void App::handle_mouse(const MouseEvent& event) {
   if (button == 64 || button == 65) {
     // 64 = 滚轮上，65 = 滚轮下。
     const bool wheel_up = button == 64;
-    const bool picker_open = !completion_.items.empty() || model_picker_.active ||
-                             session_picker_.active || tree_picker_.active;
+    const bool picker_open = !pickers_.completion.items.empty() || pickers_.model.active ||
+                             pickers_.session.active || pickers_.tree.active;
     if (!picker_open) {
       // 内容区：滚轮上查看更早内容（增大 offset）。
       scroll_fullscreen(wheel_up ? 3 : -3);
@@ -1028,11 +1028,11 @@ void App::handle_mouse(const MouseEvent& event) {
       return;
     }
     const int delta = wheel_up ? -1 : 1;
-    if (tree_picker_.active) {
+    if (pickers_.tree.active) {
       move_tree_picker(delta);
-    } else if (session_picker_.active) {
+    } else if (pickers_.session.active) {
       move_session_picker(delta);
-    } else if (model_picker_.active) {
+    } else if (pickers_.model.active) {
       move_model_picker(delta);
     } else {
       move_completion(delta);
@@ -1083,23 +1083,23 @@ void App::handle_mouse(const MouseEvent& event) {
     }
     switch (hit.kind) {
     case FooterHit::Kind::Completion:
-      if (hit.index < completion_.items.size()) {
-        completion_.selected = hit.index;
+      if (hit.index < pickers_.completion.items.size()) {
+        pickers_.completion.selected = hit.index;
       }
       break;
     case FooterHit::Kind::Model:
-      if (hit.index < model_picker_.items.size()) {
-        model_picker_.selected = hit.index;
+      if (hit.index < pickers_.model.items.size()) {
+        pickers_.model.selected = hit.index;
       }
       break;
     case FooterHit::Kind::Session:
-      if (hit.index < session_picker_.items.size()) {
-        session_picker_.selected = hit.index;
+      if (hit.index < pickers_.session.items.size()) {
+        pickers_.session.selected = hit.index;
       }
       break;
     case FooterHit::Kind::Tree:
-      if (hit.index < tree_picker_.items.size()) {
-        tree_picker_.selected = hit.index;
+      if (hit.index < pickers_.tree.items.size()) {
+        pickers_.tree.selected = hit.index;
       }
       break;
     case FooterHit::Kind::None:
@@ -1136,27 +1136,27 @@ void App::handle_mouse(const MouseEvent& event) {
 
   switch (hit.kind) {
   case FooterHit::Kind::Completion:
-    if (hit.index < completion_.items.size()) {
-      completion_.selected = hit.index;
+    if (hit.index < pickers_.completion.items.size()) {
+      pickers_.completion.selected = hit.index;
       apply_selected_completion();
       refresh_completion();
     }
     break;
   case FooterHit::Kind::Model:
-    if (hit.index < model_picker_.items.size()) {
-      model_picker_.selected = hit.index;
+    if (hit.index < pickers_.model.items.size()) {
+      pickers_.model.selected = hit.index;
       apply_model_picker();
     }
     break;
   case FooterHit::Kind::Session:
-    if (hit.index < session_picker_.items.size()) {
-      session_picker_.selected = hit.index;
+    if (hit.index < pickers_.session.items.size()) {
+      pickers_.session.selected = hit.index;
       apply_session_picker();
     }
     break;
   case FooterHit::Kind::Tree:
-    if (hit.index < tree_picker_.items.size()) {
-      tree_picker_.selected = hit.index;
+    if (hit.index < pickers_.tree.items.size()) {
+      pickers_.tree.selected = hit.index;
       apply_tree_picker(false);
     }
     break;
@@ -1215,7 +1215,7 @@ void App::handle_key(const Key& key) {
   }
   if (running_) {
     const bool cancel_completion =
-        !completion_.items.empty() && keybindings_.matches("tui.select.cancel", key);
+        !pickers_.completion.items.empty() && keybindings_.matches("tui.select.cancel", key);
     if (!cancel_completion && keybindings_.matches("app.interrupt", key)) {
       // pi 语义：Esc 中止，并把尚未消费的队列恢复到编辑器。
       restore_queue_to_editor();
@@ -1245,10 +1245,10 @@ void App::open_search(std::string initial) {
     draw_footer();
     return;
   }
-  completion_ = CompletionState{};
-  model_picker_.active = false;
-  session_picker_.active = false;
-  tree_picker_.active = false;
+  pickers_.completion = CompletionState{};
+  pickers_.model.active = false;
+  pickers_.session.active = false;
+  pickers_.tree.active = false;
   search_.active = true;
   search_.query = std::move(initial);
   search_.selected = 0;
@@ -1426,7 +1426,7 @@ void App::handle_steering_key(const Key& key) {
     return keybindings_.matches(action, key);
   };
 
-  // completion_ 与 editor_ 会被 fullscreen 的 worker 读取，统一在 io_ 下修改。
+  // pickers_.completion 与 editor_ 会被 fullscreen 的 worker 读取，统一在 io_ 下修改。
   const auto edit = [this](void (LineEditor::*operation)()) {
     {
       std::lock_guard lock(io_);
@@ -1465,7 +1465,7 @@ void App::handle_steering_key(const Key& key) {
     return;
   }
 
-  if (!completion_.items.empty()) {
+  if (!pickers_.completion.items.empty()) {
     if (match("tui.select.up")) {
       {
         std::lock_guard lock(io_);
@@ -1494,7 +1494,7 @@ void App::handle_steering_key(const Key& key) {
     if (match("tui.select.cancel")) {
       {
         std::lock_guard lock(io_);
-        completion_ = CompletionState{};
+        pickers_.completion = CompletionState{};
       }
       redraw();
       return;
