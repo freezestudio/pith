@@ -762,11 +762,10 @@ void App::jump_prompt(int direction) {
       target = transcript_.prompt_lines().back();
     }
   }
-  const std::size_t total = transcript_.lines().size();
-  const std::size_t viewport = transcript_.viewport_height() > 0 ? transcript_.viewport_height() : terminal_height();
-  const std::size_t max_offset = total > viewport ? total - viewport : 0;
-  const std::size_t clamped = std::min(target, max_offset);
-  transcript_.scroll_offset() = total > viewport ? total - viewport - clamped : 0;
+  const std::size_t viewport = transcript_.viewport_height() > 0
+                                   ? transcript_.viewport_height()
+                                   : terminal_height();
+  transcript_.scroll_to_line(target, viewport);
   render_fullscreen();
 }
 
@@ -782,15 +781,8 @@ void App::render_fullscreen() {
   const std::size_t viewport = height > footer_height ? height - footer_height : 0;
   footer_top_row_ = viewport + 1;
 
-  const bool has_pending = !transcript_.pending().empty();
-  const std::size_t total = transcript_.lines().size() + (has_pending ? 1 : 0);
-  const std::size_t max_offset = total > viewport ? total - viewport : 0;
-  if (transcript_.scroll_offset() > max_offset) {
-    transcript_.scroll_offset() = max_offset;
-  }
-  const std::size_t start = total > viewport ? total - viewport - transcript_.scroll_offset() : 0;
-  transcript_.viewport_start() = start;
-  transcript_.viewport_height() = viewport;
+  transcript_.set_viewport(viewport);
+  const std::size_t start = transcript_.viewport_start();
 
   std::cout << "\x1b[?25l";
   if (!transcript_.images().empty()) {
@@ -801,12 +793,7 @@ void App::render_fullscreen() {
   }
   for (std::size_t row = 0; row < viewport; ++row) {
     const std::size_t index = start + row;
-    std::string_view line;
-    if (index < transcript_.lines().size()) {
-      line = transcript_.lines()[index];
-    } else if (index == transcript_.lines().size() && has_pending) {
-      line = transcript_.pending();
-    }
+    std::string_view line = transcript_.row_at(index);
     std::string rendered{line};
     if (selection_.active) {
       std::size_t start_line = selection_.start_line;
@@ -837,6 +824,8 @@ void App::render_fullscreen() {
   for (std::size_t i = 0; i < footer.size(); ++i) {
     std::cout << "\x1b[" << (viewport + 1 + i) << ";1H\x1b[2K" << crop_ansi(footer[i], width);
   }
+  const std::size_t total = transcript_.total_rows();
+  const std::size_t max_offset = total > viewport ? total - viewport : 0;
   if (total > viewport && viewport > 1 && width > 4) {
     const std::size_t thumb_len =
         std::max<std::size_t>(1, viewport * viewport / std::max<std::size_t>(total, 1));

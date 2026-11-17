@@ -57,6 +57,16 @@ public:
   void adjust_prompt_lines(std::size_t erased);
   void mark_prompt() { prompt_lines_.push_back(lines_.size()); }
 
+  // 可见区域：行数（含未完成 pending 行）与按 viewport 高度计算的起始行。
+  [[nodiscard]] std::size_t total_rows() const noexcept {
+    return lines_.size() + (pending_.empty() ? 0 : 1);
+  }
+  [[nodiscard]] std::string_view row_at(std::size_t index) const noexcept;
+  // 更新 viewport 高度、钳制 scroll 并计算 viewport_start。
+  void set_viewport(std::size_t viewport);
+  // 让目标行尽量出现在视口顶部（受最大滚动偏移限制）。
+  void scroll_to_line(std::size_t line, std::size_t viewport);
+
 private:
   std::vector<std::string> lines_;
   std::string pending_;

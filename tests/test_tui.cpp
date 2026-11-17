@@ -971,6 +971,19 @@ void test_transcript_model() {
         "transcript: model 追加与 prompt 标记");
   model.scroll(10);
   check(model.scroll_offset() == 2, "transcript: model 滚动");
+
+  pi::tui::TranscriptModel viewport_model;
+  std::size_t viewport_tool = 0;
+  viewport_model.append("0\n1\n2\n3\n4\n", 100, viewport_tool);
+  viewport_model.set_viewport(3);
+  check(viewport_model.total_rows() == 5 && viewport_model.viewport_start() == 2,
+        "transcript: viewport 起始行");
+  check(viewport_model.row_at(2) == "2", "transcript: row_at 命中");
+  check(viewport_model.row_at(5).empty(), "transcript: row_at 越界");
+  viewport_model.scroll_to_line(0, 3);
+  check(viewport_model.viewport_start() == 0, "transcript: scroll_to_line 顶部");
+  viewport_model.append("pending", 100, viewport_tool);
+  check(viewport_model.row_at(5) == "pending", "transcript: row_at pending 行");
 }
 
 void test_picker_helpers() {

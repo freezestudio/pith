@@ -73,4 +73,31 @@ void TranscriptModel::adjust_prompt_lines(std::size_t erased) {
   pi::tui::adjust_prompt_lines(prompt_lines_, erased);
 }
 
+std::string_view TranscriptModel::row_at(std::size_t index) const noexcept {
+  if (index < lines_.size()) {
+    return lines_[index];
+  }
+  if (index == lines_.size() && !pending_.empty()) {
+    return pending_;
+  }
+  return {};
+}
+
+void TranscriptModel::set_viewport(std::size_t viewport) {
+  const std::size_t total = total_rows();
+  const std::size_t max_offset = total > viewport ? total - viewport : 0;
+  scroll_offset_ = std::min(scroll_offset_, max_offset);
+  viewport_height_ = viewport;
+  viewport_start_ = total > viewport ? total - viewport - scroll_offset_ : 0;
+}
+
+void TranscriptModel::scroll_to_line(std::size_t line, std::size_t viewport) {
+  const std::size_t total = total_rows();
+  const std::size_t max_offset = total > viewport ? total - viewport : 0;
+  const std::size_t clamped = std::min(line, max_offset);
+  scroll_offset_ = total > viewport ? total - viewport - clamped : 0;
+  viewport_height_ = viewport;
+  viewport_start_ = clamped;
+}
+
 } // namespace pi::tui
