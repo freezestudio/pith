@@ -1,6 +1,7 @@
 #include "context/resources.hpp"
 
 #include <algorithm>
+#include <ranges>
 #include <cctype>
 #include <fstream>
 #include <iterator>
@@ -129,7 +130,7 @@ void load_skill_path(Resources& resources, const std::filesystem::path& path) {
   for (const auto& entry : std::filesystem::directory_iterator(path, ec)) {
     entries.push_back(entry.path());
   }
-  std::sort(entries.begin(), entries.end());
+  std::ranges::sort(entries);
   for (const auto& entry : entries) {
     if (std::filesystem::is_directory(entry, ec)) {
       const auto file = entry / "SKILL.md";
@@ -179,7 +180,7 @@ void load_template_path(Resources& resources, const std::filesystem::path& path)
       entries.push_back(entry.path());
     }
   }
-  std::sort(entries.begin(), entries.end());
+  std::ranges::sort(entries);
   for (const auto& file : entries) {
     add_template(resources, file);
   }
@@ -425,7 +426,7 @@ map_mcp_arguments(const McpPrompt& prompt, const std::vector<std::string>& token
 
 void merge_resources(Resources& primary, const Resources& fallback) {
   for (const auto& skill : fallback.skills) {
-    const bool exists = std::any_of(primary.skills.begin(), primary.skills.end(),
+    const bool exists = std::ranges::any_of(primary.skills,
                                     [&](const Skill& item) { return item.name == skill.name; });
     if (!exists) {
       primary.skills.push_back(skill);
@@ -433,7 +434,7 @@ void merge_resources(Resources& primary, const Resources& fallback) {
   }
   for (const auto& tmpl : fallback.templates) {
     const bool exists =
-        std::any_of(primary.templates.begin(), primary.templates.end(),
+        std::ranges::any_of(primary.templates,
                     [&](const PromptTemplate& item) { return item.name == tmpl.name; });
     if (!exists) {
       primary.templates.push_back(tmpl);

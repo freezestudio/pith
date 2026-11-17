@@ -3,6 +3,7 @@
 #include "config/paths.hpp"
 
 #include <algorithm>
+#include <ranges>
 #include <cstdlib>
 #include <fstream>
 #include <iterator>
@@ -61,7 +62,7 @@ std::string tagged(std::string_view name, const std::string& body) {
 }
 
 const ToolInfo* find_tool(const std::vector<ToolInfo>& tools, std::string_view name) {
-  const auto it = std::find_if(tools.begin(), tools.end(),
+  const auto it = std::ranges::find_if(tools,
                                [&](const ToolInfo& tool) { return tool.name == name; });
   return it == tools.end() ? nullptr : &*it;
 }

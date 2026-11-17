@@ -1,3 +1,4 @@
+#include "tui/app_helpers.hpp"
 #include "tui/clipboard.hpp"
 #include "tui/completion.hpp"
 #include "tui/component.hpp"
@@ -907,7 +908,19 @@ void test_format() {
 
 } // namespace
 
+void test_app_helpers() {
+  const std::string timestamp = pi::tui::detail::local_timestamp();
+  check(timestamp.size() == 15 && timestamp[8] == '-', "helpers: 本地时间格式");
+  check(pi::tui::detail::one_line("a\nb\tc") == "a b c", "helpers: one_line");
+  check(pi::tui::detail::trim_copy("  x  ") == "x", "helpers: trim");
+  check(pi::tui::detail::lower_copy("AbC") == "abc", "helpers: lower");
+  check(pi::tui::detail::is_thinking_level("high"), "helpers: thinking level");
+  check(!pi::tui::detail::is_thinking_level("nope"), "helpers: 非法 thinking level");
+  check(pi::tui::detail::provider_effort("xhigh") == "max", "helpers: effort 映射");
+}
+
 int main() {
+  test_app_helpers();
   test_editor_basic();
   test_editor_utf8();
   test_editor_words();

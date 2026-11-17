@@ -3,9 +3,9 @@
 #include "base/utf8.hpp"
 
 #include <algorithm>
+#include <chrono>
+#include <format>
 #include <cctype>
-#include <cstring>
-#include <ctime>
 #include <string>
 #include <string_view>
 
@@ -118,12 +118,9 @@ std::string shell_quote(std::string_view text) {
 }
 
 std::string local_timestamp() {
-  const std::time_t now = std::time(nullptr);
-  std::tm tm{};
-  localtime_r(&now, &tm);
-  char buffer[32] = {};
-  std::strftime(buffer, sizeof(buffer), "%Y%m%d-%H%M%S", &tm);
-  return buffer;
+  const auto now = std::chrono::system_clock::now();
+  const auto local = std::chrono::current_zone()->to_local(std::chrono::floor<std::chrono::seconds>(now));
+  return std::format("{:%Y%m%d-%H%M%S}", local);
 }
 
 std::string message_text(const Json& message) {

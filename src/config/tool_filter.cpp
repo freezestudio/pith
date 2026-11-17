@@ -3,6 +3,7 @@
 #include "base/glob.hpp"
 
 #include <algorithm>
+#include <ranges>
 #include <cstddef>
 
 namespace pi::config {
@@ -55,8 +56,8 @@ bool ToolFilter::allowed(std::string_view name) const {
   bool enabled = !no_tools && !(no_builtin_tools && builtin);
 
   if (!allow.empty()) {
-    const bool explicit_list = std::any_of(
-        allow.begin(), allow.end(), [](const std::string& entry) { return !signed_entry(entry); });
+    const bool explicit_list = std::ranges::any_of(
+        allow, [](const std::string& entry) { return !signed_entry(entry); });
     if (explicit_list) {
       bool matched = false;
       bool keep_mcp = !no_tools;

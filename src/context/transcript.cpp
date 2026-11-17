@@ -1,6 +1,7 @@
 #include "context/transcript.hpp"
 
 #include <algorithm>
+#include <ranges>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -167,7 +168,7 @@ void ensure_system_prompt(session::Session& session, const Prompt& prompt,
   for (const auto& [name, value] : state.tools) {
     (void)value;
     const bool still_present =
-        std::any_of(tools.begin(), tools.end(),
+        std::ranges::any_of(tools,
                     [&](const provider::ToolSpec& spec) { return spec.name == name; });
     if (!still_present) {
       tools_removed.push_back(name);
@@ -189,7 +190,7 @@ std::vector<std::string> session_tool_names(const session::Session& session) {
     (void)value;
     names.push_back(name);
   }
-  std::sort(names.begin(), names.end());
+  std::ranges::sort(names);
   return names;
 }
 

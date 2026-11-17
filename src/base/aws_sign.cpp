@@ -3,6 +3,7 @@
 #include "base/crypto.hpp"
 
 #include <algorithm>
+#include <ranges>
 #include <chrono>
 #include <cstdio>
 #include <ctime>
@@ -73,7 +74,7 @@ std::string canonical_query(std::string_view query) {
     }
     start = end + 1;
   }
-  std::sort(parts.begin(), parts.end());
+  std::ranges::sort(parts);
   std::string out;
   for (const auto& part : parts) {
     if (!out.empty()) {

@@ -3,6 +3,7 @@
 #include "session/store.hpp"
 
 #include <algorithm>
+#include <ranges>
 #include <cstdlib>
 #include <fstream>
 #include <stdexcept>
@@ -111,7 +112,7 @@ std::vector<std::filesystem::path> list_sessions(const std::filesystem::path& se
     return {};
   }
 
-  std::sort(out.begin(), out.end());
+  std::ranges::sort(out);
   return out;
 }
 
@@ -177,7 +178,7 @@ resolve_session_reference(const std::filesystem::path& session_dir,
       continue;
     }
   }
-  std::sort(matches.begin(), matches.end());
+  std::ranges::sort(matches);
   if (matches.empty()) {
     return fail("找不到会话: " + std::string{reference});
   }
