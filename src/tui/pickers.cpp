@@ -207,4 +207,66 @@ void PickerManager::open_login(std::vector<std::string> providers, const std::st
   login.active = !login.providers.empty();
 }
 
+const provider::ModelInfo* PickerManager::selected_model() const {
+  if (!model.active || model.selected >= model.items.size()) {
+    return nullptr;
+  }
+  return model.items[model.selected];
+}
+
+const SessionPickerItem* PickerManager::selected_session() const {
+  if (!session.active || session.selected >= session.items.size()) {
+    return nullptr;
+  }
+  return &session.items[session.selected];
+}
+
+const TreePickerItem* PickerManager::selected_tree_item() const {
+  if (!tree.active || tree.selected >= tree.items.size()) {
+    return nullptr;
+  }
+  return &tree.items[tree.selected];
+}
+
+SettingItem* PickerManager::selected_setting() {
+  if (settings.selected >= settings.items.size()) {
+    return nullptr;
+  }
+  return &settings.items[settings.selected];
+}
+
+const ScopedModelItem* PickerManager::selected_scoped_model() const {
+  if (scoped_models.selected >= scoped_models.items.size()) {
+    return nullptr;
+  }
+  return &scoped_models.items[scoped_models.selected];
+}
+
+const std::string* PickerManager::selected_login_provider() const {
+  if (login.selected >= login.providers.size()) {
+    return nullptr;
+  }
+  return &login.providers[login.selected];
+}
+
+bool PickerManager::toggle_scoped_model() {
+  if (scoped_models.items.empty() || scoped_models.selected >= scoped_models.items.size()) {
+    return false;
+  }
+  auto& item = scoped_models.items[scoped_models.selected];
+  item.enabled = !item.enabled;
+  return true;
+}
+
+std::optional<std::pair<std::string, std::string>>
+PickerManager::cycle_setting(bool forward) {
+  SettingItem* item = selected_setting();
+  if (item == nullptr || item->values.empty()) {
+    return std::nullopt;
+  }
+  const std::size_t count = item->values.size();
+  item->index = forward ? (item->index + 1) % count : (item->index + count - 1) % count;
+  return std::pair<std::string, std::string>{item->key, item->values[item->index]};
+}
+
 } // namespace pi::tui

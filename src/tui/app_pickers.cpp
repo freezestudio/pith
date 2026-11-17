@@ -96,10 +96,10 @@ void App::update_model_filter() {
 void App::move_model_picker(int delta) { move_selection(pickers_.model.selected, pickers_.model.items.size(), delta); }
 
 void App::apply_model_picker() {
-  if (!pickers_.model.active || pickers_.model.items.empty()) {
+  const provider::ModelInfo* item = pickers_.selected_model();
+  if (item == nullptr) {
     return;
   }
-  const provider::ModelInfo* item = pickers_.model.items[pickers_.model.selected];
   const std::string pattern = item->provider + "/" + item->id;
   pickers_.model.active = false;
   auto switched = runtime_.switch_model(pattern, "", loop_.options());
@@ -436,10 +436,11 @@ void App::delete_selected_session() {
 void App::move_session_picker(int delta) { move_selection(pickers_.session.selected, pickers_.session.items.size(), delta); }
 
 void App::apply_session_picker() {
-  if (!pickers_.session.active || pickers_.session.items.empty()) {
+  const SessionPickerItem* item = pickers_.selected_session();
+  if (item == nullptr) {
     return;
   }
-  resume_path_ = pickers_.session.items[pickers_.session.selected].path;
+  resume_path_ = item->path;
   session_action_ = SessionAction::Resume;
   pickers_.session.active = false;
   quit_ = true;
@@ -605,48 +606,44 @@ void App::open_settings() {
 void App::move_settings(int delta) { move_selection(pickers_.settings.selected, pickers_.settings.items.size(), delta); }
 
 void App::apply_setting(bool forward) {
-  if (pickers_.settings.items.empty()) {
+  auto cycle = pickers_.cycle_setting(forward);
+  if (!cycle) {
     return;
   }
-  SettingItem& item = pickers_.settings.items[pickers_.settings.selected];
-  if (item.values.empty()) {
-    return;
-  }
-  const std::size_t count = item.values.size();
-  item.index = forward ? (item.index + 1) % count : (item.index + count - 1) % count;
-  const std::string value = item.values[item.index];
+  const std::string& key = cycle->first;
+  const std::string& value = cycle->second;
 
-  const auto save = [&](std::string_view key, const provider::Json& json_value) {
-    const auto result = context::save_setting(runtime_.agent_dir, key, json_value);
+  const auto save = [&](std::string_view setting_key, const provider::Json& json_value) {
+    const auto result = context::save_setting(runtime_.agent_dir, setting_key, json_value);
     if (!result) {
       emit_line(paint("\u2717 " + result.error().message, c_error()));
     }
   };
 
-  if (item.key == "thinking") {
+  if (key == "thinking") {
     apply_thinking_level(value);
     save("defaultThinkingLevel", provider::Json(value));
-  } else if (item.key == "thinking-visible") {
+  } else if (key == "thinking-visible") {
     hide_thinking_ = value == "hidden";
     if (hide_thinking_) {
       flush_thinking(true);
       thinking_pending_.clear();
     }
     save("hideThinkingBlock", provider::Json(hide_thinking_));
-  } else if (item.key == "steering-mode") {
+  } else if (key == "steering-mode") {
     loop_.set_steering_mode(agent::queue_mode_from_string(value));
     save("steeringMode", provider::Json(value));
-  } else if (item.key == "follow-up-mode") {
+  } else if (key == "follow-up-mode") {
     loop_.set_follow_up_mode(agent::queue_mode_from_string(value));
     save("followUpMode", provider::Json(value));
-  } else if (item.key == "inline-images") {
+  } else if (key == "inline-images") {
     show_images_ = value == "visible";
     save("showImages", provider::Json(show_images_));
-  } else if (item.key == "auto-compact") {
+  } else if (key == "auto-compact") {
     const bool enabled = value == "on";
     loop_.options().compaction.enabled = enabled;
     save("compaction.enabled", provider::Json(enabled));
-  } else if (item.key == "tui-mode") {
+  } else if (key == "tui-mode") {
     save("tuiMode", provider::Json(value));
     emit_line(paint("\u2713 TUI mode \u2192 " + value + "（重启后生效）", c_success()));
   }
@@ -670,13 +667,7 @@ void App::open_scoped_models() {
 
 void App::move_scoped_models(int delta) { move_selection(pickers_.scoped_models.selected, pickers_.scoped_models.items.size(), delta); }
 
-void App::toggle_scoped_model() {
-  if (pickers_.scoped_models.items.empty()) {
-    return;
-  }
-  auto& item = pickers_.scoped_models.items[pickers_.scoped_models.selected];
-  item.enabled = !item.enabled;
-}
+void App::toggle_scoped_model() { pickers_.toggle_scoped_model(); }
 
 void App::save_scoped_models() {
   provider::Json patterns = provider::Json::array();
@@ -786,10 +777,11 @@ void App::logout_provider(const std::string& provider) {
 void App::move_tree_picker(int delta) { move_selection(pickers_.tree.selected, pickers_.tree.items.size(), delta); }
 
 void App::apply_tree_picker(bool summarize) {
-  if (!pickers_.tree.active || pickers_.tree.items.empty()) {
+  const TreePickerItem* item = pickers_.selected_tree_item();
+  if (item == nullptr) {
     return;
   }
-  const std::string target = pickers_.tree.items[pickers_.tree.selected].id;
+  const std::string target = item->id;
   pickers_.tree.active = false;
   if (const auto leaf = session_.active_leaf(); leaf && *leaf == target) {
     draw_footer();

@@ -1022,6 +1022,7 @@ void test_picker_manager() {
   second.provider = "p2";
   manager.open_model({&first, &second}, second);
   check(manager.model.active && manager.model.selected == 1, "picker: open model 选中当前模型");
+  check(manager.selected_model() == &second, "picker: selected_model");
   check(!manager.session.active && !manager.login.active, "picker: close_others");
 
   manager.open_session({{"/tmp/a.jsonl", "a"}}, "/tmp/a.jsonl");
@@ -1029,10 +1030,16 @@ void test_picker_manager() {
 
   manager.open_settings({pi::tui::SettingItem{"k", "label", {"a", "b"}, 1}});
   check(manager.settings.active && manager.settings.items.size() == 1, "picker: open settings");
+  const auto cycle = manager.cycle_setting(true);
+  check(cycle && cycle->first == "k" && cycle->second == "a", "picker: cycle_setting 回绕");
 
   manager.open_scoped_models({pi::tui::ScopedModelItem{&first, true}}, first);
   check(manager.scoped_models.active && manager.scoped_models.selected == 0,
         "picker: open scoped models");
+  check(manager.selected_scoped_model() != nullptr && manager.selected_scoped_model()->enabled,
+        "picker: selected scoped model");
+  manager.toggle_scoped_model();
+  check(!manager.selected_scoped_model()->enabled, "picker: toggle scoped model");
 
   manager.open_login({"p1", "p2"}, "p2");
   check(manager.login.active && manager.login.selected == 1, "picker: open login");

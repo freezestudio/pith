@@ -9,6 +9,7 @@
 
 #include <cstddef>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -120,6 +121,20 @@ public:
   void open_scoped_models(std::vector<ScopedModelItem> items,
                           const provider::ModelInfo& current);
   void open_login(std::vector<std::string> providers, const std::string& current);
+
+  // 当前选中项；未激活/越界返回 nullptr。
+  [[nodiscard]] const provider::ModelInfo* selected_model() const;
+  [[nodiscard]] const SessionPickerItem* selected_session() const;
+  [[nodiscard]] const TreePickerItem* selected_tree_item() const;
+  [[nodiscard]] SettingItem* selected_setting();
+  [[nodiscard]] const ScopedModelItem* selected_scoped_model() const;
+  [[nodiscard]] const std::string* selected_login_provider() const;
+
+  // 切换 scoped model 的启用状态；无选中项返回 false。
+  bool toggle_scoped_model();
+  // 切换 settings 当前项的取值；返回 (key, value)。
+  [[nodiscard]] std::optional<std::pair<std::string, std::string>>
+  cycle_setting(bool forward);
 };
 
 // 选择器纯逻辑（可单测，不依赖 App/终端）。
