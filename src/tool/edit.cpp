@@ -521,11 +521,11 @@ agent::ToolResult EditTool::execute(const agent::Json& arguments,
   if (const auto denied = check_write_path(path, context.sandbox)) {
     return agent::ToolResult{*denied, true, agent::Json::object()};
   }
-  std::string error;
-  std::string text = read_text_file(path, error);
-  if (!error.empty()) {
-    return agent::ToolResult{error, true, agent::Json::object()};
+  auto text_result = read_text_file(path);
+  if (!text_result) {
+    return agent::ToolResult{text_result.error().message, true, agent::Json::object()};
   }
+  std::string text = std::move(*text_result);
   if (text.find('\0') != std::string::npos) {
     return agent::ToolResult{"文件包含二进制内容，无法编辑: " + path.native(), true,
                              agent::Json::object()};

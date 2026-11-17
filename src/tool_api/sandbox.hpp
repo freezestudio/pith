@@ -7,6 +7,8 @@
 //
 // 沙箱只限制文件写入；读与网络仍由底层权限决定。内核后端不可用时 fail closed。
 
+#include "base/error.hpp"
+
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -28,14 +30,14 @@ struct SandboxConfig {
 // bash 沙箱后端名称（none / sandbox-exec / landlock / unavailable）。
 [[nodiscard]] std::string sandbox_backend_name(const SandboxConfig& config);
 
-// 工作区内的临时目录（workspace 模式创建并返回；否则空）。
-[[nodiscard]] std::filesystem::path ensure_sandbox_temp_dir(const SandboxConfig& config,
-                                                            std::string& error);
+// 工作区内的临时目录（workspace 模式创建并返回；否则空路径）。
+[[nodiscard]] Result<std::filesystem::path>
+ensure_sandbox_temp_dir(const SandboxConfig& config);
 
 // macOS sandbox-exec 的 profile；其他平台返回空。
 [[nodiscard]] std::string sandbox_exec_profile(const SandboxConfig& config);
 
-// 在 fork 后的子进程、exec 前调用（Linux landlock）。成功返回 true。
-[[nodiscard]] bool apply_bash_sandbox(const SandboxConfig& config, std::string& error);
+// 在 fork 后的子进程、exec 前调用（Linux landlock）。成功返回空 Result。
+[[nodiscard]] Result<void> apply_bash_sandbox(const SandboxConfig& config);
 
 } // namespace pi::tool

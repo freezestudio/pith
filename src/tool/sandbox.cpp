@@ -172,16 +172,15 @@ std::string sandbox_exec_profile(const SandboxConfig& config) {
 #endif
 }
 
-bool apply_bash_sandbox(const SandboxConfig& config, std::string& error) {
+Result<void> apply_bash_sandbox(const SandboxConfig& config) {
 #if defined(__linux__)
   if (!sandbox_enabled(config)) {
-    return true;
+    return {};
   }
   const long abi = ::syscall(SYS_landlock_create_ruleset, nullptr, 0,
                              static_cast<std::uint32_t>(LANDLOCK_CREATE_RULESET_VERSION));
   if (abi < 1) {
-    error = "当前内核不支持 landlock（需要 Linux 5.13+）";
-    return false;
+    return fail("当前内核不支持 landlock（需要 Linux 5.13+）");
   }
   std::uint64_t access = LANDLOCK_ACCESS_FS_WRITE_FILE | LANDLOCK_ACCESS_FS_REMOVE_DIR |
                          LANDLOCK_ACCESS_FS_REMOVE_FILE | LANDLOCK_ACCESS_FS_MAKE_CHAR |
@@ -200,8 +199,7 @@ bool apply_bash_sandbox(const SandboxConfig& config, std::string& error) {
   const int ruleset_fd =
       static_cast<int>(::syscall(SYS_landlock_create_ruleset, &ruleset, sizeof(ruleset), 0));
   if (ruleset_fd < 0) {
-    error = std::string{"创建 landlock ruleset 失败: "} + std::strerror(errno);
-    return false;
+    return fail(std::string{"创建 landlock ruleset 失败: "} + std::strerror(errno));
   }
 
   const auto add_rule = [&](const std::filesystem::path& path) -> bool {
@@ -222,8 +220,7 @@ bool apply_bash_sandbox(const SandboxConfig& config, std::string& error) {
   const std::filesystem::path root = std::filesystem::weakly_canonical(config.root, ec);
   if (ec || !add_rule(root)) {
     ::close(ruleset_fd);
-    error = "landlock 无法添加工作区规则";
-    return false;
+    return fail("landlock 无法添加工作区规则");
   }
   // 允许写设备节点（/dev/null 等），不放开磁盘路径。
   std::error_code dev_ec;
@@ -233,46 +230,40 @@ bool apply_bash_sandbox(const SandboxConfig& config, std::string& error) {
 
   if (::prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0) {
     ::close(ruleset_fd);
-    error = std::string{"prctl(NO_NEW_PRIVS) 失败: "} + std::strerror(errno);
-    return false;
+    return fail(std::string{"prctl(NO_NEW_PRIVS) 失败: "} + std::strerror(errno));
   }
   if (::syscall(SYS_landlock_restrict_self, ruleset_fd, 0) != 0) {
     ::close(ruleset_fd);
-    error = std::string{"landlock_restrict_self 失败: "} + std::strerror(errno);
-    return false;
+    return fail(std::string{"landlock_restrict_self 失败: "} + std::strerror(errno));
   }
   ::close(ruleset_fd);
-  return true;
+  return {};
 #elif defined(__APPLE__)
   if (!sandbox_enabled(config)) {
-    return true;
+    return {};
   }
-  (void)error;
-  return true;
+  return {};
 #else
   if (!sandbox_enabled(config)) {
-    return true;
+    return {};
   }
-  error = "当前平台没有可用的 bash 沙箱后端";
-  return false;
+  return fail("当前平台没有可用的 bash 沙箱后端");
 #endif
 }
 
-std::filesystem::path ensure_sandbox_temp_dir(const SandboxConfig& config, std::string& error) {
+Result<std::filesystem::path> ensure_sandbox_temp_dir(const SandboxConfig& config) {
   if (!sandbox_enabled(config)) {
-    return {};
+    return std::filesystem::path{};
   }
   std::error_code ec;
   const std::filesystem::path root = std::filesystem::weakly_canonical(config.root, ec);
   if (ec) {
-    error = "工作区沙箱根路径无效: " + config.root.native();
-    return {};
+    return fail("工作区沙箱根路径无效: " + config.root.native());
   }
   const std::filesystem::path temp = root / ".pith-tmp";
   std::filesystem::create_directories(temp, ec);
   if (ec) {
-    error = "无法创建 sandbox 临时目录 " + temp.native() + ": " + ec.message();
-    return {};
+    return fail("无法创建 sandbox 临时目录 " + temp.native() + ": " + ec.message());
   }
   return temp;
 }

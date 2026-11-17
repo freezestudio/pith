@@ -61,11 +61,11 @@ agent::ToolResult ReadTool::execute(const agent::Json& arguments,
     return result;
   }
 
-  std::string error;
-  const std::string data = read_text_file(path, error);
-  if (!error.empty()) {
-    return agent::ToolResult{error, true, agent::Json::object()};
+  auto data_result = read_text_file(path);
+  if (!data_result) {
+    return agent::ToolResult{data_result.error().message, true, agent::Json::object()};
   }
+  const std::string data = std::move(*data_result);
   if (data.find('\0') != std::string::npos) {
     return agent::ToolResult{"文件包含二进制内容，无法以文本读取: " + path.native(), true,
                              agent::Json::object()};

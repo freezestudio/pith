@@ -136,12 +136,13 @@ agent::ToolResult BashTool::execute_with_updates(const agent::Json& arguments,
     return agent::ToolResult{"工作区沙箱后端不可用（macOS 需要 /usr/bin/sandbox-exec）", true,
                              agent::Json::object()};
   }
-  std::string temp_error;
-  const std::filesystem::path sandbox_temp =
-      sandboxed ? tool::ensure_sandbox_temp_dir(context.sandbox, temp_error)
-                : std::filesystem::path{};
-  if (sandboxed && !temp_error.empty()) {
-    return agent::ToolResult{temp_error, true, agent::Json::object()};
+  std::filesystem::path sandbox_temp;
+  if (sandboxed) {
+    auto temp_result = tool::ensure_sandbox_temp_dir(context.sandbox);
+    if (!temp_result) {
+      return agent::ToolResult{temp_result.error().message, true, agent::Json::object()};
+    }
+    sandbox_temp = *temp_result;
   }
   const std::string profile =
       sandboxed ? tool::sandbox_exec_profile(context.sandbox) : std::string{};
@@ -183,9 +184,9 @@ agent::ToolResult BashTool::execute_with_updates(const agent::Json& arguments,
       _exit(126);
     }
     if (sandboxed) {
-      std::string sandbox_error;
-      if (!tool::apply_bash_sandbox(context.sandbox, sandbox_error)) {
-        const std::string message = "sandbox: " + sandbox_error + "\n";
+      auto sandbox_result = tool::apply_bash_sandbox(context.sandbox);
+      if (!sandbox_result) {
+        const std::string message = "sandbox: " + sandbox_result.error().message + "\n";
         const ssize_t ignored = ::write(STDERR_FILENO, message.data(), message.size());
         (void)ignored;
         _exit(126);

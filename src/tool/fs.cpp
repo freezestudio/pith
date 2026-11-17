@@ -40,37 +40,31 @@ std::filesystem::path resolve_path(std::string_view raw, const std::filesystem::
   return path.lexically_normal();
 }
 
-std::string read_text_file(const std::filesystem::path& path, std::string& error) {
+Result<std::string> read_text_file(const std::filesystem::path& path) {
   std::error_code ec;
   if (!std::filesystem::exists(path, ec)) {
-    error = "文件不存在: " + path.native();
-    return {};
+    return fail("文件不存在: " + path.native());
   }
   if (std::filesystem::is_directory(path, ec)) {
-    error = "路径是目录: " + path.native();
-    return {};
+    return fail("路径是目录: " + path.native());
   }
 
   const auto size = std::filesystem::file_size(path, ec);
   if (ec) {
-    error = "无法读取文件大小: " + path.native();
-    return {};
+    return fail("无法读取文件大小: " + path.native());
   }
   if (size > kMaxTextFileSize) {
-    error = "文件过大（" + std::to_string(size) + " 字节）: " + path.native();
-    return {};
+    return fail("文件过大（" + std::to_string(size) + " 字节）: " + path.native());
   }
 
   std::ifstream in(path, std::ios::binary);
   if (!in) {
-    error = "无法打开文件: " + path.native();
-    return {};
+    return fail("无法打开文件: " + path.native());
   }
 
   std::string data{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
   if (!in.good() && !in.eof()) {
-    error = "读取文件失败: " + path.native();
-    return {};
+    return fail("读取文件失败: " + path.native());
   }
   return data;
 }

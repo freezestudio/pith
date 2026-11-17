@@ -366,9 +366,8 @@ void test_sandbox_policy() {
   check(read_outside.is_error, "sandbox: 外部文件不存在");
 
   check(pi::tool::sandbox_backend_name(sandbox) != "none", "sandbox: backend 名称");
-  std::string temp_error;
-  const auto temp = pi::tool::ensure_sandbox_temp_dir(sandbox, temp_error);
-  check(temp_error.empty() && temp == std::filesystem::canonical(root) / ".pith-tmp",
+  const auto temp_result = pi::tool::ensure_sandbox_temp_dir(sandbox);
+  check(temp_result && *temp_result == std::filesystem::canonical(root) / ".pith-tmp",
         "sandbox: 临时目录在工作区内");
 }
 

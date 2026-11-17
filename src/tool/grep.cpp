@@ -224,11 +224,11 @@ agent::ToolResult GrepTool::execute(const agent::Json& arguments,
 
   auto process_file = [&](std::string_view display_path,
                           const std::filesystem::path& absolute_path) -> bool {
-    std::string error;
-    const std::string data = read_text_file(absolute_path, error);
-    if (!error.empty() || data.size() > kMaxFileBytes || is_binary(data)) {
+    auto data_result = read_text_file(absolute_path);
+    if (!data_result || data_result->size() > kMaxFileBytes || is_binary(*data_result)) {
       return true;
     }
+    const std::string& data = *data_result;
 
     const std::vector<std::string_view> lines = split_lines(data);
     std::vector<std::size_t> matches;

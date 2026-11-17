@@ -2,6 +2,8 @@
 
 // 文件类工具共用的小工具：路径解析与文本读取。
 
+#include "base/error.hpp"
+
 #include <cstddef>
 #include <filesystem>
 #include <string>
@@ -13,8 +15,8 @@ namespace pi::tool {
 [[nodiscard]] std::filesystem::path resolve_path(std::string_view raw,
                                                  const std::filesystem::path& cwd);
 
-// 读取整个文件；失败时返回空串并填充 error。
-[[nodiscard]] std::string read_text_file(const std::filesystem::path& path, std::string& error);
+// 读取整个文件；失败时返回 Error。
+[[nodiscard]] Result<std::string> read_text_file(const std::filesystem::path& path);
 
 // 工具输出共用的上限（与 pi 一致）。
 inline constexpr std::size_t kToolMaxLines = 2000;
