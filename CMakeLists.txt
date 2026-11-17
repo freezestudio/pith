@@ -169,6 +169,7 @@ pith_add_module(pith_agent STATIC
     src/agent/event_json.cpp
     src/agent/loop.cpp
     src/agent/permission.cpp
+    src/agent/queue.cpp
   DEPS
     pith_base
     pith_context

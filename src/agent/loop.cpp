@@ -124,18 +124,9 @@ AgentLoop::AgentLoop(provider::Provider& provider, session::Session& session, To
   });
 }
 
-QueueMode queue_mode_from_string(std::string_view value) {
-  return value == "all" ? QueueMode::All : QueueMode::OneAtATime;
-}
+void AgentLoop::steer(std::string text) { queue_.steer(std::move(text)); }
 
-void AgentLoop::steer(std::string text) {  std::lock_guard lock(mutex_);
-  steering_.push_back(std::move(text));
-}
-
-void AgentLoop::follow_up(std::string text) {
-  std::lock_guard lock(mutex_);
-  follow_up_.push_back(std::move(text));
-}
+void AgentLoop::follow_up(std::string text) { queue_.follow_up(std::move(text)); }
 
 void AgentLoop::abort() {
   abort_.store(true, std::memory_order_relaxed);
@@ -149,71 +140,23 @@ void AgentLoop::clear_abort() {
   abort_.store(false, std::memory_order_relaxed);
 }
 
-QueuedMessages AgentLoop::clear_queue() {
-  std::lock_guard lock(mutex_);
-  QueuedMessages out;
-  out.steering.swap(steering_);
-  out.follow_up.swap(follow_up_);
-  return out;
-}
+QueuedMessages AgentLoop::clear_queue() { return queue_.clear(); }
 
-std::size_t AgentLoop::queued_count() const {
-  std::lock_guard lock(mutex_);
-  return steering_.size() + follow_up_.size();
-}
+std::size_t AgentLoop::queued_count() const { return queue_.size(); }
 
-std::vector<std::string> AgentLoop::take_steering() {
-  std::lock_guard lock(mutex_);
-  std::vector<std::string> out;
-  if (steering_mode_ == QueueMode::OneAtATime) {
-    if (!steering_.empty()) {
-      out.push_back(std::move(steering_.front()));
-      steering_.erase(steering_.begin());
-    }
-    return out;
-  }
-  out.swap(steering_);
-  return out;
-}
+std::vector<std::string> AgentLoop::take_steering() { return queue_.take_steering(); }
 
-std::vector<std::string> AgentLoop::take_follow_up() {
-  std::lock_guard lock(mutex_);
-  std::vector<std::string> out;
-  if (follow_up_mode_ == QueueMode::OneAtATime) {
-    if (!follow_up_.empty()) {
-      out.push_back(std::move(follow_up_.front()));
-      follow_up_.erase(follow_up_.begin());
-    }
-    return out;
-  }
-  out.swap(follow_up_);
-  return out;
-}
+std::vector<std::string> AgentLoop::take_follow_up() { return queue_.take_follow_up(); }
 
-void AgentLoop::set_steering_mode(QueueMode mode) {
-  std::lock_guard lock(mutex_);
-  steering_mode_ = mode;
-}
+void AgentLoop::set_steering_mode(QueueMode mode) { queue_.set_steering_mode(mode); }
 
-void AgentLoop::set_follow_up_mode(QueueMode mode) {
-  std::lock_guard lock(mutex_);
-  follow_up_mode_ = mode;
-}
+void AgentLoop::set_follow_up_mode(QueueMode mode) { queue_.set_follow_up_mode(mode); }
 
-QueueMode AgentLoop::steering_mode() const {
-  std::lock_guard lock(mutex_);
-  return steering_mode_;
-}
+QueueMode AgentLoop::steering_mode() const { return queue_.steering_mode(); }
 
-QueueMode AgentLoop::follow_up_mode() const {
-  std::lock_guard lock(mutex_);
-  return follow_up_mode_;
-}
+QueueMode AgentLoop::follow_up_mode() const { return queue_.follow_up_mode(); }
 
-bool AgentLoop::has_steering() {
-  std::lock_guard lock(mutex_);
-  return !steering_.empty();
-}
+bool AgentLoop::has_steering() { return queue_.has_steering(); }
 
 namespace {
 

@@ -22,13 +22,13 @@
 #include <atomic>
 #include <filesystem>
 #include <functional>
-#include <mutex>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "agent/types.hpp"
+#include "agent/queue.hpp"
 
 namespace pi::agent {
 
@@ -130,11 +130,7 @@ private:
   std::string cache_provider_;
   std::string cache_model_;
 
-  mutable std::mutex mutex_;
-  std::vector<std::string> steering_;
-  std::vector<std::string> follow_up_;
-  QueueMode steering_mode_ = QueueMode::All;
-  QueueMode follow_up_mode_ = QueueMode::All;
+  Queue queue_;
   std::atomic_bool abort_{false};
   std::atomic_bool abort_retry_{false};
   std::atomic_bool running_{false};
