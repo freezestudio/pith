@@ -59,77 +59,68 @@ std::filesystem::path config_path(bool local) {
   return config::default_agent_dir() / "mcp.json";
 }
 
-bool read_root(const std::filesystem::path& path, Json& out, std::string& error) {
-  out = Json::object();
+Result<Json> read_root(const std::filesystem::path& path) {
+  Json out = Json::object();
   out["mcpServers"] = Json::object();
   std::error_code ec;
   if (!std::filesystem::exists(path, ec)) {
-    return true;
+    return out;
   }
   std::ifstream in(path, std::ios::binary);
   if (!in) {
-    error = "无法读取 " + path.native();
-    return false;
+    return fail("无法读取 " + path.native());
   }
   try {
     out = Json::parse(in);
   } catch (const std::exception& e) {
-    error = path.native() + ": JSON 解析失败: " + e.what();
-    return false;
+    return fail(path.native() + ": JSON 解析失败: " + e.what());
   }
   if (!out.is_object()) {
-    error = path.native() + ": 根节点必须是对象";
-    return false;
+    return fail(path.native() + ": 根节点必须是对象");
   }
   if (!out.contains("mcpServers") || !out["mcpServers"].is_object()) {
     out["mcpServers"] = Json::object();
   }
-  return true;
+  return out;
 }
 
-bool write_root(const std::filesystem::path& path, const Json& root, std::string& error) {
+Result<void> write_root(const std::filesystem::path& path, const Json& root) {
   std::error_code ec;
   std::filesystem::create_directories(path.parent_path(), ec);
   if (ec) {
-    error = "无法创建目录 " + path.parent_path().native() + ": " + ec.message();
-    return false;
+    return fail("无法创建目录 " + path.parent_path().native() + ": " + ec.message());
   }
   std::ofstream out(path, std::ios::binary | std::ios::trunc);
   if (!out) {
-    error = "无法写入 " + path.native();
-    return false;
+    return fail("无法写入 " + path.native());
   }
   out << root.dump(2) << '\n';
   out.flush();
   if (!out) {
-    error = "写入失败: " + path.native();
-    return false;
+    return fail("写入失败: " + path.native());
   }
   std::filesystem::permissions(
       path, std::filesystem::perms::owner_read | std::filesystem::perms::owner_write,
       std::filesystem::perm_options::replace, ec);
-  return true;
+  return {};
 }
 
 std::string transport_of(const mcp::ServerConfig& config) {
   return config.is_http() ? "http" : "stdio";
 }
 
-Json tools_json(const mcp::ServerConfig& config, std::string& error, bool& ok) {
+Result<Json> tools_json(const mcp::ServerConfig& config) {
   std::vector<std::string> warnings;
   auto client = mcp::Client::start(config, warnings);
   if (!client) {
-    error = "无法启动";
-    ok = false;
-    return Json::array();
+    return fail("无法启动");
   }
   Json tools = Json::array();
   try {
     tools = client->list_tools();
-    ok = true;
   } catch (const std::exception& e) {
-    error = e.what();
-    ok = false;
+    client->stop();
+    return fail(e.what());
   }
   client->stop();
   return tools;
@@ -178,15 +169,13 @@ int run_list(int argc, char** argv) {
     }
 
     if (with_tools && config.enabled) {
-      std::string error;
-      bool ok = false;
-      const Json tools = tools_json(config, error, ok);
-      if (!ok) {
+      auto tools = tools_json(config);
+      if (!tools) {
         failed = true;
-        item["error"] = error;
+        item["error"] = tools.error().message;
       } else {
         Json names = Json::array();
-        for (const auto& tool : tools) {
+        for (const auto& tool : *tools) {
           if (tool.is_object() && tool.contains("name") && tool["name"].is_string()) {
             names.push_back(tool["name"]);
           }
@@ -259,18 +248,16 @@ int run_tools(int argc, char** argv) {
       continue;
     }
     matched = true;
-    std::string error;
-    bool ok = false;
-    const Json tools = tools_json(config, error, ok);
-    if (!ok) {
-      std::cerr << "pith: " << config.name << ": " << error << '\n';
+    auto tools = tools_json(config);
+    if (!tools) {
+      std::cerr << "pith: " << config.name << ": " << tools.error().message << '\n';
       ++failures;
       continue;
     }
     if (json) {
-      out[config.name] = tools;
+      out[config.name] = *tools;
     } else {
-      for (const auto& tool : tools) {
+      for (const auto& tool : *tools) {
         if (!tool.is_object()) {
           continue;
         }
@@ -473,15 +460,16 @@ int run_add(int argc, char** argv) {
   }
 
   const auto path = config_path(local);
-  std::string error;
-  Json root;
-  if (!read_root(path, root, error)) {
-    std::cerr << "pith: " << error << '\n';
+  auto root_result = read_root(path);
+  if (!root_result) {
+    std::cerr << "pith: " << root_result.error().message << '\n';
     return 1;
   }
+  Json root = std::move(*root_result);
   root = upsert_mcp_server(std::move(root), name, draft);
-  if (!write_root(path, root, error)) {
-    std::cerr << "pith: " << error << '\n';
+  const auto written = write_root(path, root);
+  if (!written) {
+    std::cerr << "pith: " << written.error().message << '\n';
     return 1;
   }
   std::cout << "saved " << name << " to " << path.native() << '\n';
@@ -508,18 +496,19 @@ int run_remove(int argc, char** argv) {
   }
 
   const auto path = config_path(local);
-  std::string error;
-  Json root;
-  if (!read_root(path, root, error)) {
-    std::cerr << "pith: " << error << '\n';
+  auto root_result = read_root(path);
+  if (!root_result) {
+    std::cerr << "pith: " << root_result.error().message << '\n';
     return 1;
   }
+  Json root = std::move(*root_result);
   if (!erase_mcp_server(root, name)) {
     std::cerr << "pith: 没有 server: " << name << '\n';
     return 1;
   }
-  if (!write_root(path, root, error)) {
-    std::cerr << "pith: " << error << '\n';
+  const auto written = write_root(path, root);
+  if (!written) {
+    std::cerr << "pith: " << written.error().message << '\n';
     return 1;
   }
   std::cout << "removed " << name << '\n';
