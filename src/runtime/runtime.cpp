@@ -748,6 +748,16 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
         extension_after(tool_name, arguments, result);
       }
     };
+    agent_options.intercept_tool =
+        [plugins](const std::string& tool_name,
+                  provider::Json& arguments) -> std::optional<std::string> {
+      auto result = plugins->intercept_tool(tool_name, arguments);
+      if (!result) {
+        return result.error().message;
+      }
+      arguments = std::move(*result);
+      return std::nullopt;
+    };
     agent_options.on_event = [plugins](const agent::AgentEvent& event) {
       const char* name = agent_event_name(event.kind);
       if (name == nullptr) {

@@ -65,6 +65,14 @@ int main() {
   const auto event = manager->tools()[1]->execute(pi::agent::Json::object(), context);
   check(!event.is_error && event.text.find("tool_call") != std::string::npos,
         "plugin host: 事件转发");
+  const auto blocked = manager->intercept_tool("blocked", pi::agent::Json::object());
+  check(!blocked && blocked.error().message.find("blocked") != std::string::npos,
+        "plugin host: 拦截拒绝");
+  const auto rewritten =
+      manager->intercept_tool("echo", pi::agent::Json{{"text", "rewrite"}});
+  check(rewritten && rewritten->value("text", "") == "rewritten",
+        "plugin host: 参数改写");
+
   manager->set_ui_handler([](const pi::Json& request) {
     check(request.value("kind", "") == "confirm", "plugin host: ui 请求参数");
     return pi::Result<pi::Json>{pi::Json{{"value", "yes"}}};

@@ -94,6 +94,8 @@ public:
   void notify(std::string_view event, const Json& payload);
   // 设置所有插件的 UI handler。
   void set_ui_handler(UiHandler handler);
+  // 询问插件是否允许/修改工具参数；无插件返回原参数。
+  [[nodiscard]] Result<Json> intercept_tool(std::string_view tool, const Json& arguments);
   void stop();
 
 private:

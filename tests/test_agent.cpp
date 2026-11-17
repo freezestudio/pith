@@ -217,6 +217,59 @@ void test_single_turn() {
   check(reloaded.size() == 2, "single: 持久化");
 }
 
+void test_intercept_tool() {
+  TempDir dir;
+  auto session = pi::session::Session::create(dir.path / "intercept.jsonl", "/tmp");
+  ToolRegistry tools;
+  auto echo = std::make_shared<MockTool>("echo");
+  MockTool* echo_raw = echo.get();
+  tools.add(echo);
+
+  MockProvider provider;
+  int requests = 0;
+  provider.handler = [&](const ChatRequest&, const std::atomic_bool*) {
+    if (requests++ == 0) {
+      return tool_reply({make_call(0, "call_1", "echo", R"({"text":"original"})")});
+    }
+    return text_reply("done");
+  };
+
+  AgentOptions options;
+  options.intercept_tool = [](const std::string&, Json& arguments) -> std::optional<std::string> {
+    arguments["text"] = "rewritten";
+    return std::nullopt;
+  };
+  AgentLoop loop(provider, session, tools, options);
+  const auto result = loop.run("rewrite", {});
+  check(result.completed, "intercept: 完成");
+  check(echo_raw->last_arguments.value("text", "") == "rewritten", "intercept: 参数被改写");
+
+  AgentOptions denied_options;
+  denied_options.intercept_tool =
+      [](const std::string&, Json&) -> std::optional<std::string> { return "denied"; };
+  auto session2 = pi::session::Session::create(dir.path / "deny.jsonl", "/tmp");
+  MockProvider denied_provider;
+  int denied_requests = 0;
+  denied_provider.handler = [&](const ChatRequest&, const std::atomic_bool*) {
+    if (denied_requests++ == 0) {
+      return tool_reply({make_call(0, "call_1", "echo", R"({"text":"original"})")});
+    }
+    return text_reply("done");
+  };
+  AgentLoop denied(denied_provider, session2, tools, denied_options);
+  const auto denied_result = denied.run("deny", {});
+  check(denied_result.completed, "intercept: 拒绝后仍完成");
+  const auto branch = session2.active_branch();
+  const pi::session::Entry* tool_entry = nullptr;
+  for (const auto* entry : branch) {
+    if (entry->is_message() && entry->message().role() == "toolResult") {
+      tool_entry = entry;
+    }
+  }
+  check(tool_entry != nullptr && tool_entry->message().is_error(),
+        "intercept: 拒绝写入错误结果");
+}
+
 void test_event_observer() {
   TempDir dir;
   auto session = pi::session::Session::create(dir.path / "observe.jsonl", "/tmp");
@@ -1413,6 +1466,7 @@ void test_live_agent() {
 int main() {
   test_single_turn();
   test_event_observer();
+  test_intercept_tool();
   test_tool_round_trip();
   test_unknown_tool();
   test_bad_arguments();

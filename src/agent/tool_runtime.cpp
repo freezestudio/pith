@@ -254,8 +254,15 @@ void ToolRuntime::execute_batch_sequential(const std::vector<provider::ToolCall>
     }
 
     const auto& call = calls[i];
-    const Json arguments = call.parsed_arguments();
+    Json arguments = call.parsed_arguments();
     emit_tool_start(call, arguments, turn, on_event);
+
+    if (options_.intercept_tool) {
+      if (const auto denied = options_.intercept_tool(call.name, arguments)) {
+        append_result_(call, ToolResult{*denied, true, Json::object()});
+        continue;
+      }
+    }
 
     std::string permission_reason;
     if (tool_denied_by_permission(call.name, arguments, permission_reason)) {
@@ -316,6 +323,14 @@ void ToolRuntime::execute_batch_parallel(const std::vector<provider::ToolCall>& 
     item.call = &call;
     item.arguments = call.parsed_arguments();
     emit_tool_start(call, item.arguments, turn, on_event);
+
+    if (options_.intercept_tool) {
+      if (const auto denied = options_.intercept_tool(call.name, item.arguments)) {
+        item.denied = true;
+        item.denial = *denied;
+        continue;
+      }
+    }
 
     std::string permission_reason;
     if (tool_denied_by_permission(call.name, item.arguments, permission_reason)) {

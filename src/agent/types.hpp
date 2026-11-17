@@ -104,6 +104,8 @@ struct AgentOptions {
   ToolConfirmCallback confirm_tool;
   // 扩展 hooks：返回非空字符串表示拒绝该工具调用。
   std::function<std::optional<std::string>(const std::string& tool, const Json& args)> before_tool;
+  // 可修改参数的拦截；返回非空表示拒绝。
+  std::function<std::optional<std::string>(const std::string& tool, Json& args)> intercept_tool;
   std::function<void(const std::string& tool, const Json& args, const ToolResult& result)>
       after_tool;
   // 工具集合（active set）变化后回调；由 CLI 用于写入会话 system 补丁。

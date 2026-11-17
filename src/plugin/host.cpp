@@ -361,6 +361,25 @@ void Manager::notify(std::string_view event, const Json& payload) {
   }
 }
 
+Result<Json> Manager::intercept_tool(std::string_view tool, const Json& arguments) {
+  Json current = arguments;
+  for (auto& process : processes_) {
+    auto response = process->request(
+        "tool_call", Json{{"tool", tool}, {"arguments", current}}, 2000);
+    if (!response) {
+      continue;
+    }
+    if (!response->value("allow", true)) {
+      return fail(response->value("reason", "插件拒绝了工具调用"));
+    }
+    if (const auto it = response->find("arguments");
+        it != response->end() && it->is_object()) {
+      current = *it;
+    }
+  }
+  return current;
+}
+
 void Manager::set_ui_handler(UiHandler handler) {
   for (auto& process : processes_) {
     process->set_ui_handler(handler);

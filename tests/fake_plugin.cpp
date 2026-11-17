@@ -35,6 +35,17 @@ int main() {
     response["id"] = id;
     if (method == "initialize") {
       response["result"] = pi::Json{{"name", "fake-plugin"}, {"apiVersion", 1}};
+    } else if (method == "tool_call") {
+      const auto params = message.value("params", pi::Json::object());
+      const std::string tool = params.value("tool", "");
+      if (tool == "blocked") {
+        response["result"] = pi::Json{{"allow", false}, {"reason", "blocked by fake plugin"}};
+      } else if (params.value("arguments", pi::Json::object()).value("text", "") == "rewrite") {
+        response["result"] =
+            pi::Json{{"allow", true}, {"arguments", pi::Json{{"text", "rewritten"}}}};
+      } else {
+        response["result"] = pi::Json{{"allow", true}};
+      }
     } else if (method == "tool/execute") {
       const auto params = message.value("params", pi::Json::object());
       const std::string name = params.value("name", "");

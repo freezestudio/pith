@@ -116,6 +116,9 @@ struct pith_plugin_v1 {
   before/after hook 发送。
 - 插件 UI：`Manager::set_ui_handler`（进程外 `ui/request`、进程内
   `host.ui_request`）；fake 进程插件与 fake `.so` 均覆盖。
+- 工具拦截：`AgentOptions::intercept_tool` + `Manager::intercept_tool`；
+  进程外插件通过 `tool_call` 请求返回 `{allow,arguments,reason}`，
+  可拒绝或改写参数；超时/错误时放行。
 - TUI 接入：`App` 设置 UI handler。
   - `confirm` 复用权限确认界面（y/N/Esc）；
   - `select` 支持 ↑/↓、Enter、Esc；
