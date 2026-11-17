@@ -38,7 +38,23 @@ void* create(const pith_host_api_v1* host) {
 
 void destroy(void*) {}
 
-int on_event(void*, const char*, const char*) { return 0; }
+// 对 session_before_new 返回 1 表示否决，用于验证 native 插件拦截。
+int on_event(void*, const char* event, const char* payload_json) {
+  if (event == nullptr) {
+    return 0;
+  }
+  const std::string name{event};
+  if (name == "session_before_new") {
+    return 1;
+  }
+  if (name == "session_before_switch" && payload_json != nullptr) {
+    const std::string payload{payload_json};
+    if (payload.find("blocked") != std::string::npos) {
+      return 1;
+    }
+  }
+  return 0;
+}
 
 char* call_tool(void*, const char* name, const char* arguments_json) {
   if (name == nullptr) {

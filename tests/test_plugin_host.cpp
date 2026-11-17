@@ -70,6 +70,20 @@ int main() {
   const auto blocked = manager->intercept_tool("blocked", pi::agent::Json::object());
   check(!blocked && blocked.error().message.find("blocked") != std::string::npos,
         "plugin host: 拦截拒绝");
+
+  const auto allowed_session = manager->intercept_session_event(
+      "session_before_switch", pi::agent::Json{{"path", "/tmp/ok.jsonl"}});
+  check(allowed_session.allow, "plugin host: 会话事件默认放行");
+  const auto blocked_session = manager->intercept_session_event(
+      "session_before_switch", pi::agent::Json{{"path", "/tmp/blocked.jsonl"}});
+  check(!blocked_session.allow &&
+            blocked_session.reason.find("blocked") != std::string::npos,
+        "plugin host: 会话事件取消");
+  const auto rewritten_session =
+      manager->intercept_session_event("session_before_new", pi::agent::Json::object());
+  check(rewritten_session.allow &&
+            rewritten_session.payload.value("seed", "") == "from-plugin",
+        "plugin host: 会话事件载荷改写");
   const auto rewritten =
       manager->intercept_tool("echo", pi::agent::Json{{"text", "rewrite"}});
   check(rewritten && rewritten->value("text", "") == "rewritten",

@@ -128,6 +128,18 @@ int run(const config::Options& options) {
       runtime->plugins->notify(event, payload);
     }
   };
+  session_control.intercept = [&runtime](std::string_view event, const agent::Json& payload,
+                                         std::string& error) -> std::optional<agent::Json> {
+    if (!runtime->plugins) {
+      return std::optional<agent::Json>{payload};
+    }
+    auto result = runtime->plugins->intercept_session_event(event, payload);
+    if (!result.allow) {
+      error = result.reason;
+      return std::nullopt;
+    }
+    return result.payload;
+  };
 
   g_active_loop.store(&loop, std::memory_order_relaxed);
   std::signal(SIGINT, on_sigint);

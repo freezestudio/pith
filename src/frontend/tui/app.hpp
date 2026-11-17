@@ -125,6 +125,9 @@ private:
   void run_agent(std::string text, std::vector<provider::Json> images);
   void run_shell(std::string command);
   void notify_plugins(std::string_view event, const provider::Json& payload);
+  // 拦截 session_before_*：返回 nullopt 表示被插件取消（已提示原因）。
+  [[nodiscard]] std::optional<provider::Json>
+  intercept_plugin_event(std::string_view event, const provider::Json& payload);
   // 插件 UI 请求：当前支持 confirm；select/input 返回错误。
   [[nodiscard]] Result<provider::Json> handle_plugin_ui_request(const provider::Json& request);
 

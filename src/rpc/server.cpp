@@ -544,6 +544,15 @@ void Server::cmd_compact(const Json& command, const std::string& id) {
   if (const auto it = command.find("customInstructions"); it != command.end() && it->is_string()) {
     instructions = it->get<std::string>();
   }
+  std::string blocked;
+  auto allowed = intercept_session("session_before_compact",
+                                   Json{{"instructions", instructions}}, blocked);
+  if (!allowed) {
+    respond_error(id, "compact", blocked.empty() ? "cancelled by plugin" : blocked);
+    return;
+  }
+  notify_session("session_before_compact", *allowed);
+  instructions = allowed->value("instructions", instructions);
 
   const auto outcome = loop_.compact(instructions, [this](const agent::AgentEvent& event) {
     write(agent::agent_event_to_json(event));
@@ -731,7 +740,13 @@ void Server::cmd_new_session(const std::string& id) {
     return;
   }
   const auto path = new_session_file();
-  notify_session("session_before_new", Json{{"path", path.native()}});
+  std::string blocked;
+  auto allowed = intercept_session("session_before_new", Json{{"path", path.native()}}, blocked);
+  if (!allowed) {
+    respond_error(id, "new_session", blocked.empty() ? "cancelled by plugin" : blocked);
+    return;
+  }
+  notify_session("session_before_new", *allowed);
   try {
     session_.switch_to(path, meta_.cwd);
     if (session_control_.seed_new) {
@@ -754,8 +769,16 @@ void Server::cmd_clone(const std::string& id) {
     return;
   }
   const auto path = new_session_file();
-  notify_session("session_before_clone", Json{{"source", session_.path().native()},
-                                              {"path", path.native()}});
+  std::string blocked;
+  auto allowed = intercept_session("session_before_clone",
+                                   Json{{"source", session_.path().native()},
+                                        {"path", path.native()}},
+                                   blocked);
+  if (!allowed) {
+    respond_error(id, "clone", blocked.empty() ? "cancelled by plugin" : blocked);
+    return;
+  }
+  notify_session("session_before_clone", *allowed);
   try {
     config::fork_session(session_.path(), path, meta_.cwd);
     session_.switch_to(path);
@@ -777,9 +800,17 @@ void Server::cmd_fork(const Json& command, const std::string& id) {
   }
   const std::string entry_id = command.value("entryId", "");
   const auto path = new_session_file();
-  notify_session("session_before_fork",
-                 Json{{"source", session_.path().native()}, {"path", path.native()},
-                      {"entryId", entry_id}});
+  std::string blocked;
+  auto allowed = intercept_session("session_before_fork",
+                                   Json{{"source", session_.path().native()},
+                                        {"path", path.native()},
+                                        {"entryId", entry_id}},
+                                   blocked);
+  if (!allowed) {
+    respond_error(id, "fork", blocked.empty() ? "cancelled by plugin" : blocked);
+    return;
+  }
+  notify_session("session_before_fork", *allowed);
   try {
     if (entry_id.empty()) {
       config::fork_session(session_.path(), path, meta_.cwd);
@@ -803,12 +834,19 @@ void Server::cmd_switch_session(const Json& command, const std::string& id) {
     respond_error(id, "switch_session", "Agent or bash is running. Abort or wait first.");
     return;
   }
-  const std::string value = command.value("sessionPath", "");
-  notify_session("session_before_switch", Json{{"path", value}});
+  std::string value = command.value("sessionPath", "");
   if (value.empty()) {
     respond_error(id, "switch_session", "缺少 sessionPath");
     return;
   }
+  std::string blocked;
+  auto allowed = intercept_session("session_before_switch", Json{{"path", value}}, blocked);
+  if (!allowed) {
+    respond_error(id, "switch_session", blocked.empty() ? "cancelled by plugin" : blocked);
+    return;
+  }
+  notify_session("session_before_switch", *allowed);
+  value = allowed->value("path", value);
   std::filesystem::path path = value;
   if (path.is_relative()) {
     path = std::filesystem::path{meta_.cwd} / path;
@@ -1113,6 +1151,14 @@ void Server::notify_session(std::string_view event, Json payload) {
   if (session_control_.notify) {
     session_control_.notify(event, payload);
   }
+}
+
+std::optional<Json> Server::intercept_session(std::string_view event, Json payload,
+                                              std::string& error) {
+  if (!session_control_.intercept) {
+    return payload;
+  }
+  return session_control_.intercept(event, payload, error);
 }
 
 Result<Json> Server::handle_ui_request(const Json& request) {

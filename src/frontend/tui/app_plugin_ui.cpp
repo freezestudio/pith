@@ -37,6 +37,19 @@ void App::notify_plugins(std::string_view event, const provider::Json& payload) 
   }
 }
 
+std::optional<provider::Json> App::intercept_plugin_event(std::string_view event,
+                                                          const provider::Json& payload) {
+  if (!runtime_.plugins) {
+    return std::optional<provider::Json>{payload};
+  }
+  plugin::SessionEventResult result = runtime_.plugins->intercept_session_event(event, payload);
+  if (!result.allow) {
+    emit_line(paint("\u2717 " + result.reason, c_error()));
+    return std::nullopt;
+  }
+  return result.payload;
+}
+
 Result<provider::Json> App::handle_plugin_ui_request(const provider::Json& request) {  const std::string kind = request.value("kind", "");
   if (kind == "confirm") {
     const std::string text = request.value("text", "插件请求确认");

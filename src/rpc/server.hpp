@@ -47,6 +47,10 @@ struct SessionControl {
   std::function<void(session::Session&)> seed_new;
   // 会话生命周期事件（session_new / switch / fork / clone）。
   std::function<void(std::string_view event, const agent::Json& payload)> notify;
+  // 会话前置事件拦截；返回 nullopt 表示插件取消（error 为原因）。
+  std::function<std::optional<agent::Json>(std::string_view event, const agent::Json& payload,
+                                           std::string& error)>
+      intercept;
 };
 
 struct Meta {
@@ -114,6 +118,9 @@ private:
   void cmd_permission_response(const agent::Json& command, const std::string& id);
   void cmd_extension_ui_response(const agent::Json& command, const std::string& id);
   void notify_session(std::string_view event, agent::Json payload);
+  // 拦截 session_before_*；返回 nullopt 表示取消，error 带原因。
+  [[nodiscard]] std::optional<agent::Json>
+  intercept_session(std::string_view event, agent::Json payload, std::string& error);
   [[nodiscard]] bool request_permission(const std::string& tool, const agent::Json& args,
                                         const std::string& reason, const std::atomic_bool* abort);
   [[nodiscard]] std::vector<std::string> available_thinking_levels() const;

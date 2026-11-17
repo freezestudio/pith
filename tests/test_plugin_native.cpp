@@ -83,7 +83,7 @@ int main() {
   std::string manifest_text =
       R"json({"name":"native-demo","version":"1.0.0","apiVersion":1,"library":")json";
   manifest_text += NATIVE_PLUGIN_PATH;
-  manifest_text += R"json(","capabilities":["tool","ui"],"sha256":")json";
+  manifest_text += R"json(","capabilities":["tool","ui","event"],"sha256":")json";
   manifest_text += digest;
   manifest_text += R"json("})json";
   write_file(manifest, manifest_text);
@@ -111,6 +111,15 @@ int main() {
       check(!result.is_error && result.text == "native-ui: yes", "native plugin: ui 请求");
     }
   }
+  const auto allowed_event =
+      manager->intercept_session_event("session_before_switch", pi::agent::Json{{"path", "/tmp/x"}});
+  check(allowed_event.allow, "native plugin: 会话事件放行");
+  const auto blocked_event = manager->intercept_session_event(
+      "session_before_switch", pi::agent::Json{{"path", "/tmp/blocked"}});
+  check(!blocked_event.allow, "native plugin: 会话事件否决");
+  const auto veto_new =
+      manager->intercept_session_event("session_before_new", pi::agent::Json::object());
+  check(!veto_new.allow, "native plugin: on_event 返回值否决");
   manager->stop();
 
   TempDir bad_dir;

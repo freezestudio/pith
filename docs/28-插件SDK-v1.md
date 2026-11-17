@@ -129,6 +129,7 @@ pith plugin list                                       # 显示 signature: valid
 - 握手：`initialize`（name/version/apiVersion/capabilities）→ `initialized`；
 - 工具：`tool/execute` 请求 → `{output, isError, details}`；
 - 事件：`event` 通知（`tool_call` / `tool_result` / `turn_end` / `session_start` …）；
+- 会话前置拦截：`session_before` 请求 → `{allow|cancel, reason, payload}`；
 - UI：`ui/request` ↔ `ui/response`；
 - 超时、stderr 转发、崩溃隔离、重启策略。
 
@@ -168,11 +169,16 @@ pith plugin list                                       # 显示 signature: valid
   可拒绝或改写参数；超时/错误时放行。
 - 供应链：清单 `sha256` 校验 `library` 文件；`pith plugin add` 支持本地路径、
   `file://`、http(s)/git/ssh 源（`git clone --depth 1`）。
-- capability 门控：`tool` 才注册工具/参与拦截，`event` 才接收事件，
-  `ui` 才能发 UI 请求。
-- 会话生命周期事件：`session_before_new/fork/clone/switch/tree` 与
+- capability 门控：`tool` 才注册工具/参与拦截，`event` 才接收事件与参与
+  会话拦截，`ui` 才能发 UI 请求。
+- 会话生命周期事件：`session_before_new/fork/clone/switch/tree/compact` 与
   `session_new/fork/clone/switch/tree`；RPC 通过 SessionControl.notify，
-  TUI 在 `/new` `/fork` `/tree` 与 resume 路径发送。
+  TUI 在 `/new` `/fork` `/tree` `/compact` 与 resume 路径发送。
+- 会话拦截：`Manager::intercept_session_event`；进程外插件通过 `session_before`
+  请求返回 `{allow:false, reason}` 取消，或返回 `{payload}` 改写（如
+  `switch` 的 `path`、`tree` 的 `targetId`、`compact` 的 `instructions`）。
+  超时/未实现按放行处理；native 插件 `on_event` 返回 `>0` 表示取消。
+  TUI 与 RPC 均已接入：取消时 TUI 输出原因、RPC 返回错误。
 - 插件 UI 纯逻辑：`tui/plugin_ui.{hpp,cpp}`（select/input 按键状态机），
   与终端解耦并由 test_tui 覆盖。
 - 进程外沙箱：清单 `"sandbox": "workspace"` 时在子进程 exec 前应用

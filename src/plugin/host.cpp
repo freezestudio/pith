@@ -413,6 +413,45 @@ void Manager::notify(std::string_view event, const Json& payload) {
       process->notify_event(event, payload);
     }
   }
+  for (auto& native : natives_) {
+    native->dispatch_event(event, payload);
+  }
+}
+
+SessionEventResult Manager::intercept_session_event(std::string_view event, const Json& payload) {
+  SessionEventResult result;
+  result.payload = payload;
+  for (auto& process : processes_) {
+    if (!has_capability(process->manifest(), "event")) {
+      continue;
+    }
+    auto response = process->request(
+        "session_before",
+        Json{{"event", std::string{event}}, {"payload", result.payload}}, 2000);
+    // 插件未实现该协议或超时：按放行处理，避免会话被坏插件卡死。
+    if (!response) {
+      continue;
+    }
+    const bool allow = response->value("allow", true) && !response->value("cancel", false);
+    if (!allow) {
+      result.allow = false;
+      result.reason =
+          response->value("reason", "插件取消了 " + std::string{event});
+      return result;
+    }
+    if (const auto it = response->find("payload");
+        it != response->end() && it->is_object()) {
+      result.payload = *it;
+    }
+  }
+  for (auto& native : natives_) {
+    if (native->dispatch_event(event, result.payload) > 0) {
+      result.allow = false;
+      result.reason = "插件取消了 " + std::string{event};
+      return result;
+    }
+  }
+  return result;
 }
 
 Result<Json> Manager::intercept_tool(std::string_view tool, const Json& arguments) {

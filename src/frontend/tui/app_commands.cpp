@@ -471,14 +471,23 @@ bool App::handle_slash_command(const std::string& command) {
   }
 
   if (command == "/new") {
-    notify_plugins("session_before_new", provider::Json::object());
+    auto allowed = intercept_plugin_event("session_before_new", provider::Json::object());
+    if (!allowed) {
+      return true;
+    }
+    notify_plugins("session_before_new", *allowed);
     session_action_ = SessionAction::New;
     quit_ = true;
     return true;
   }
 
   if (command == "/fork" || command == "/clone") {
-    notify_plugins("session_before_fork", provider::Json{{"command", command}});
+    auto allowed =
+        intercept_plugin_event("session_before_fork", provider::Json{{"command", command}});
+    if (!allowed) {
+      return true;
+    }
+    notify_plugins("session_before_fork", *allowed);
     session_action_ = SessionAction::Fork;
     quit_ = true;
     return true;
@@ -507,6 +516,13 @@ bool App::handle_slash_command(const std::string& command) {
     if (command.size() > 9) {
       instructions = trim_copy(command.substr(9));
     }
+    auto allowed = intercept_plugin_event(
+        "session_before_compact", provider::Json{{"instructions", instructions}});
+    if (!allowed) {
+      return true;
+    }
+    instructions = allowed->value("instructions", instructions);
+    notify_plugins("session_before_compact", *allowed);
     loop_.compact(instructions, [this](const agent::AgentEvent& event) { render_event(event); });
     return true;
   }

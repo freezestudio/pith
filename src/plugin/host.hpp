@@ -30,6 +30,13 @@ namespace pi::plugin {
 // 插件 UI 请求：输入 request JSON，返回 result JSON。
 using UiHandler = std::function<Result<Json>(const Json& request)>;
 
+// 会话前置事件（session_before_*）的拦截结果。
+struct SessionEventResult {
+  bool allow = true;
+  std::string reason;
+  Json payload;
+};
+
 class PluginProcess {
 public:
   ~PluginProcess();
@@ -93,6 +100,9 @@ public:
   }
   // 广播事件给所有已启动插件。
   void notify(std::string_view event, const Json& payload);
+  // 拦截会话前置事件；allow=false 时调用方应取消操作。
+  [[nodiscard]] SessionEventResult intercept_session_event(std::string_view event,
+                                                           const Json& payload);
   // 设置所有插件的 UI handler。
   void set_ui_handler(UiHandler handler);
   // 询问插件是否允许/修改工具参数；无插件返回原参数。

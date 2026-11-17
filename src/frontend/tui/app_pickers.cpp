@@ -405,8 +405,14 @@ void App::apply_session_picker() {
   if (item == nullptr) {
     return;
   }
-  notify_plugins("session_before_switch", provider::Json{{"path", item->path.native()}});
-  resume_path_ = item->path;
+  auto allowed =
+      intercept_plugin_event("session_before_switch", provider::Json{{"path", item->path.native()}});
+  if (!allowed) {
+    return;
+  }
+  notify_plugins("session_before_switch", *allowed);
+  const std::string target_path = allowed->value("path", item->path.native());
+  resume_path_ = target_path;
   session_action_ = SessionAction::Resume;
   pickers_.session.active = false;
   quit_ = true;
@@ -747,12 +753,21 @@ void App::apply_tree_picker(bool summarize) {
   if (item == nullptr) {
     return;
   }
-  const std::string target = item->id;
-  pickers_.tree.active = false;
+  std::string target = item->id;
   if (const auto leaf = session_.active_leaf(); leaf && *leaf == target) {
     draw_footer();
     return;
   }
+  // 拦截必须在主线程做（可能输出提示），不能放到 worker。
+  auto allowed =
+      intercept_plugin_event("session_before_tree", provider::Json{{"targetId", target}});
+  if (!allowed) {
+    draw_footer();
+    return;
+  }
+  notify_plugins("session_before_tree", *allowed);
+  target = allowed->value("targetId", target);
+  pickers_.tree.active = false;
 
   running_ = true;
   steerable_.store(false, std::memory_order_relaxed);
@@ -767,7 +782,6 @@ void App::apply_tree_picker(bool summarize) {
 }
 
 void App::run_branch_switch(std::string target_id, bool summarize) {
-  notify_plugins("session_before_tree", provider::Json{{"targetId", target_id}});
   const auto current_leaf = session_.active_leaf();
   const std::string from_id = current_leaf ? std::string{*current_leaf} : "root";
   const auto current_branch =

@@ -194,6 +194,8 @@ void test_rpc_protocol() {
       "\n"
       R"({"id":"fm","type":"get_fork_messages"})"
       "\n"
+      R"({"id":"cp","type":"compact"})"
+      "\n"
       R"({"id":"ns","type":"new_session"})"
       "\n"
       R"({"id":"cl","type":"clone"})"
@@ -237,6 +239,15 @@ void test_rpc_protocol() {
 
   pi::rpc::SessionControl session_control;
   session_control.seed_new = [](pi::session::Session&) {};
+  session_control.intercept =
+      [](std::string_view event, const pi::agent::Json& payload,
+         std::string& error) -> std::optional<pi::agent::Json> {
+    if (event == "session_before_compact") {
+      error = "blocked by test plugin";
+      return std::nullopt;
+    }
+    return std::optional<pi::agent::Json>{payload};
+  };
 
   pi::context::Resources resources;
   resources.templates.push_back(
@@ -396,6 +407,12 @@ void test_rpc_protocol() {
         "rpc: get_fork_messages");
   check(fork_messages != nullptr && !(*fork_messages)["data"]["messages"].empty(),
         "rpc: get_fork_messages 返回用户消息");
+  const Json* compact_blocked = find_response(records, "cp");
+  check(compact_blocked != nullptr && !(*compact_blocked).value("success", true) &&
+            (*compact_blocked).value("error", "").find("blocked by test plugin") !=
+                std::string::npos,
+        "rpc: 插件取消 compact");
+
   const Json* new_session = find_response(records, "ns");
   check(new_session != nullptr && (*new_session).value("success", false), "rpc: new_session");
   if (new_session != nullptr && !(*new_session).value("success", true)) {

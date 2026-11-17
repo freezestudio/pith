@@ -30,6 +30,8 @@ public:
   }
   void set_ui_handler(UiHandler handler);
   [[nodiscard]] Result<Json> handle_ui(const Json& request) const;
+  // 转发事件；返回 0 表示继续，>0 表示对可拦截事件的否决。
+  int dispatch_event(std::string_view event, const Json& payload);
   void destroy();
 
   // 供 host 回调与 NativeTool 使用。
@@ -48,6 +50,7 @@ private:
   UiHandler ui_handler_;
   bool tool_capable_ = false;
   bool ui_capable_ = false;
+  bool event_capable_ = false;
   std::vector<std::shared_ptr<agent::Tool>> tools_;
 };
 

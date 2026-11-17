@@ -168,6 +168,7 @@ NativePlugin::load(const PluginManifest& manifest, std::vector<std::string>& war
   auto plugin = std::shared_ptr<NativePlugin>(new NativePlugin());
   plugin->tool_capable_ = has_capability(manifest, "tool");
   plugin->ui_capable_ = has_capability(manifest, "ui");
+  plugin->event_capable_ = has_capability(manifest, "event");
   plugin->handle_ = handle;
   plugin->api_ = api;
 
@@ -192,6 +193,14 @@ NativePlugin::load(const PluginManifest& manifest, std::vector<std::string>& war
 }
 
 void NativePlugin::set_ui_handler(UiHandler handler) { ui_handler_ = std::move(handler); }
+
+int NativePlugin::dispatch_event(std::string_view event, const Json& payload) {
+  if (!event_capable_ || api_ == nullptr || instance_ == nullptr || api_->on_event == nullptr) {
+    return 0;
+  }
+  const std::string name{event};
+  return api_->on_event(instance_, name.c_str(), payload.dump().c_str());
+}
 
 Result<Json> NativePlugin::handle_ui(const Json& request) const {
   if (!ui_capable_) {

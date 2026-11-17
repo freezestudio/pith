@@ -46,6 +46,20 @@ int main() {
       } else {
         response["result"] = pi::Json{{"allow", true}};
       }
+    } else if (method == "session_before") {
+      const auto params = message.value("params", pi::Json::object());
+      const std::string event = params.value("event", "");
+      const auto payload = params.value("payload", pi::Json::object());
+      pi::Json result = pi::Json{{"allow", true}};
+      if (event == "session_before_switch" &&
+          payload.value("path", "").find("blocked") != std::string::npos) {
+        result = pi::Json{{"allow", false}, {"reason", "blocked by fake plugin"}};
+      } else if (event == "session_before_new") {
+        pi::Json rewritten = payload;
+        rewritten["seed"] = "from-plugin";
+        result["payload"] = std::move(rewritten);
+      }
+      response["result"] = std::move(result);
     } else if (method == "tool/execute") {
       const auto params = message.value("params", pi::Json::object());
       const std::string name = params.value("name", "");
