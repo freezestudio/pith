@@ -113,11 +113,21 @@ Loaded 2 tool(s):
   工具直接激活，等价于旧的“全部声明”行为。若 `tool_search` 被过滤而仍有 deferred
   工具，运行时打印警告，避免静默不可达。
 
+### 2.7 嵌套工具调用
+
+`ToolContext::execute_tool(name, args, on_update)` 允许工具内部再调用工具：
+
+- 走同一套权限、before/after hook 与 sandbox；`Sequential` 工具内使用。
+- 上限：256 次 / 深度 8 / 单次参数 8 KiB / 总量 32 KiB；超限标记不完整。
+- 记录写入父 toolResult 的 `nestedCalls`，不产生独立 toolResult；暂不发嵌套事件。
+- 这是 codemode 的前置能力；codemode 本身仍未实现。
+
 ## 三、测试
 
 - 注册表：Direct 自动激活、Deferred 不激活、activate/has_deferred、retain 重建。
 - tool_search：整名、子串、namespace、中文查询、limit、重复激活、无结果。
 - agent：deferred 工具不在 `request.tools`；搜索后下一轮出现；`on_tools_changed` 回调。
+- 嵌套调用：记录名称/状态/耗时，递归深度超限时 `complete=false`。
 - transcript：`session_tool_names()` 在重载后恢复激活集合。
 - MCP：fake server 的 MCP 工具默认 deferred、resource 工具保持 direct；`tool_search` 后可调用。
 

@@ -207,6 +207,9 @@ private:
   [[nodiscard]] ToolResult execute_tool(const provider::ToolCall& call, const Json& arguments,
                                         const ToolContext& context,
                                         const ToolUpdateCallback& on_update = {});
+  // 工具内部再调工具；记录写入父 toolResult 的 nestedCalls。
+  [[nodiscard]] ToolResult execute_nested_tool(const std::string& name, const Json& arguments,
+                                               const ToolUpdateCallback& on_update);
 
   // 一批 tool call 的执行入口；内部按 execution_mode 选择串行/并发。
   void execute_tool_batch(const std::vector<provider::ToolCall>& calls, const ToolContext& context,

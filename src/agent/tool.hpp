@@ -9,6 +9,7 @@
 #include "tool/sandbox.hpp"
 
 #include <atomic>
+#include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <memory>
@@ -58,20 +59,29 @@ struct ToolResult {
   Json details = Json::object();
   // 可选富内容块（text/image）；为空时使用 text。
   std::vector<Json> content;
+  // 工具内部再调工具的记录；形如 {"calls":[...],"complete":true}。
+  Json nested_calls = Json::object();
+  // 执行耗时（毫秒，monotonic）；-1 表示未测量。
+  std::int64_t duration_ms = -1;
 };
+
+// 工具执行过程中的增量输出（bash 等）。回调在工具执行线程同步调用。
+using ToolUpdateCallback = std::function<void(std::string_view chunk)>;
 
 struct ToolContext {
   std::filesystem::path cwd;
   const std::atomic_bool* abort = nullptr;
   tool::SandboxConfig sandbox;
+  // 嵌套调用：工具内部再调用其他工具（codemode 等）。由 agent loop 注入。
+  using NestedExecute =
+      std::function<ToolResult(const std::string& name, const Json& arguments,
+                               const ToolUpdateCallback& on_update)>;
+  NestedExecute execute_tool;
   // 工具集合变化后通知宿主（写入会话的 system.toolsAdded/toolsRemoved）。
   std::function<void()> on_tools_changed;
   // 供 tool_search 等工具查询/激活未声明的工具；由 agent loop 注入。
   ToolRegistry* registry = nullptr;
 };
-
-// 工具执行过程中的增量输出（bash 等）。回调在工具执行线程同步调用。
-using ToolUpdateCallback = std::function<void(std::string_view chunk)>;
 
 class Tool {
 public:

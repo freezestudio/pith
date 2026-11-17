@@ -53,6 +53,12 @@ Json make_tool_message(const provider::ToolCall& call, const ToolResult& result)
   if (!result.details.empty()) {
     message["details"] = result.details;
   }
+  if (!result.nested_calls.empty() && result.nested_calls.contains("calls")) {
+    message["nestedCalls"] = result.nested_calls;
+  }
+  if (result.duration_ms >= 0) {
+    message["durationMs"] = result.duration_ms;
+  }
   message["timestamp"] = session::epoch_millis_now();
   return message;
 }
@@ -61,6 +67,34 @@ void emit(const AgentEventCallback& callback, const AgentEvent& event) {
   if (callback) {
     callback(event);
   }
+}
+
+// 嵌套工具调用的限制与记录（对齐 pi 的量级）。
+constexpr int kMaxNestedCalls = 256;
+constexpr int kMaxNestedDepth = 8;
+constexpr std::size_t kMaxNestedArgsPerCall = 8 * 1024;
+constexpr std::size_t kMaxNestedArgsTotal = 32 * 1024;
+constexpr std::size_t kMaxNestedErrorChars = 500;
+
+struct NestedCallState {
+  ToolContext context;
+  int depth = 0;
+  int calls = 0;
+  std::size_t argument_bytes = 0;
+  bool complete = true;
+  Json records = Json::array();
+  std::string id_prefix;
+};
+
+// 每个工具执行线程各自一份；嵌套调用只允许发生在当前工具的执行线程。
+thread_local NestedCallState* g_nested_calls = nullptr;
+
+std::string clip_error(std::string text) {
+  if (text.size() > kMaxNestedErrorChars) {
+    text.resize(kMaxNestedErrorChars);
+    text += "...";
+  }
+  return text;
 }
 
 AgentEvent agent_end_event(std::string reason, std::string error) {
@@ -385,11 +419,114 @@ ToolResult AgentLoop::execute_tool(const provider::ToolCall& call, const Json& a
     return ToolResult{"未知工具: " + call.name, true, Json::object()};
   }
 
+  NestedCallState state;
+  state.id_prefix = call.id;
+  state.context = context;
+  state.context.execute_tool = [this](const std::string& name, const Json& nested_arguments,
+                                      const ToolUpdateCallback& nested_update) {
+    return execute_nested_tool(name, nested_arguments, nested_update);
+  };
+
+  NestedCallState* previous = g_nested_calls;
+  g_nested_calls = &state;
+  const auto started = std::chrono::steady_clock::now();
+  ToolResult result;
   try {
-    return tool->execute_with_updates(arguments, context, on_update);
+    result = tool->execute_with_updates(arguments, state.context, on_update);
   } catch (const std::exception& e) {
-    return ToolResult{std::string{"工具执行异常: "} + e.what(), true, Json::object()};
+    result = ToolResult{std::string{"工具执行异常: "} + e.what(), true, Json::object()};
   }
+  g_nested_calls = previous;
+  result.duration_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                           std::chrono::steady_clock::now() - started)
+                           .count();
+
+  if (!state.records.empty() || !state.complete) {
+    result.nested_calls =
+        Json{{"calls", std::move(state.records)}, {"complete", state.complete}};
+  }
+  return result;
+}
+
+ToolResult AgentLoop::execute_nested_tool(const std::string& name, const Json& arguments,
+                                          const ToolUpdateCallback& on_update) {
+  NestedCallState* state = g_nested_calls;
+  if (state == nullptr) {
+    return ToolResult{"嵌套工具调用只能发生在工具执行线程内", true, Json::object()};
+  }
+  if (abort_.load(std::memory_order_relaxed)) {
+    return ToolResult{"已中止", true, Json::object()};
+  }
+  if (state->depth >= kMaxNestedDepth) {
+    state->complete = false;
+    return ToolResult{"嵌套工具调用超过最大深度 " + std::to_string(kMaxNestedDepth), true,
+                      Json::object()};
+  }
+  if (state->calls >= kMaxNestedCalls) {
+    state->complete = false;
+    return ToolResult{"嵌套工具调用超过最大次数 " + std::to_string(kMaxNestedCalls), true,
+                      Json::object()};
+  }
+
+  const int index = state->calls++;
+  Json record = Json::object();
+  record["id"] = state->id_prefix + "_n" + std::to_string(index + 1);
+  record["name"] = name;
+  record["status"] = "unfinished";
+  const std::size_t argument_bytes = arguments.dump().size();
+  if (argument_bytes > kMaxNestedArgsPerCall ||
+      state->argument_bytes + argument_bytes > kMaxNestedArgsTotal) {
+    state->complete = false;
+    record["argumentsBytes"] = argument_bytes;
+  } else {
+    record["arguments"] = arguments;
+    state->argument_bytes += argument_bytes;
+  }
+  state->records.push_back(std::move(record));
+
+  const auto started = std::chrono::steady_clock::now();
+  ++state->depth;
+
+  ToolResult result;
+  Tool* tool = tools_.find(name);
+  std::string denial;
+  bool executed = false;
+  if (tool == nullptr) {
+    result = ToolResult{"未知工具: " + name, true, Json::object()};
+  } else if (tool_denied_by_permission(name, arguments, denial)) {
+    result = ToolResult{std::move(denial), true, Json::object()};
+  } else {
+    std::optional<std::string> denied;
+    if (options_.before_tool) {
+      denied = options_.before_tool(name, arguments);
+    }
+    if (denied) {
+      result = ToolResult{*denied, true, Json::object()};
+    } else {
+      executed = true;
+      try {
+        result = tool->execute_with_updates(arguments, state->context, on_update);
+      } catch (const std::exception& e) {
+        result = ToolResult{std::string{"工具执行异常: "} + e.what(), true, Json::object()};
+      }
+    }
+  }
+
+  --state->depth;
+
+  const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
+                           std::chrono::steady_clock::now() - started)
+                           .count();
+  Json& stored = state->records[static_cast<std::size_t>(index)];
+  stored["status"] = result.is_error ? "error" : "ok";
+  stored["durationMs"] = static_cast<std::int64_t>(elapsed);
+  if (result.is_error && !result.text.empty()) {
+    stored["error"] = clip_error(result.text);
+  }
+  if (options_.after_tool && executed) {
+    options_.after_tool(name, arguments, result);
+  }
+  return result;
 }
 
 bool AgentLoop::tool_denied_by_permission(const std::string& tool, const Json& arguments,

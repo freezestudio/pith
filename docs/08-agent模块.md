@@ -91,7 +91,15 @@ public:
 - 声明 `Parallel` 的工具必须线程安全，且不能依赖与其他工具的执行顺序。
 - 工具异常转成 `isError` 的 toolResult，模型可据此重试。
 - 未知工具同样返回错误结果，而不是终止 run。
-- `ToolContext` 提供 `cwd` 与 abort 标志，后续沙箱/权限也挂在这里。
+- `ToolContext` 提供 `cwd`、abort、sandbox、`registry`、`execute_tool` 回调与
+  `on_tools_changed`（deferred 工具激活后写会话）。
+- **嵌套工具调用**：工具可调用 `context.execute_tool(name, args, on_update)` 再执行
+  其他工具（codemode 的基础）。嵌套调用走同一套权限、before/after hook 与 sandbox；
+  限制为 256 次 / 深度 8 / 单次参数 8 KiB / 参数总量 32 KiB，超限会把
+  `nestedCalls.complete` 置为 false。记录写入父 toolResult 的 `nestedCalls`
+  （`id`/`name`/`status`/`arguments`/`durationMs`/`error`），不产生独立 toolResult。
+  嵌套调用只在当前工具执行线程内有效；会调用 `execute_tool` 的工具应声明
+  `Sequential`。
 
 ## 五、会话一致性
 
@@ -108,7 +116,7 @@ ctest --test-dir build --output-on-failure
 PITH_LIVE_TESTS=1 DEEPSEEK_API_KEY=... ./build/tests/test_agent
 ```
 
-离线用例覆盖：单轮、工具闭环、未知工具、坏参数、steering 中断、follow-up、abort（请求中/工具中）、max_turns、默认不限轮数（超过旧 50 轮仍完成）、持久化重载，以及并行批的真实并发/结果顺序、`sequential` 开关、含串行工具的混合批、并发批中的 before hook 拒绝。
+离线用例覆盖：单轮、工具闭环、未知工具、坏参数、steering 中断、follow-up、abort（请求中/工具中）、max_turns、默认不限轮数（超过旧 50 轮仍完成）、嵌套调用记录与深度限制、持久化重载，以及并行批的真实并发/结果顺序、`sequential` 开关、含串行工具的混合批、并发批中的 before hook 拒绝。
 
 2026-11-13 实测：
 
@@ -124,4 +132,5 @@ live agent anthropic（2 轮）：上海目前天气**晴**，气温 **25°C**..
 - 并发批使用 `std::async` 直接派发；同一批的工具数量即线程数量，模型返回超大工具批
   时没有并发上限。
 - 并发批无法中途取消已派发的工具；abort/steering 的粒度是“批边界 + 工具自身轮询”。
-- 嵌套工具调用（工具内部再调用 agent）尚未实现。
+- 嵌套工具调用不单独发 `tool_execution_*` 事件（只写 `nestedCalls`），TUI/RPC 暂不
+  实时显示嵌套步骤；嵌套调用也不能跨线程（工具自己 spawn 的线程里不可用）。

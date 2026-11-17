@@ -793,6 +793,124 @@ void test_tool_search_activation() {
         "search: 全部加载后隐藏 tool_search");
 }
 
+class NestedTool final : public Tool {
+public:
+  NestedTool(std::string name, std::string inner)
+      : name_(std::move(name)), inner_(std::move(inner)) {}
+
+  [[nodiscard]] std::string_view name() const noexcept override { return name_; }
+  [[nodiscard]] std::string_view description() const noexcept override {
+    return "Nested test tool";
+  }
+  [[nodiscard]] Json parameters() const override {
+    return Json::parse(R"({"type":"object","properties":{"text":{"type":"string"}}})");
+  }
+  ToolResult execute(const Json& arguments, const ToolContext& context) override {
+    if (!context.execute_tool) {
+      return ToolResult{"nested unavailable", true, Json::object()};
+    }
+    const ToolResult inner =
+        context.execute_tool(inner_, Json{{"text", arguments.value("text", "")}}, {});
+    return ToolResult{"outer: " + inner.text, inner.is_error, Json::object()};
+  }
+
+private:
+  std::string name_;
+  std::string inner_;
+};
+
+class RecursiveTool final : public Tool {
+public:
+  [[nodiscard]] std::string_view name() const noexcept override { return "recurse"; }
+  [[nodiscard]] std::string_view description() const noexcept override { return "Recursive test"; }
+  [[nodiscard]] Json parameters() const override {
+    return Json::parse(R"({"type":"object","properties":{}})");
+  }
+  ToolResult execute(const Json&, const ToolContext& context) override {
+    if (!context.execute_tool) {
+      return ToolResult{"nested unavailable", true, Json::object()};
+    }
+    return context.execute_tool("recurse", Json::object(), {});
+  }
+};
+
+void test_nested_tool_calls() {
+  {
+    TempDir dir;
+    auto session = pi::session::Session::create(dir.path / "nested.jsonl", "/tmp");
+    ToolRegistry tools;
+    tools.add(std::make_shared<MockTool>("echo"));
+    tools.add(std::make_shared<NestedTool>("outer", "echo"));
+
+    MockProvider provider;
+    int requests = 0;
+    provider.handler = [&](const ChatRequest&, const std::atomic_bool*) {
+      if (requests++ == 0) {
+        return tool_reply({make_call(0, "call_1", "outer", R"({"text":"hi"})")});
+      }
+      return text_reply("完成");
+    };
+
+    AgentLoop loop(provider, session, tools);
+    const auto result = loop.run("嵌套", {});
+    check(result.completed, "nested: 完成");
+
+    const auto branch = session.active_branch();
+    const pi::session::Entry* tool_entry = nullptr;
+    for (const auto* entry : branch) {
+      if (entry->is_message() && entry->message().role() == "toolResult") {
+        tool_entry = entry;
+      }
+    }
+    check(tool_entry != nullptr, "nested: 找到 toolResult");
+    if (tool_entry == nullptr) {
+      return;
+    }
+    const auto& message = tool_entry->message().raw();
+    check(message.contains("nestedCalls"), "nested: 写入 nestedCalls");
+    check(message.value("durationMs", std::int64_t{-1}) >= 0, "nested: toolResult 耗时");
+    const auto& nested = message["nestedCalls"];
+    check(nested.value("complete", false), "nested: complete");
+    check(nested["calls"].size() == 1, "nested: 一次嵌套调用");
+    check(nested["calls"][0].value("name", "") == "echo", "nested: 调用 inner");
+    check(nested["calls"][0].value("status", "") == "ok", "nested: 状态 ok");
+    check(nested["calls"][0].value("durationMs", std::int64_t{-1}) >= 0,
+          "nested: 记录耗时");
+  }
+  {
+    TempDir dir;
+    auto session = pi::session::Session::create(dir.path / "recursive.jsonl", "/tmp");
+    ToolRegistry tools;
+    tools.add(std::make_shared<RecursiveTool>());
+
+    MockProvider provider;
+    int requests = 0;
+    provider.handler = [&](const ChatRequest&, const std::atomic_bool*) {
+      if (requests++ == 0) {
+        return tool_reply({make_call(0, "call_1", "recurse", "{}")});
+      }
+      return text_reply("完成");
+    };
+
+    AgentLoop loop(provider, session, tools);
+    const auto result = loop.run("递归", {});
+    check(result.completed, "nested: 递归后仍完成");
+    const auto branch = session.active_branch();
+    const pi::session::Entry* tool_entry = nullptr;
+    for (const auto* entry : branch) {
+      if (entry->is_message() && entry->message().role() == "toolResult") {
+        tool_entry = entry;
+      }
+    }
+    check(tool_entry != nullptr, "nested: 递归 toolResult");
+    if (tool_entry != nullptr) {
+      const auto& message = tool_entry->message().raw();
+      check(message.contains("nestedCalls"), "nested: 递归记录");
+      check(!message["nestedCalls"].value("complete", true), "nested: 深度超限标记不完整");
+    }
+  }
+}
+
 class WeatherTool final : public Tool {
 public:
   [[nodiscard]] std::string_view name() const noexcept override { return "get_weather"; }
@@ -1288,6 +1406,7 @@ int main() {
   test_max_turns();
   test_unlimited_turns();
   test_tool_search_activation();
+  test_nested_tool_calls();
   test_usage_cost();
   test_tool_updates();
   test_permission_gate();
