@@ -5,6 +5,7 @@
 // 插件通过 host.register_tool 注册工具；宿主在 call_tool 时回调插件。
 
 #include "tool_api/tool.hpp"
+#include "plugin/host.hpp"
 #include "plugin/manifest.hpp"
 #include "pith/plugin/plugin_v1.h"
 
@@ -27,6 +28,8 @@ public:
   [[nodiscard]] const std::vector<std::shared_ptr<agent::Tool>>& tools() const noexcept {
     return tools_;
   }
+  void set_ui_handler(UiHandler handler);
+  [[nodiscard]] Result<Json> handle_ui(const Json& request) const;
   void destroy();
 
   // 供 host 回调与 NativeTool 使用。
@@ -42,6 +45,7 @@ private:
   const pith_plugin_v1* api_ = nullptr;
   void* instance_ = nullptr;
   pith_host_api_v1 host_{};
+  UiHandler ui_handler_;
   std::vector<std::string> tool_specs_;
   std::vector<std::shared_ptr<agent::Tool>> tools_;
 };

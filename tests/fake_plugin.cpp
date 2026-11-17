@@ -48,6 +48,21 @@ int main() {
             pi::Json{{"output", last_event + " " + last_payload.dump()},
                      {"isError", false},
                      {"details", pi::Json::object()}};
+      } else if (name == "ask_ui") {
+        pi::Json request = pi::Json::object();
+        request["id"] = 900;
+        request["method"] = "ui/request";
+        request["params"] = pi::Json{{"kind", "confirm"}, {"text", "ok?"}};
+        std::cout << request.dump() << '\n' << std::flush;
+        std::string reply;
+        std::getline(std::cin, reply);
+        const auto parsed = pi::Json::parse(reply, nullptr, false);
+        const std::string value =
+            parsed.is_object() && parsed.contains("result")
+                ? parsed["result"].value("value", parsed["result"].dump())
+                : std::string{"<no-result>"};
+        response["result"] =
+            pi::Json{{"output", "ui: " + value}, {"isError", false}, {"details", pi::Json::object()}};
       } else {
         response["error"] = pi::Json{{"message", "unknown tool"}};
       }

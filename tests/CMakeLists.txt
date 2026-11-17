@@ -105,7 +105,7 @@ target_link_libraries(test_plugin_cli PRIVATE pith_cli)
 add_test(NAME plugin_cli COMMAND test_plugin_cli)
 
 add_library(fake_native_plugin MODULE fake_native_plugin.cpp)
-target_include_directories(fake_native_plugin PRIVATE ${CMAKE_SOURCE_DIR}/include)
+target_include_directories(fake_native_plugin PRIVATE ${CMAKE_SOURCE_DIR}/include ${CMAKE_SOURCE_DIR}/src)
 set_target_properties(fake_native_plugin PROPERTIES PREFIX "")
 
 add_executable(test_plugin_native test_plugin_native.cpp)

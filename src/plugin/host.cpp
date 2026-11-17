@@ -185,6 +185,11 @@ void PluginProcess::notify_event(std::string_view event, const Json& payload) {
   notify("event", Json{{"event", event}, {"payload", payload}});
 }
 
+void PluginProcess::set_ui_handler(UiHandler handler) {
+  std::lock_guard lock(ui_mutex_);
+  ui_handler_ = std::move(handler);
+}
+
 void PluginProcess::read_loop() {
   std::string buffer;
   char chunk[4096];
@@ -212,6 +217,29 @@ void PluginProcess::read_loop() {
         continue;
       }
       if (!message.is_object()) {
+        continue;
+      }
+      const std::string method = message.value("method", "");
+      const auto request_id = message.find("id");
+      if (method == "ui/request" && request_id != message.end() && request_id->is_number()) {
+        UiHandler handler;
+        {
+          std::lock_guard lock(ui_mutex_);
+          handler = ui_handler_;
+        }
+        Json response = Json::object();
+        response["id"] = *request_id;
+        if (!handler) {
+          response["error"] = Json{{"message", "UI 不可用"}};
+        } else {
+          auto result = handler(message.value("params", Json::object()));
+          if (result) {
+            response["result"] = *result;
+          } else {
+            response["error"] = Json{{"message", result.error().message}};
+          }
+        }
+        write_line(response.dump() + "\n");
         continue;
       }
       const auto id_it = message.find("id");
@@ -330,6 +358,15 @@ void Manager::stop() {
 void Manager::notify(std::string_view event, const Json& payload) {
   for (auto& process : processes_) {
     process->notify_event(event, payload);
+  }
+}
+
+void Manager::set_ui_handler(UiHandler handler) {
+  for (auto& process : processes_) {
+    process->set_ui_handler(handler);
+  }
+  for (auto& native : natives_) {
+    native->set_ui_handler(handler);
   }
 }
 

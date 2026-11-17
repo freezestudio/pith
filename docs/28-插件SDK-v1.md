@@ -114,6 +114,8 @@ struct pith_plugin_v1 {
   `message_end`、`tool_execution_start/update/end`、`compaction_start/end`、
   `auto_retry_start/end`、`agent_end`；`tool_call` / `tool_result` 仍由
   before/after hook 发送。
+- 插件 UI：`Manager::set_ui_handler`（进程外 `ui/request`、进程内
+  `host.ui_request`）；fake 进程插件与 fake `.so` 均覆盖。
 - CMake target：`pith_plugin`（依赖 `pith_base`、`pith_tool_api`）。
 - Runtime 集成：`--plugin <path>` / `--no-plugins`，插件工具注册到
   `ToolRegistry`，与内置/MCP 工具共用过滤与权限。

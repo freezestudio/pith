@@ -4,6 +4,7 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <string>
 
 namespace pi::plugin {
@@ -33,9 +34,26 @@ int host_register_tool(const char* spec_json, void* user) {
 }
 
 char* host_ui_request(const char* request_json, void* user) {
-  (void)request_json;
-  (void)user;
-  return nullptr;
+  auto* plugin = static_cast<NativePlugin*>(user);
+  if (plugin == nullptr || request_json == nullptr) {
+    return nullptr;
+  }
+  auto request = agent::Json::parse(request_json, nullptr, false);
+  if (request.is_discarded() || !request.is_object()) {
+    return nullptr;
+  }
+  auto result = plugin->handle_ui(request);
+  if (!result) {
+    return nullptr;
+  }
+  const std::string text = result->dump();
+  char* out = static_cast<char*>(std::malloc(text.size() + 1));
+  if (out == nullptr) {
+    return nullptr;
+  }
+  std::memcpy(out, text.data(), text.size());
+  out[text.size()] = '\0';
+  return out;
 }
 
 class NativeTool final : public agent::Tool {
@@ -150,6 +168,15 @@ NativePlugin::load(const std::filesystem::path& library, std::vector<std::string
     return fail("插件 create 返回空: " + library.native());
   }
   return plugin;
+}
+
+void NativePlugin::set_ui_handler(UiHandler handler) { ui_handler_ = std::move(handler); }
+
+Result<Json> NativePlugin::handle_ui(const Json& request) const {
+  if (!ui_handler_) {
+    return fail("UI 不可用");
+  }
+  return ui_handler_(request);
 }
 
 void NativePlugin::destroy() {

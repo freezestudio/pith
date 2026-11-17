@@ -52,13 +52,24 @@ int main() {
   std::vector<std::string> warnings;
   auto manager = pi::plugin::Manager::start(dir.path, {}, false, {}, true, warnings);
   check(warnings.empty(), "native plugin: 无 warning");
-  check(manager->tools().size() == 1, "native plugin: 注册工具");
-  if (!manager->tools().empty()) {
-    pi::agent::ToolContext context;
-    const auto result =
-        manager->tools()[0]->execute(pi::agent::Json{{"text", "hi"}}, context);
-    check(!result.is_error && result.text.find("native:") != std::string::npos,
-          "native plugin: 工具调用");
+  check(manager->tools().size() == 2, "native plugin: 注册工具");
+  pi::agent::ToolContext context;
+  for (const auto& tool : manager->tools()) {
+    if (tool->name() == "native_echo") {
+      const auto result = tool->execute(pi::agent::Json{{"text", "hi"}}, context);
+      check(!result.is_error && result.text.find("native:") != std::string::npos,
+            "native plugin: 工具调用");
+    }
+  }
+  manager->set_ui_handler([](const pi::Json& request) {
+    check(request.value("kind", "") == "confirm", "native plugin: ui 请求参数");
+    return pi::Result<pi::Json>{pi::Json{{"value", "yes"}}};
+  });
+  for (const auto& tool : manager->tools()) {
+    if (tool->name() == "native_ask") {
+      const auto result = tool->execute(pi::agent::Json::object(), context);
+      check(!result.is_error && result.text == "native-ui: yes", "native plugin: ui 请求");
+    }
   }
   manager->stop();
 

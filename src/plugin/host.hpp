@@ -16,6 +16,7 @@
 #include <condition_variable>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <future>
 #include <memory>
 #include <mutex>
@@ -25,6 +26,9 @@
 #include <vector>
 
 namespace pi::plugin {
+
+// 插件 UI 请求：输入 request JSON，返回 result JSON。
+using UiHandler = std::function<Result<Json>(const Json& request)>;
 
 class PluginProcess {
 public:
@@ -40,6 +44,7 @@ public:
   void notify(std::string_view method, const Json& params);
   // 向插件发送事件通知：params = {"event":..., "payload":...}。
   void notify_event(std::string_view event, const Json& payload);
+  void set_ui_handler(UiHandler handler);
   void stop();
 
   [[nodiscard]] const PluginManifest& manifest() const noexcept { return manifest_; }
@@ -60,6 +65,8 @@ private:
   std::unordered_map<std::int64_t, std::shared_ptr<std::promise<Result<Json>>>> pending_;
   std::atomic<std::int64_t> next_id_{1};
   std::atomic_bool stopping_{false};
+  mutable std::mutex ui_mutex_;
+  UiHandler ui_handler_;
 };
 
 // 把清单中的工具包装成 agent::Tool；进程保持共享。
@@ -85,6 +92,8 @@ public:
   }
   // 广播事件给所有已启动插件。
   void notify(std::string_view event, const Json& payload);
+  // 设置所有插件的 UI handler。
+  void set_ui_handler(UiHandler handler);
   void stop();
 
 private:

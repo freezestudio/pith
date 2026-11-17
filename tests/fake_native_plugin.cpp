@@ -1,5 +1,7 @@
 #include "pith/plugin/plugin_v1.h"
 
+#include "base/json.hpp"
+
 #include <cstdlib>
 #include <cstring>
 #include <string>
@@ -16,13 +18,19 @@ char* dup_string(const std::string& text) {
   return out;
 }
 
+const pith_host_api_v1* g_host = nullptr;
+
 void* create(const pith_host_api_v1* host) {
   if (host == nullptr || host->register_tool == nullptr) {
     return nullptr;
   }
-  const char* spec =
+  g_host = host;
+  const char* echo =
       R"json({"name":"native_echo","description":"Native echo","parameters":{"type":"object","properties":{"text":{"type":"string"}}}})json";
-  if (host->register_tool(spec, host->user) != 0) {
+  const char* ask =
+      R"json({"name":"native_ask","description":"Native UI","parameters":{"type":"object"}})json";
+  if (host->register_tool(echo, host->user) != 0 ||
+      host->register_tool(ask, host->user) != 0) {
     return nullptr;
   }
   return reinterpret_cast<void*>(1);
@@ -33,7 +41,24 @@ void destroy(void*) {}
 int on_event(void*, const char*, const char*) { return 0; }
 
 char* call_tool(void*, const char* name, const char* arguments_json) {
-  if (name == nullptr || std::string{name} != "native_echo") {
+  if (name == nullptr) {
+    return nullptr;
+  }
+  if (std::string{name} == "native_ask") {
+    char* reply = g_host == nullptr ? nullptr : g_host->ui_request(
+        R"({"kind":"confirm","text":"ok?"})", g_host->user);
+    std::string value = "no-reply";
+    if (reply != nullptr) {
+      std::string text{reply};
+      std::free(reply);
+      const auto parsed = pi::Json::parse(text, nullptr, false);
+      if (parsed.is_object() && parsed.contains("value")) {
+        value = parsed["value"].get<std::string>();
+      }
+    }
+    return dup_string(std::string{R"({"output":"native-ui: )"} + value + R"(","isError":false})");
+  }
+  if (std::string{name} != "native_echo") {
     return nullptr;
   }
   std::string arguments = arguments_json == nullptr ? "{}" : arguments_json;
