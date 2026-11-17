@@ -131,9 +131,11 @@ pith_add_module(pith_plugin STATIC
   SOURCES
     src/plugin/host.cpp
     src/plugin/manifest.cpp
+    src/plugin/native.cpp
   DEPS
     pith_base
     pith_tool_api
+    ${CMAKE_DL_LIBS}
   STD_PCH)
 target_include_directories(pith_plugin PUBLIC
   $<BUILD_INTERFACE:${CMAKE_SOURCE_DIR}/include>)

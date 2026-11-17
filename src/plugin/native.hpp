@@ -1,0 +1,49 @@
+#pragma once
+
+// 进程内插件：dlopen + C ABI v1。
+//
+// 插件通过 host.register_tool 注册工具；宿主在 call_tool 时回调插件。
+
+#include "tool_api/tool.hpp"
+#include "plugin/manifest.hpp"
+#include "pith/plugin/plugin_v1.h"
+
+#include <memory>
+#include <filesystem>
+#include <string>
+#include <vector>
+
+namespace pi::plugin {
+
+class NativePlugin : public std::enable_shared_from_this<NativePlugin> {
+public:
+  ~NativePlugin();
+  NativePlugin(const NativePlugin&) = delete;
+  NativePlugin& operator=(const NativePlugin&) = delete;
+
+  [[nodiscard]] static Result<std::shared_ptr<NativePlugin>>
+  load(const std::filesystem::path& library, std::vector<std::string>& warnings);
+
+  [[nodiscard]] const std::vector<std::shared_ptr<agent::Tool>>& tools() const noexcept {
+    return tools_;
+  }
+  void destroy();
+
+  // 供 host 回调与 NativeTool 使用。
+  int register_tool_spec(const agent::Json& spec);
+  [[nodiscard]] agent::ToolResult call_tool(const std::string& name,
+                                            const agent::Json& arguments);
+
+private:
+  NativePlugin() = default;
+  struct Impl;
+
+  void* handle_ = nullptr;
+  const pith_plugin_v1* api_ = nullptr;
+  void* instance_ = nullptr;
+  pith_host_api_v1 host_{};
+  std::vector<std::string> tool_specs_;
+  std::vector<std::shared_ptr<agent::Tool>> tools_;
+};
+
+} // namespace pi::plugin

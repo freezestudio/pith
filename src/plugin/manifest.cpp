@@ -36,6 +36,7 @@ Result<PluginManifest> load_manifest(const std::filesystem::path& path) {
   manifest.version = root->value("version", "0.0.0");
   manifest.api_version = root->value("apiVersion", 1);
   manifest.command = root->value("command", "");
+  manifest.library = root->value("library", "");
   if (!root->contains("args") || !(*root)["args"].is_array()) {
     manifest.args.clear();
   } else {
@@ -74,8 +75,8 @@ Result<PluginManifest> load_manifest(const std::filesystem::path& path) {
     return fail(path.native() + ": 不支持的插件 apiVersion " +
                 std::to_string(manifest.api_version));
   }
-  if (manifest.command.empty() && manifest.tools.empty()) {
-    return fail(path.native() + ": 插件必须提供 command 或 tools");
+  if (manifest.command.empty() && manifest.library.empty() && manifest.tools.empty()) {
+    return fail(path.native() + ": 插件必须提供 command、library 或 tools");
   }
   for (const auto& tool : manifest.tools) {
     if (tool.name.empty()) {

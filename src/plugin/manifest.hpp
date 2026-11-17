@@ -24,6 +24,8 @@ struct PluginManifest {
   std::string version;
   int api_version = 1;
   std::string command;
+  // 进程内插件动态库；与 command 二选一。
+  std::filesystem::path library;
   std::vector<std::string> args;
   std::vector<std::string> capabilities;
   std::vector<PluginToolSpec> tools;

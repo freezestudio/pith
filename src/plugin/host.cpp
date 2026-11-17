@@ -1,5 +1,7 @@
 #include "plugin/host.hpp"
 
+#include "plugin/native.hpp"
+
 #include <cerrno>
 #include <chrono>
 #include <csignal>
@@ -288,6 +290,18 @@ Manager::start(const std::filesystem::path& agent_dir, const std::filesystem::pa
       discover_plugins(agent_dir, project_dir, load_project, explicit_paths, enabled);
   warnings.insert(warnings.end(), discovery.warnings.begin(), discovery.warnings.end());
   for (const auto& manifest : discovery.plugins) {
+    if (!manifest.library.empty()) {
+      auto native = NativePlugin::load(manifest.library, warnings);
+      if (!native) {
+        warnings.push_back(native.error().message);
+        continue;
+      }
+      manager->natives_.push_back(*native);
+      for (const auto& tool : (*native)->tools()) {
+        manager->tools_.push_back(tool);
+      }
+      continue;
+    }
     auto process = PluginProcess::start(manifest, warnings);
     if (!process) {
       continue;
@@ -306,6 +320,10 @@ void Manager::stop() {
     process->stop();
   }
   processes_.clear();
+  for (auto& native : natives_) {
+    native->destroy();
+  }
+  natives_.clear();
   tools_.clear();
 }
 

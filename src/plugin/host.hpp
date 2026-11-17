@@ -67,6 +67,8 @@ private:
 make_tools(const std::shared_ptr<PluginProcess>& process);
 
 // 发现、启动并聚合插件工具。
+class NativePlugin;
+
 class Manager {
 public:
   ~Manager();
@@ -88,6 +90,7 @@ public:
 private:
   Manager() = default;
   std::vector<std::shared_ptr<PluginProcess>> processes_;
+  std::vector<std::shared_ptr<NativePlugin>> natives_;
   std::vector<std::shared_ptr<agent::Tool>> tools_;
 };
 
