@@ -329,10 +329,9 @@ void test_settings_and_trust() {
   check(settings.inherit_pi_resources, "settings: inheritPiResources");
   check(pi::context::valid_thinking_level("minimal"), "settings: 合法 thinking");
   check(!pi::context::valid_thinking_level("nope"), "settings: 非法 thinking");
-  std::string error;
-  check(pi::context::save_setting(agent, "steeringMode", Json("all"), error),
+  check(pi::context::save_setting(agent, "steeringMode", Json("all")).has_value(),
         "settings: 保存 steeringMode");
-  check(pi::context::save_setting(agent, "compaction.enabled", Json(false), error),
+  check(pi::context::save_setting(agent, "compaction.enabled", Json(false)).has_value(),
         "settings: 保存嵌套 compaction.enabled");
   const auto reloaded = pi::context::load_settings(agent);
   check(reloaded.steering_mode == "all", "settings: 保存后重新加载 steeringMode");
@@ -340,12 +339,12 @@ void test_settings_and_trust() {
 
   check(pi::context::get_project_trust(agent, project) == pi::context::TrustDecision::Unknown,
         "trust: 默认未知");
-  check(pi::context::save_project_trust(agent, project, true, error), "trust: 保存 true");
+  check(pi::context::save_project_trust(agent, project, true).has_value(), "trust: 保存 true");
   check(pi::context::get_project_trust(agent, project) == pi::context::TrustDecision::Trusted,
         "trust: 最近祖先 true");
   check(pi::context::get_project_trust(agent, child) == pi::context::TrustDecision::Trusted,
         "trust: 子目录继承");
-  check(pi::context::save_project_trust(agent, project, false, error), "trust: 保存 false");
+  check(pi::context::save_project_trust(agent, project, false).has_value(), "trust: 保存 false");
   check(pi::context::get_project_trust(agent, project) == pi::context::TrustDecision::Untrusted,
         "trust: false 生效");
 

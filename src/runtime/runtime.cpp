@@ -270,13 +270,11 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
                            ("pith-session-" + session::generate_session_id() + ".jsonl");
     runtime.cleanup_session = true;
   } else if (!options.session_id.empty()) {
-    std::string error;
-    const auto resolved =
-        resolve_session_reference(session_dir, runtime.cwd, options.session_id, error);
+    const auto resolved = resolve_session_reference(session_dir, runtime.cwd, options.session_id);
     if (resolved) {
       runtime.session_path = *resolved;
-    } else if (error.find("不唯一") != std::string::npos) {
-      std::fprintf(stderr, "pith: %s\n", error.c_str());
+    } else if (resolved.error().message.find("不唯一") != std::string::npos) {
+      std::fprintf(stderr, "pith: %s\n", resolved.error().message.c_str());
       exit_code = 1;
       return std::nullopt;
     } else {
@@ -284,11 +282,9 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
       create_session_id = options.session_id;
     }
   } else if (!options.fork_ref.empty()) {
-    std::string error;
-    const auto source =
-        resolve_session_reference(session_dir, runtime.cwd, options.fork_ref, error);
+    const auto source = resolve_session_reference(session_dir, runtime.cwd, options.fork_ref);
     if (!source) {
-      std::fprintf(stderr, "pith: %s\n", error.c_str());
+      std::fprintf(stderr, "pith: %s\n", source.error().message.c_str());
       exit_code = 1;
       return std::nullopt;
     }
@@ -306,11 +302,10 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
     if (std::filesystem::exists(direct)) {
       runtime.session_path = direct;
     } else {
-      std::string error;
       const auto resolved =
-          resolve_session_reference(session_dir, runtime.cwd, options.session_path.native(), error);
+          resolve_session_reference(session_dir, runtime.cwd, options.session_path.native());
       if (!resolved) {
-        std::fprintf(stderr, "pith: %s\n", error.c_str());
+        std::fprintf(stderr, "pith: %s\n", resolved.error().message.c_str());
         exit_code = 1;
         return std::nullopt;
       }

@@ -124,13 +124,11 @@ std::optional<std::filesystem::path> latest_session(const std::filesystem::path&
   return all.back();
 }
 
-std::optional<std::filesystem::path>
+Result<std::filesystem::path>
 resolve_session_reference(const std::filesystem::path& session_dir,
-                          const std::filesystem::path& cwd, std::string_view reference,
-                          std::string& error) {
+                          const std::filesystem::path& cwd, std::string_view reference) {
   if (reference.empty()) {
-    error = "会话引用为空";
-    return std::nullopt;
+    return fail("会话引用为空");
   }
 
   const std::filesystem::path raw{reference};
@@ -181,8 +179,7 @@ resolve_session_reference(const std::filesystem::path& session_dir,
   }
   std::sort(matches.begin(), matches.end());
   if (matches.empty()) {
-    error = "找不到会话: " + std::string{reference};
-    return std::nullopt;
+    return fail("找不到会话: " + std::string{reference});
   }
   if (matches.size() > 1) {
     // 完整文件名优先。
@@ -191,11 +188,11 @@ resolve_session_reference(const std::filesystem::path& session_dir,
         return match;
       }
     }
-    error = "会话引用不唯一: " + std::string{reference};
+    std::string message = "会话引用不唯一: " + std::string{reference};
     for (std::size_t i = 0; i < std::min<std::size_t>(matches.size(), 5); ++i) {
-      error += "\n  " + matches[i].filename().native();
+      message += "\n  " + matches[i].filename().native();
     }
-    return std::nullopt;
+    return fail(std::move(message));
   }
   return matches.front();
 }

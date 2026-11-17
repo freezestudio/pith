@@ -138,15 +138,13 @@ Settings load_settings(const std::filesystem::path& agent_dir) {
   return settings;
 }
 
-bool save_setting(const std::filesystem::path& agent_dir, std::string_view key_path,
-                  const provider::Json& value, std::string& error) {
+Result<void> save_setting(const std::filesystem::path& agent_dir, std::string_view key_path,
+                          const provider::Json& value) {
   if (agent_dir.empty()) {
-    error = "agent 目录为空";
-    return false;
+    return fail("agent 目录为空");
   }
   if (key_path.empty()) {
-    error = "settings key 为空";
-    return false;
+    return fail("settings key 为空");
   }
   std::error_code ec;
   std::filesystem::create_directories(agent_dir, ec);
@@ -154,8 +152,7 @@ bool save_setting(const std::filesystem::path& agent_dir, std::string_view key_p
   Json root = Json::object();
   if (std::filesystem::exists(path, ec)) {
     if (!read_json_file(path, root)) {
-      error = "settings.json 解析失败，未覆盖原文件";
-      return false;
+      return fail("settings.json 解析失败，未覆盖原文件");
     }
   }
 
@@ -171,8 +168,7 @@ bool save_setting(const std::filesystem::path& agent_dir, std::string_view key_p
     start = dot + 1;
   }
   if (parts.empty() || parts.back().empty()) {
-    error = "settings key 非法";
-    return false;
+    return fail("settings key 非法");
   }
 
   Json* current = &root;
@@ -188,22 +184,19 @@ bool save_setting(const std::filesystem::path& agent_dir, std::string_view key_p
   {
     std::ofstream out(temp, std::ios::binary | std::ios::trunc);
     if (!out) {
-      error = "无法写入 " + temp.native();
-      return false;
+      return fail("无法写入 " + temp.native());
     }
     out << root.dump(2) << '\n';
     if (!out) {
-      error = "写入 settings.json 失败";
-      return false;
+      return fail("写入 settings.json 失败");
     }
   }
   std::filesystem::rename(temp, path, ec);
   if (ec) {
     std::filesystem::remove(temp, ec);
-    error = "替换 settings.json 失败";
-    return false;
+    return fail("替换 settings.json 失败");
   }
-  return true;
+  return {};
 }
 
 TrustDecision get_project_trust(const std::filesystem::path& agent_dir,
@@ -232,11 +225,10 @@ TrustDecision get_project_trust(const std::filesystem::path& agent_dir,
   return TrustDecision::Unknown;
 }
 
-bool save_project_trust(const std::filesystem::path& agent_dir, const std::filesystem::path& cwd,
-                        bool trusted, std::string& error) {
+Result<void> save_project_trust(const std::filesystem::path& agent_dir,
+                                const std::filesystem::path& cwd, bool trusted) {
   if (agent_dir.empty()) {
-    error = "agent 目录为空";
-    return false;
+    return fail("agent 目录为空");
   }
   Json raw = Json::object();
   const auto path = agent_dir / "trust.json";
@@ -249,21 +241,18 @@ bool save_project_trust(const std::filesystem::path& agent_dir, const std::files
   std::error_code ec;
   std::filesystem::create_directories(agent_dir, ec);
   if (ec) {
-    error = "无法创建 agent 目录: " + ec.message();
-    return false;
+    return fail("无法创建 agent 目录: " + ec.message());
   }
   std::ofstream out(path, std::ios::binary | std::ios::trunc);
   if (!out) {
-    error = "无法写入 trust.json";
-    return false;
+    return fail("无法写入 trust.json");
   }
   out << raw.dump(2) << '\n';
   out.flush();
   if (!out) {
-    error = "写入 trust.json 失败";
-    return false;
+    return fail("写入 trust.json 失败");
   }
-  return true;
+  return {};
 }
 
 bool project_has_local_resources(const std::filesystem::path& cwd,

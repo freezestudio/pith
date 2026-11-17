@@ -1214,9 +1214,9 @@ void App::handle_trust_key(const Key& key) {
   if (!yes && !no) {
     return;
   }
-  std::string error;
-  if (!context::save_project_trust(runtime_.agent_dir, cwd_, yes, error)) {
-    emit_line(paint("\u2717 " + error, c_error()));
+  const auto saved = context::save_project_trust(runtime_.agent_dir, cwd_, yes);
+  if (!saved) {
+    emit_line(paint("\u2717 " + saved.error().message, c_error()));
   } else if (yes) {
     emit_line(paint("\u2713 已信任项目资源；重启后加载 skills/prompts/AGENTS.md", c_success()));
   } else {

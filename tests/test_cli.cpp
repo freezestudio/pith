@@ -399,15 +399,14 @@ void test_session_refs() {
       {"timestamp", 1}});
   const std::string id = session.header().id;
 
-  std::string error;
-  const auto by_id = pi::config::resolve_session_reference(session_dir, cwd, id, error);
+  const auto by_id = pi::config::resolve_session_reference(session_dir, cwd, id);
   check(by_id && *by_id == path, "paths: 按 session id 解析");
 
-  const auto by_name = pi::config::resolve_session_reference(session_dir, cwd, "abc123", error);
+  const auto by_name = pi::config::resolve_session_reference(session_dir, cwd, "abc123");
   check(by_name && *by_name == path, "paths: 按文件名子串解析");
 
-  const auto missing = pi::config::resolve_session_reference(session_dir, cwd, "nope", error);
-  check(!missing && !error.empty(), "paths: 找不到会话");
+  const auto missing = pi::config::resolve_session_reference(session_dir, cwd, "nope");
+  check(!missing && !missing.error().message.empty(), "paths: 找不到会话");
 
   const auto forked = root.path / "forked.jsonl";
   pi::config::fork_session(path, forked, (root.path / "other").native());

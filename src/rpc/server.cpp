@@ -674,6 +674,10 @@ void Server::cmd_bash(const Json& command, const std::string& id) {
 
 void Server::cmd_abort_bash(const std::string& id) {
   bash_abort_.store(true, std::memory_order_relaxed);
+  // 等 worker 真正结束，避免紧接着的 new_session/clone/fork 看到 bash 仍在运行。
+  if (bash_worker_.joinable()) {
+    bash_worker_.join();
+  }
   respond(id, "abort_bash", Json(nullptr));
 }
 

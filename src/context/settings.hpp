@@ -5,6 +5,8 @@
 // settings.json：defaultProvider / defaultModel / defaultThinkingLevel / tuiMode
 // trust.json：{ "<absolute path>": true|false }，从 cwd 向上取最近条目。
 
+#include "base/error.hpp"
+
 #include <filesystem>
 #include <string>
 #include <string_view>
@@ -52,17 +54,16 @@ struct Settings {
 
 // 更新 settings.json 的单个字段（key_path 用 '.' 分隔嵌套），保留其它字段。
 // 原子写入；解析失败时不覆盖原文件。
-bool save_setting(const std::filesystem::path& agent_dir, std::string_view key_path,
-                  const provider::Json& value, std::string& error);
+Result<void> save_setting(const std::filesystem::path& agent_dir, std::string_view key_path,
+                          const provider::Json& value);
 
 enum class TrustDecision { Unknown, Trusted, Untrusted };
 
 [[nodiscard]] TrustDecision get_project_trust(const std::filesystem::path& agent_dir,
                                               const std::filesystem::path& cwd);
 
-[[nodiscard]] bool save_project_trust(const std::filesystem::path& agent_dir,
-                                      const std::filesystem::path& cwd, bool trusted,
-                                      std::string& error);
+[[nodiscard]] Result<void> save_project_trust(const std::filesystem::path& agent_dir,
+                                              const std::filesystem::path& cwd, bool trusted);
 
 // 项目是否存在需要 trust 门控的本地资源（.pi 配置 / AGENTS.md / CLAUDE.md）。
 [[nodiscard]] bool

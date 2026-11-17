@@ -119,11 +119,10 @@ int run_cli(const Options& options) {
     if (std::filesystem::is_regular_file(direct)) {
       source = direct;
     } else {
-      std::string error;
       const auto resolved =
-          resolve_session_reference(export_dir, export_cwd, options.export_input.native(), error);
+          resolve_session_reference(export_dir, export_cwd, options.export_input.native());
       if (!resolved) {
-        std::fprintf(stderr, "pith: %s\n", error.c_str());
+        std::fprintf(stderr, "pith: %s\n", resolved.error().message.c_str());
         return 1;
       }
       source = *resolved;

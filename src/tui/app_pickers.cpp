@@ -792,10 +792,10 @@ void App::apply_setting(bool forward) {
   item.index = forward ? (item.index + 1) % count : (item.index + count - 1) % count;
   const std::string value = item.values[item.index];
 
-  std::string error;
   const auto save = [&](std::string_view key, const provider::Json& json_value) {
-    if (!context::save_setting(runtime_.agent_dir, key, json_value, error)) {
-      emit_line(paint("\u2717 " + error, c_error()));
+    const auto result = context::save_setting(runtime_.agent_dir, key, json_value);
+    if (!result) {
+      emit_line(paint("\u2717 " + result.error().message, c_error()));
     }
   };
 
@@ -896,9 +896,9 @@ void App::save_scoped_models() {
     return;
   }
   runtime_.model_cycle = std::move(selected);
-  std::string error;
-  if (!context::save_setting(runtime_.agent_dir, "models", patterns, error)) {
-    emit_line(paint("\u2717 " + error, c_error()));
+  const auto saved = context::save_setting(runtime_.agent_dir, "models", patterns);
+  if (!saved) {
+    emit_line(paint("\u2717 " + saved.error().message, c_error()));
   } else {
     emit_line(paint("\u2713 Ctrl+P cycle: " + std::to_string(patterns.size()) + " model(s)",
                     c_success()));
@@ -987,10 +987,10 @@ void App::save_login_key() {
     draw_footer();
     return;
   }
-  std::string error;
-  if (!auth::save_auth_api_key(runtime_.agent_dir, login_picker_.provider, login_picker_.key,
-                              error)) {
-    emit_line(paint("\u2717 保存失败: " + error, c_error()));
+  const auto saved = auth::save_auth_api_key(runtime_.agent_dir, login_picker_.provider,
+                                             login_picker_.key);
+  if (!saved) {
+    emit_line(paint("\u2717 保存失败: " + saved.error().message, c_error()));
   } else {
     emit_line(paint("\u2713 已保存 " + login_picker_.provider +
                         " API key；执行 /reload 或重启后生效",
@@ -1004,9 +1004,9 @@ void App::save_login_key() {
 }
 
 void App::logout_provider(const std::string& provider) {
-  std::string error;
-  if (!auth::remove_auth_provider(runtime_.agent_dir, provider, error)) {
-    emit_line(paint("\u2717 移除失败: " + error, c_error()));
+  const auto removed = auth::remove_auth_provider(runtime_.agent_dir, provider);
+  if (!removed) {
+    emit_line(paint("\u2717 移除失败: " + removed.error().message, c_error()));
   } else {
     emit_line(paint("\u2713 已移除 " + provider + " 凭据；执行 /reload 或重启后生效",
                     c_success()));

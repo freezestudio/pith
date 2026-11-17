@@ -1593,13 +1593,13 @@ void App::submit() {
 
   if (command == "/trust" || command == "/untrust") {
     const bool trusted = command == "/trust";
-    std::string error;
-    if (context::save_project_trust(runtime_.agent_dir, runtime_.cwd, trusted, error)) {
+    const auto saved = context::save_project_trust(runtime_.agent_dir, runtime_.cwd, trusted);
+    if (saved) {
       emit_line(paint(trusted ? "\u2713 project trusted; restart to load project resources"
                               : "\u2713 project untrusted; restart to skip project resources",
                       c_success()));
     } else {
-      emit_line(paint("\u2717 " + error, c_error()));
+      emit_line(paint("\u2717 " + saved.error().message, c_error()));
     }
     command_handled = true;
     return;
