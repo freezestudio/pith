@@ -232,6 +232,9 @@ pith_add_module(pith_rpc STATIC
 pith_add_module(pith_tui STATIC
   SOURCES
     src/tui/app.cpp
+    src/tui/app_helpers.cpp
+    src/tui/app_input.cpp
+    src/tui/app_pickers.cpp
     src/tui/clipboard.cpp
     src/tui/completion.cpp
     src/tui/external_editor.cpp
