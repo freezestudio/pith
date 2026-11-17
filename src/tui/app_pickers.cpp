@@ -326,9 +326,9 @@ void App::suspend() {
   }
   enable_keyboard_protocol(false);
   if (fullscreen_) {
-    if (!fullscreen_images_.empty()) {
+    if (!transcript_.images().empty()) {
       std::cout << kitty_delete_all_sequence();
-      for (auto& image : fullscreen_images_) {
+      for (auto& image : transcript_.images()) {
         image.transmitted = false;
       }
     }

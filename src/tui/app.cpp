@@ -717,30 +717,29 @@ void App::draw_footer() {
 }
 
 void App::append_fullscreen(std::string_view text) {
-  append_transcript(fullscreen_lines_, fullscreen_pending_, text, kMaxTranscriptLines,
-                    prompt_lines_, tool_stream_start_line_);
-  at_line_start_ = fullscreen_pending_.empty();
+  transcript_.append(text, kMaxTranscriptLines, tool_stream_start_line_);
+  at_line_start_ = transcript_.pending().empty();
 }
 
 void App::scroll_fullscreen(int lines) {
   if (!fullscreen_) {
     return;
   }
-  clamp_scroll(scroll_offset_, lines, fullscreen_lines_.size());
+  transcript_.scroll(lines);
 }
 
-void App::adjust_prompt_lines(std::size_t erased) { pi::tui::adjust_prompt_lines(prompt_lines_, erased); }
+void App::adjust_prompt_lines(std::size_t erased) { transcript_.adjust_prompt_lines(erased); }
 
 void App::jump_prompt(int direction) {
-  if (!fullscreen_ || prompt_lines_.empty()) {
+  if (!fullscreen_ || transcript_.prompt_lines().empty()) {
     emit_line(paint("\u00b7 没有用户消息可跳转", c_dim()));
     ensure_blank_line();
     return;
   }
-  const std::size_t top = viewport_start_;
+  const std::size_t top = transcript_.viewport_start();
   std::size_t target = top;
   if (direction < 0) {
-    for (const std::size_t line : prompt_lines_) {
+    for (const std::size_t line : transcript_.prompt_lines()) {
       if (line < top) {
         target = line;
       } else {
@@ -748,11 +747,11 @@ void App::jump_prompt(int direction) {
       }
     }
     if (target == top) {
-      target = prompt_lines_.front();
+      target = transcript_.prompt_lines().front();
     }
   } else {
     bool found = false;
-    for (const std::size_t line : prompt_lines_) {
+    for (const std::size_t line : transcript_.prompt_lines()) {
       if (line > top) {
         target = line;
         found = true;
@@ -760,14 +759,14 @@ void App::jump_prompt(int direction) {
       }
     }
     if (!found) {
-      target = prompt_lines_.back();
+      target = transcript_.prompt_lines().back();
     }
   }
-  const std::size_t total = fullscreen_lines_.size();
-  const std::size_t viewport = viewport_height_ > 0 ? viewport_height_ : terminal_height();
+  const std::size_t total = transcript_.lines().size();
+  const std::size_t viewport = transcript_.viewport_height() > 0 ? transcript_.viewport_height() : terminal_height();
   const std::size_t max_offset = total > viewport ? total - viewport : 0;
   const std::size_t clamped = std::min(target, max_offset);
-  scroll_offset_ = total > viewport ? total - viewport - clamped : 0;
+  transcript_.scroll_offset() = total > viewport ? total - viewport - clamped : 0;
   render_fullscreen();
 }
 
@@ -783,30 +782,30 @@ void App::render_fullscreen() {
   const std::size_t viewport = height > footer_height ? height - footer_height : 0;
   footer_top_row_ = viewport + 1;
 
-  const bool has_pending = !fullscreen_pending_.empty();
-  const std::size_t total = fullscreen_lines_.size() + (has_pending ? 1 : 0);
+  const bool has_pending = !transcript_.pending().empty();
+  const std::size_t total = transcript_.lines().size() + (has_pending ? 1 : 0);
   const std::size_t max_offset = total > viewport ? total - viewport : 0;
-  if (scroll_offset_ > max_offset) {
-    scroll_offset_ = max_offset;
+  if (transcript_.scroll_offset() > max_offset) {
+    transcript_.scroll_offset() = max_offset;
   }
-  const std::size_t start = total > viewport ? total - viewport - scroll_offset_ : 0;
-  viewport_start_ = start;
-  viewport_height_ = viewport;
+  const std::size_t start = total > viewport ? total - viewport - transcript_.scroll_offset() : 0;
+  transcript_.viewport_start() = start;
+  transcript_.viewport_height() = viewport;
 
   std::cout << "\x1b[?25l";
-  if (!fullscreen_images_.empty()) {
+  if (!transcript_.images().empty()) {
     std::cout << kitty_delete_all_sequence();
-    for (auto& image : fullscreen_images_) {
+    for (auto& image : transcript_.images()) {
       image.transmitted = false;
     }
   }
   for (std::size_t row = 0; row < viewport; ++row) {
     const std::size_t index = start + row;
     std::string_view line;
-    if (index < fullscreen_lines_.size()) {
-      line = fullscreen_lines_[index];
-    } else if (index == fullscreen_lines_.size() && has_pending) {
-      line = fullscreen_pending_;
+    if (index < transcript_.lines().size()) {
+      line = transcript_.lines()[index];
+    } else if (index == transcript_.lines().size() && has_pending) {
+      line = transcript_.pending();
     }
     std::string rendered{line};
     if (selection_.active) {
@@ -851,10 +850,10 @@ void App::render_fullscreen() {
     }
     std::cout << "\x1b[?7h";
   }
-  if (!fullscreen_images_.empty() && viewport > 0) {
+  if (!transcript_.images().empty() && viewport > 0) {
     const std::size_t image_width =
         std::min<std::size_t>(40, width > 2 ? width - 2 : 1);
-    for (auto& image : fullscreen_images_) {
+    for (auto& image : transcript_.images()) {
       if (image.start_line >= start + viewport ||
           image.start_line + image.height <= start) {
         continue;
@@ -1129,7 +1128,7 @@ void App::submit() {
   }
   std::string text = editor_.take();
   completion_ = CompletionState{};
-  scroll_offset_ = 0;
+  transcript_.scroll_offset() = 0;
   const std::string command = trim_copy(text);
   if (command == "/exit" || command == "/quit") {
     quit_ = true;
@@ -1151,13 +1150,13 @@ void App::submit() {
     echoed.push_back('\n');
     echo_start = newline + 1;
   }
-  const std::size_t prompt_line = fullscreen_ ? fullscreen_lines_.size() : 0;
+  const std::size_t prompt_line = fullscreen_ ? transcript_.lines().size() : 0;
   emit_line(echoed);
   if (fullscreen_) {
-    prompt_lines_.push_back(prompt_line);
-    if (prompt_lines_.size() > 500) {
-      prompt_lines_.erase(prompt_lines_.begin(),
-                          prompt_lines_.begin() + static_cast<std::ptrdiff_t>(prompt_lines_.size() - 500));
+    transcript_.prompt_lines().push_back(prompt_line);
+    if (transcript_.prompt_lines().size() > 500) {
+      transcript_.prompt_lines().erase(transcript_.prompt_lines().begin(),
+                          transcript_.prompt_lines().begin() + static_cast<std::ptrdiff_t>(transcript_.prompt_lines().size() - 500));
     }
   }
   for (const auto& image : pending_images_) {
@@ -1193,16 +1192,16 @@ void App::submit() {
       }
       FullscreenImage block;
       block.height = 10;
-      block.id = next_image_id_++;
+      block.id = transcript_.next_image_id()++;
       block.base64 = data;
       {
         std::lock_guard lock(io_);
-        block.start_line = fullscreen_lines_.size();
+        block.start_line = transcript_.lines().size();
         for (std::size_t row = 0; row < block.height; ++row) {
-          fullscreen_lines_.emplace_back();
+          transcript_.lines().emplace_back();
         }
       }
-      fullscreen_images_.push_back(std::move(block));
+      transcript_.images().push_back(std::move(block));
     }
     render_fullscreen();
   }
@@ -1831,7 +1830,7 @@ void App::render_event(const agent::AgentEvent& event) {
     ensure_newline();
     const std::string header = format_tool_header(event.tool_name, event.tool_arguments);
     emit_line(" " + clip(one_line(header), usable_width() > 2 ? usable_width() - 2 : 40));
-    tool_stream_start_line_ = fullscreen_ ? fullscreen_lines_.size() : 0;
+    tool_stream_start_line_ = fullscreen_ ? transcript_.lines().size() : 0;
     break;
   }
   case Kind::ToolUpdate: {
@@ -1908,18 +1907,18 @@ void App::render_event(const agent::AgentEvent& event) {
           painted.push_back(paint(line, color));
         }
         last_tool_output_.start_line = tool_stream_start_line_;
-        const std::size_t end = fullscreen_lines_.size();
+        const std::size_t end = transcript_.lines().size();
         last_tool_output_.collapsed_lines = painted;
         if (!tools_expanded_) {
           // 流式结束后折叠为预览（与 pi 一致）；完整输出仍保留在 text 中。
           if (last_tool_output_.start_line <= end) {
             std::lock_guard lock(io_);
-            fullscreen_lines_.erase(
-                fullscreen_lines_.begin() +
+            transcript_.lines().erase(
+                transcript_.lines().begin() +
                     static_cast<std::ptrdiff_t>(last_tool_output_.start_line),
-                fullscreen_lines_.begin() + static_cast<std::ptrdiff_t>(end));
-            fullscreen_lines_.insert(
-                fullscreen_lines_.begin() +
+                transcript_.lines().begin() + static_cast<std::ptrdiff_t>(end));
+            transcript_.lines().insert(
+                transcript_.lines().begin() +
                     static_cast<std::ptrdiff_t>(last_tool_output_.start_line),
                 painted.begin(), painted.end());
           }
@@ -1977,16 +1976,16 @@ void App::render_event(const agent::AgentEvent& event) {
       if (fullscreen_) {
         {
           std::lock_guard lock(io_);
-          const std::size_t start = fullscreen_lines_.size();
+          const std::size_t start = transcript_.lines().size();
           last_tool_output_.collapsed_lines = painted;
           for (auto& line : painted) {
-            fullscreen_lines_.push_back(std::move(line));
+            transcript_.lines().push_back(std::move(line));
           }
           std::size_t erased = 0;
-          if (fullscreen_lines_.size() > kMaxTranscriptLines) {
-            erased = fullscreen_lines_.size() - kMaxTranscriptLines;
-            fullscreen_lines_.erase(fullscreen_lines_.begin(),
-                                    fullscreen_lines_.begin() +
+          if (transcript_.lines().size() > kMaxTranscriptLines) {
+            erased = transcript_.lines().size() - kMaxTranscriptLines;
+            transcript_.lines().erase(transcript_.lines().begin(),
+                                    transcript_.lines().begin() +
                                         static_cast<std::ptrdiff_t>(erased));
           }
           last_tool_output_.start_line = start > erased ? start - erased : 0;
@@ -2025,16 +2024,16 @@ void App::render_event(const agent::AgentEvent& event) {
       }
       {
         std::lock_guard lock(io_);
-        const std::size_t start = fullscreen_lines_.size();
+        const std::size_t start = transcript_.lines().size();
         last_tool_output_.collapsed_lines = painted;
         for (auto& line : painted) {
-          fullscreen_lines_.push_back(std::move(line));
+          transcript_.lines().push_back(std::move(line));
         }
         std::size_t erased = 0;
-        if (fullscreen_lines_.size() > kMaxTranscriptLines) {
-          erased = fullscreen_lines_.size() - kMaxTranscriptLines;
-          fullscreen_lines_.erase(fullscreen_lines_.begin(),
-                                  fullscreen_lines_.begin() + static_cast<std::ptrdiff_t>(erased));
+        if (transcript_.lines().size() > kMaxTranscriptLines) {
+          erased = transcript_.lines().size() - kMaxTranscriptLines;
+          transcript_.lines().erase(transcript_.lines().begin(),
+                                  transcript_.lines().begin() + static_cast<std::ptrdiff_t>(erased));
         }
         last_tool_output_.start_line = start > erased ? start - erased : 0;
         last_tool_output_.line_count = last_tool_output_.collapsed_lines.size();
@@ -2231,9 +2230,9 @@ int App::run() {
     }
     std::cout << "\x1b[?2004l" << std::flush;
   } else {
-    if (!fullscreen_images_.empty()) {
+    if (!transcript_.images().empty()) {
       std::cout << kitty_delete_all_sequence();
-      for (auto& image : fullscreen_images_) {
+      for (auto& image : transcript_.images()) {
         image.transmitted = false;
       }
     }

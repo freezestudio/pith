@@ -61,4 +61,16 @@ void clamp_scroll(std::size_t& offset, int delta, std::size_t max_offset) {
   }
 }
 
+TranscriptTrim TranscriptModel::append(std::string_view text, std::size_t max_lines,
+                                       std::size_t& tool_stream_start_line) {
+  return append_transcript(lines_, pending_, text, max_lines, prompt_lines_,
+                           tool_stream_start_line);
+}
+
+void TranscriptModel::scroll(int delta) { clamp_scroll(scroll_offset_, delta, lines_.size()); }
+
+void TranscriptModel::adjust_prompt_lines(std::size_t erased) {
+  pi::tui::adjust_prompt_lines(prompt_lines_, erased);
+}
+
 } // namespace pi::tui

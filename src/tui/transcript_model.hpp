@@ -4,6 +4,8 @@
 //
 // 不依赖 App/终端，便于单测；渲染仍由 frontend/tui 负责。
 
+#include "tui/view_state.hpp"
+
 #include <cstddef>
 #include <string>
 #include <string_view>
@@ -27,5 +29,43 @@ void adjust_prompt_lines(std::vector<std::size_t>& prompt_lines, std::size_t era
 
 // 滚动偏移钳制到 [0, max]。
 void clamp_scroll(std::size_t& offset, int delta, std::size_t max_offset);
+
+// fullscreen transcript 状态。
+class TranscriptModel {
+public:
+  [[nodiscard]] std::vector<std::string>& lines() noexcept { return lines_; }
+  [[nodiscard]] const std::vector<std::string>& lines() const noexcept { return lines_; }
+  [[nodiscard]] std::string& pending() noexcept { return pending_; }
+  [[nodiscard]] const std::string& pending() const noexcept { return pending_; }
+  [[nodiscard]] std::vector<FullscreenImage>& images() noexcept { return images_; }
+  [[nodiscard]] const std::vector<FullscreenImage>& images() const noexcept { return images_; }
+  [[nodiscard]] int& next_image_id() noexcept { return next_image_id_; }
+  [[nodiscard]] std::size_t& scroll_offset() noexcept { return scroll_offset_; }
+  [[nodiscard]] std::size_t scroll_offset() const noexcept { return scroll_offset_; }
+  [[nodiscard]] std::vector<std::size_t>& prompt_lines() noexcept { return prompt_lines_; }
+  [[nodiscard]] const std::vector<std::size_t>& prompt_lines() const noexcept {
+    return prompt_lines_;
+  }
+  [[nodiscard]] std::size_t& viewport_start() noexcept { return viewport_start_; }
+  [[nodiscard]] std::size_t viewport_start() const noexcept { return viewport_start_; }
+  [[nodiscard]] std::size_t& viewport_height() noexcept { return viewport_height_; }
+  [[nodiscard]] std::size_t viewport_height() const noexcept { return viewport_height_; }
+
+  TranscriptTrim append(std::string_view text, std::size_t max_lines,
+                        std::size_t& tool_stream_start_line);
+  void scroll(int delta);
+  void adjust_prompt_lines(std::size_t erased);
+  void mark_prompt() { prompt_lines_.push_back(lines_.size()); }
+
+private:
+  std::vector<std::string> lines_;
+  std::string pending_;
+  std::vector<FullscreenImage> images_;
+  int next_image_id_ = 1;
+  std::size_t scroll_offset_ = 0;
+  std::vector<std::size_t> prompt_lines_;
+  std::size_t viewport_start_ = 0;
+  std::size_t viewport_height_ = 0;
+};
 
 } // namespace pi::tui

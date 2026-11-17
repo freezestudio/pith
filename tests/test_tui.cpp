@@ -933,6 +933,16 @@ void test_transcript_model() {
   check(offset == 2, "transcript: 滚动上限");
   pi::tui::clamp_scroll(offset, -10, 2);
   check(offset == 0, "transcript: 滚动下限");
+
+  pi::tui::TranscriptModel model;
+  std::size_t model_tool_start = 0;
+  model.append("x\ny\n", 10, model_tool_start);
+  model.mark_prompt();
+  check(model.lines().size() == 2 && model.prompt_lines().size() == 1 &&
+            model.prompt_lines()[0] == 2,
+        "transcript: model 追加与 prompt 标记");
+  model.scroll(10);
+  check(model.scroll_offset() == 2, "transcript: model 滚动");
 }
 
 void test_picker_helpers() {

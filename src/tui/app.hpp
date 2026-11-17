@@ -17,6 +17,7 @@
 #include "tui/terminal.hpp"
 #include "tui/theme.hpp"
 #include "tui/pickers.hpp"
+#include "tui/transcript_model.hpp"
 #include "tui/view_state.hpp"
 
 #include <atomic>
@@ -229,15 +230,7 @@ private:
   std::chrono::steady_clock::time_point last_escape_{};
   bool last_escape_valid_ = false;
   std::size_t footer_rule_width_ = 0;
-  std::vector<std::string> fullscreen_lines_;
-  std::string fullscreen_pending_;
-  std::vector<FullscreenImage> fullscreen_images_;
-  int next_image_id_ = 1;
-  std::size_t scroll_offset_ = 0;
-  // 用户消息在 fullscreen transcript 中的起始行；用于 prompt 跳转。
-  std::vector<std::size_t> prompt_lines_;
-  std::size_t viewport_start_ = 0;
-  std::size_t viewport_height_ = 0;
+  TranscriptModel transcript_;
   LastToolOutput last_tool_output_;
   // fullscreen 下记录所有工具块，供 Ctrl+O 全局展开/折叠。
   std::vector<LastToolOutput> tool_blocks_;

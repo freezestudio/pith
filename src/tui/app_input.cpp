@@ -513,12 +513,12 @@ void App::handle_idle_key(const Key& key) {
     }
   } else if (match("tui.altScreen.top")) {
     if (fullscreen_) {
-      scroll_offset_ = fullscreen_lines_.size();
+      transcript_.scroll_offset() = transcript_.lines().size();
       render_fullscreen();
     }
   } else if (match("tui.altScreen.bottom")) {
     if (fullscreen_) {
-      scroll_offset_ = 0;
+      transcript_.scroll_offset() = 0;
       render_fullscreen();
     }
   } else if (match("tui.altScreen.lineUp")) {
@@ -699,9 +699,9 @@ void App::open_external_editor() {
   enable_keyboard_protocol(false);
   if (fullscreen_) {
     std::lock_guard lock(io_);
-    if (!fullscreen_images_.empty()) {
+    if (!transcript_.images().empty()) {
       std::cout << kitty_delete_all_sequence();
-      for (auto& image : fullscreen_images_) {
+      for (auto& image : transcript_.images()) {
         image.transmitted = false;
       }
     }
@@ -751,10 +751,10 @@ void App::apply_tool_expansion(bool expanded) {
       continue;
     }
     const std::size_t start = block.start_line + delta;
-    if (start > fullscreen_lines_.size()) {
+    if (start > transcript_.lines().size()) {
       continue;
     }
-    const std::size_t end = std::min(start + block.line_count, fullscreen_lines_.size());
+    const std::size_t end = std::min(start + block.line_count, transcript_.lines().size());
     std::vector<std::string> replacement;
     if (expanded) {
       std::vector<std::string> raw;
@@ -785,9 +785,9 @@ void App::apply_tool_expansion(bool expanded) {
 
     {
       std::lock_guard lock(io_);
-      fullscreen_lines_.erase(fullscreen_lines_.begin() + static_cast<std::ptrdiff_t>(start),
-                              fullscreen_lines_.begin() + static_cast<std::ptrdiff_t>(end));
-      fullscreen_lines_.insert(fullscreen_lines_.begin() + static_cast<std::ptrdiff_t>(start),
+      transcript_.lines().erase(transcript_.lines().begin() + static_cast<std::ptrdiff_t>(start),
+                              transcript_.lines().begin() + static_cast<std::ptrdiff_t>(end));
+      transcript_.lines().insert(transcript_.lines().begin() + static_cast<std::ptrdiff_t>(start),
                                replacement.begin(), replacement.end());
     }
     delta += replacement.size() - (end - start);
@@ -809,10 +809,10 @@ void App::apply_tool_expansion(bool expanded) {
 
   {
     std::lock_guard lock(io_);
-    if (fullscreen_lines_.size() > kMaxTranscriptLines) {
-      const std::size_t erased = fullscreen_lines_.size() - kMaxTranscriptLines;
-      fullscreen_lines_.erase(fullscreen_lines_.begin(),
-                              fullscreen_lines_.begin() + static_cast<std::ptrdiff_t>(erased));
+    if (transcript_.lines().size() > kMaxTranscriptLines) {
+      const std::size_t erased = transcript_.lines().size() - kMaxTranscriptLines;
+      transcript_.lines().erase(transcript_.lines().begin(),
+                              transcript_.lines().begin() + static_cast<std::ptrdiff_t>(erased));
       for (auto& block : tool_blocks_) {
         if (block.start_line >= erased) {
           block.start_line -= erased;
@@ -871,13 +871,13 @@ bool App::toggle_tool_block_at(std::size_t line) {
     }
     const bool expanded = !block.expanded;
     std::vector<std::string> replacement = tool_block_lines(index, expanded);
-    const std::size_t start = std::min(block.start_line, fullscreen_lines_.size());
-    const std::size_t end = std::min(start + block.line_count, fullscreen_lines_.size());
+    const std::size_t start = std::min(block.start_line, transcript_.lines().size());
+    const std::size_t end = std::min(start + block.line_count, transcript_.lines().size());
     {
       std::lock_guard lock(io_);
-      fullscreen_lines_.erase(fullscreen_lines_.begin() + static_cast<std::ptrdiff_t>(start),
-                              fullscreen_lines_.begin() + static_cast<std::ptrdiff_t>(end));
-      fullscreen_lines_.insert(fullscreen_lines_.begin() + static_cast<std::ptrdiff_t>(start),
+      transcript_.lines().erase(transcript_.lines().begin() + static_cast<std::ptrdiff_t>(start),
+                              transcript_.lines().begin() + static_cast<std::ptrdiff_t>(end));
+      transcript_.lines().insert(transcript_.lines().begin() + static_cast<std::ptrdiff_t>(start),
                                replacement.begin(), replacement.end());
     }
     const auto delta = static_cast<long long>(replacement.size()) -
@@ -896,7 +896,7 @@ bool App::toggle_tool_block_at(std::size_t line) {
     for (std::size_t i = index + 1; i < tool_blocks_.size(); ++i) {
       tool_blocks_[i].start_line = shift(tool_blocks_[i].start_line);
     }
-    for (auto& prompt : prompt_lines_) {
+    for (auto& prompt : transcript_.prompt_lines()) {
       if (prompt >= end) {
         prompt = shift(prompt);
       }
@@ -905,11 +905,11 @@ bool App::toggle_tool_block_at(std::size_t line) {
       tool_stream_start_line_ = shift(tool_stream_start_line_);
     }
 
-    if (fullscreen_lines_.size() > kMaxTranscriptLines) {
-      const std::size_t erased = fullscreen_lines_.size() - kMaxTranscriptLines;
+    if (transcript_.lines().size() > kMaxTranscriptLines) {
+      const std::size_t erased = transcript_.lines().size() - kMaxTranscriptLines;
       std::lock_guard lock(io_);
-      fullscreen_lines_.erase(fullscreen_lines_.begin(),
-                              fullscreen_lines_.begin() + static_cast<std::ptrdiff_t>(erased));
+      transcript_.lines().erase(transcript_.lines().begin(),
+                              transcript_.lines().begin() + static_cast<std::ptrdiff_t>(erased));
       for (auto& other : tool_blocks_) {
         if (other.start_line >= erased) {
           other.start_line -= erased;
@@ -981,18 +981,18 @@ void App::toggle_tool_output() {  if (!last_tool_output_.valid && tool_blocks_.e
 
   {
     std::lock_guard lock(io_);
-    std::size_t start = std::min(last_tool_output_.start_line, fullscreen_lines_.size());
+    std::size_t start = std::min(last_tool_output_.start_line, transcript_.lines().size());
     const std::size_t end =
-        std::min(start + last_tool_output_.line_count, fullscreen_lines_.size());
-    fullscreen_lines_.erase(fullscreen_lines_.begin() + static_cast<std::ptrdiff_t>(start),
-                            fullscreen_lines_.begin() + static_cast<std::ptrdiff_t>(end));
-    fullscreen_lines_.insert(fullscreen_lines_.begin() + static_cast<std::ptrdiff_t>(start),
+        std::min(start + last_tool_output_.line_count, transcript_.lines().size());
+    transcript_.lines().erase(transcript_.lines().begin() + static_cast<std::ptrdiff_t>(start),
+                            transcript_.lines().begin() + static_cast<std::ptrdiff_t>(end));
+    transcript_.lines().insert(transcript_.lines().begin() + static_cast<std::ptrdiff_t>(start),
                              block.begin(), block.end());
     std::size_t erased = 0;
-    if (fullscreen_lines_.size() > kMaxTranscriptLines) {
-      erased = fullscreen_lines_.size() - kMaxTranscriptLines;
-      fullscreen_lines_.erase(fullscreen_lines_.begin(),
-                              fullscreen_lines_.begin() + static_cast<std::ptrdiff_t>(erased));
+    if (transcript_.lines().size() > kMaxTranscriptLines) {
+      erased = transcript_.lines().size() - kMaxTranscriptLines;
+      transcript_.lines().erase(transcript_.lines().begin(),
+                              transcript_.lines().begin() + static_cast<std::ptrdiff_t>(erased));
     }
     last_tool_output_.start_line = start > erased ? start - erased : 0;
     last_tool_output_.line_count = block.size();
@@ -1015,10 +1015,10 @@ std::string App::selected_text() const {
   }
   std::string out;
   for (std::size_t line = start_line; line <= end_line; ++line) {
-    if (line >= fullscreen_lines_.size()) {
+    if (line >= transcript_.lines().size()) {
       break;
     }
-    const std::string plain = strip_ansi(fullscreen_lines_[line]);
+    const std::string plain = strip_ansi(transcript_.lines()[line]);
     const std::size_t begin = line == start_line ? start_col : 0;
     const std::size_t end = line == end_line ? end_col + 1 : plain.size() * 2;
     if (!out.empty()) {
@@ -1085,8 +1085,8 @@ void App::handle_mouse(const MouseEvent& event) {
   if (button != 0) {
     if (button == 32 && selection_.dragging) {
       if (event.y > 0 && static_cast<std::size_t>(event.y) < footer_top_row_) {
-        const std::size_t line = viewport_start_ + static_cast<std::size_t>(event.y) - 1;
-        selection_.end_line = std::min(line, fullscreen_lines_.size());
+        const std::size_t line = transcript_.viewport_start() + static_cast<std::size_t>(event.y) - 1;
+        selection_.end_line = std::min(line, transcript_.lines().size());
         selection_.end_col = event.x > 0 ? static_cast<std::size_t>(event.x - 1) : 0;
         render_fullscreen();
       }
@@ -1097,7 +1097,7 @@ void App::handle_mouse(const MouseEvent& event) {
   const bool in_content =
       event.y > 0 && static_cast<std::size_t>(event.y) < footer_top_row_;
   const std::size_t content_line =
-      in_content ? viewport_start_ + static_cast<std::size_t>(event.y) - 1 : 0;
+      in_content ? transcript_.viewport_start() + static_cast<std::size_t>(event.y) - 1 : 0;
   const std::size_t content_col = event.x > 0 ? static_cast<std::size_t>(event.x - 1) : 0;
 
   FooterHit hit;
@@ -1111,7 +1111,7 @@ void App::handle_mouse(const MouseEvent& event) {
       selection_ = Selection{};
       selection_.active = true;
       selection_.dragging = true;
-      selection_.start_line = std::min(content_line, fullscreen_lines_.size());
+      selection_.start_line = std::min(content_line, transcript_.lines().size());
       selection_.start_col = content_col;
       selection_.end_line = selection_.start_line;
       selection_.end_col = selection_.start_col;
@@ -1161,8 +1161,8 @@ void App::handle_mouse(const MouseEvent& event) {
       return;
     }
     selection_.active = false;
-    if (!toggle_tool_block_at(line) && scroll_offset_ > 0) {
-      scroll_offset_ = 0;
+    if (!toggle_tool_block_at(line) && transcript_.scroll_offset() > 0) {
+      transcript_.scroll_offset() = 0;
       render_fullscreen();
     }
     return;
@@ -1304,7 +1304,7 @@ void App::close_search() {
 }
 
 void App::update_search() {
-  search_.matches = search_transcript(fullscreen_lines_, search_.query);
+  search_.matches = search_transcript(transcript_.lines(), search_.query);
   if (search_.matches.empty()) {
     search_.selected = 0;
   } else if (search_.selected >= search_.matches.size()) {
@@ -1314,7 +1314,7 @@ void App::update_search() {
 
 void App::jump_to_search() {
   if (search_.matches.empty()) {
-    scroll_offset_ = 0;
+    transcript_.scroll_offset() = 0;
     return;
   }
   const std::size_t line = search_.matches[search_.selected].line;
@@ -1322,11 +1322,11 @@ void App::jump_to_search() {
   // footer 行数：两条分隔线 + 查询行 + 最多 6 条结果 + cwd + status。
   const std::size_t footer_height = 4 + std::min<std::size_t>(search_.matches.size(), 6) + 1;
   const std::size_t viewport = height > footer_height ? height - footer_height : 1;
-  const std::size_t total = fullscreen_lines_.size();
+  const std::size_t total = transcript_.lines().size();
   const std::size_t max_start = total > viewport ? total - viewport : 0;
   std::size_t start = line > viewport / 2 ? line - viewport / 2 : 0;
   start = std::min(start, max_start);
-  scroll_offset_ = max_start > start ? max_start - start : 0;
+  transcript_.scroll_offset() = max_start > start ? max_start - start : 0;
 }
 
 void App::move_search(int delta) {
@@ -1635,12 +1635,12 @@ void App::handle_steering_key(const Key& key) {
     }
   } else if (match("tui.altScreen.top")) {
     if (fullscreen_) {
-      scroll_offset_ = fullscreen_lines_.size();
+      transcript_.scroll_offset() = transcript_.lines().size();
       render_fullscreen();
     }
   } else if (match("tui.altScreen.bottom")) {
     if (fullscreen_) {
-      scroll_offset_ = 0;
+      transcript_.scroll_offset() = 0;
       render_fullscreen();
     }
   } else if (match("tui.altScreen.lineUp")) {
