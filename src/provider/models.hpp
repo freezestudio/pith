@@ -39,11 +39,14 @@ struct ModelResolveResult {
   const ModelInfo* model = nullptr;
   // --model 的 :thinking 后缀。
   std::string thinking_level;
+  // 虚拟模型声明的 fallback 链。
+  std::vector<const ModelInfo*> fallbacks;
 };
 
 struct VirtualModel {
   std::string model;
   std::string thinking;
+  std::vector<std::string> fallbacks;
 };
 
 class ModelRegistry {

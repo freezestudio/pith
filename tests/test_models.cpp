@@ -43,7 +43,8 @@ void test_models() {
   const auto agent = dir.path / "agent";
   write_file(agent / "models.json", R"json({
     "virtualModels": {
-      "fast": {"model": "groq/llama-3.3-70b-versatile", "thinking": "low"},
+      "fast": {"model": "groq/llama-3.3-70b-versatile", "thinking": "low",
+               "fallbacks": ["ollama/llama3.1:8b"]},
       "smart": {"model": "anthropic/claude-sonnet-4-5", "thinking": "high"}
     },
     "providers": {
@@ -80,6 +81,8 @@ void test_models() {
   check(fast.model != nullptr && fast.model->provider == "groq" &&
             fast.thinking_level == "low",
         "models: 虚拟模型别名");
+  check(fast.fallbacks.size() == 1 && fast.fallbacks[0]->provider == "ollama",
+        "models: 虚拟模型 fallback");
 
   const auto groq = registry.resolve("groq/llama-3.3-70b-versatile", "");
   check(groq.model != nullptr && groq.model->context_window == 128'000,

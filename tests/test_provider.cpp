@@ -24,6 +24,7 @@
 #include <mutex>
 #include <string>
 #include <string_view>
+#include <stdexcept>
 #include <thread>
 #include <vector>
 
@@ -798,6 +799,17 @@ private:
   std::string text_;
 };
 
+class FailingProvider final : public pi::provider::Provider {
+public:
+  [[nodiscard]] pi::provider::Api api() const noexcept override {
+    return pi::provider::Api::OpenAiCompletions;
+  }
+  pi::provider::ChatResult chat(const ChatRequest&, const pi::provider::EventCallback&,
+                                const std::atomic_bool*) override {
+    throw std::runtime_error("provider down");
+  }
+};
+
 void test_relay_provider() {
   auto first = std::make_shared<FixedProvider>(pi::provider::Api::OpenAiCompletions, "one");
   pi::provider::RelayProvider relay(first);
@@ -808,6 +820,17 @@ void test_relay_provider() {
   relay.set(std::make_shared<FixedProvider>(pi::provider::Api::AnthropicMessages, "two"));
   check(relay.api() == pi::provider::Api::AnthropicMessages, "relay: 切换 api");
   check(relay.chat(request).text == "two", "relay: 切换 provider");
+
+  std::size_t fallback_index = 0;
+  std::string fallback_reason;
+  relay.set_fallback_callback([&](std::size_t index, const std::string& reason) {
+    fallback_index = index;
+    fallback_reason = reason;
+  });
+  relay.set_chain({std::make_shared<FailingProvider>(),
+                   std::make_shared<FixedProvider>(pi::provider::Api::OpenAiCompletions, "三")});
+  check(relay.chat(request).text == "三", "relay: fallback 链");
+  check(fallback_index == 1 && fallback_reason == "provider down", "relay: fallback 回调");
 }
 
 std::string be32(std::uint32_t value) {

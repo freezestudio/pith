@@ -172,9 +172,14 @@ struct ProviderBuild {
 };
 
 Result<ProviderBuild> prepare_provider(const Options& options, const provider::ModelInfo& model,
-                                       const std::filesystem::path& agent_dir) {
+                                       const std::filesystem::path& agent_dir,
+                                       bool allow_overrides = true) {
   ProviderBuild out;
-  const std::string api = canonical_api(options.api_set ? options.api : model.api);
+  // fallback 模型不应继承主模型的 --api/--api-key/--base-url 覆盖。
+  const bool api_override = allow_overrides && options.api_set;
+  const bool key_override = allow_overrides && options.api_key_set;
+  const bool base_override = allow_overrides && options.base_url_set;
+  const std::string api = canonical_api(api_override ? options.api : model.api);
   out.api_name = api;
 
   if (api == "anthropic-messages") {
@@ -197,7 +202,7 @@ Result<ProviderBuild> prepare_provider(const Options& options, const provider::M
   std::string api_key;
   std::optional<AuthCredential> auth_credential;
   if (!uses_aws) {
-    api_key = options.api_key_set ? options.api_key : model.api_key;
+    api_key = key_override ? options.api_key : model.api_key;
   }
   if (!uses_aws && api_key.empty()) {
     auth_credential = resolve_auth_credential(agent_dir, model.provider);
@@ -220,7 +225,7 @@ Result<ProviderBuild> prepare_provider(const Options& options, const provider::M
         api_key = env;
       }
     }
-    if (api_key.empty() && !options.api_key_set) {
+    if (api_key.empty() && !key_override) {
       if (const char* env = std::getenv("DEEPSEEK_API_KEY"); env != nullptr && *env != '\0') {
         api_key = env;
       }
@@ -230,7 +235,7 @@ Result<ProviderBuild> prepare_provider(const Options& options, const provider::M
     return fail("缺少 API key（--api-key、models.json、auth.json 或对应环境变量）");
   }
 
-  out.config.base_url = options.base_url_set ? options.base_url : model.base_url;
+  out.config.base_url = base_override ? options.base_url : model.base_url;
   if (out.config.base_url.empty()) {
     out.config.base_url = api == "anthropic-messages" ? "https://api.anthropic.com"
                           : api == "google-generative-ai"
@@ -238,7 +243,7 @@ Result<ProviderBuild> prepare_provider(const Options& options, const provider::M
                           : api == "openai-responses" ? "https://api.openai.com/v1"
                                                       : "https://api.deepseek.com";
   }
-  if (auth_credential && !auth_credential->base_url.empty() && !options.base_url_set) {
+  if (auth_credential && !auth_credential->base_url.empty() && !base_override) {
     out.config.base_url = auth_credential->base_url;
   }
   if (auth_credential && auth_credential->oauth &&
@@ -482,8 +487,21 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
   }
   ProviderBuild& build = *build_result;
   runtime.api = build.api_name;
-  auto inner = provider::make_provider(build.api, std::move(build.config));
-  runtime.provider = std::make_shared<provider::RelayProvider>(std::move(inner));
+  std::vector<std::shared_ptr<provider::Provider>> provider_chain;
+  provider_chain.push_back(provider::make_provider(build.api, std::move(build.config)));
+  for (const auto* fallback : resolved.fallbacks) {
+    auto fallback_build = prepare_provider(options, *fallback, runtime.agent_dir, false);
+    if (!fallback_build) {
+      continue;
+    }
+    provider_chain.push_back(
+        provider::make_provider(fallback_build->api, std::move(fallback_build->config)));
+  }
+  runtime.provider = std::make_shared<provider::RelayProvider>(provider_chain.front());
+  runtime.provider->set_fallback_callback([](std::size_t index, const std::string& reason) {
+    std::fprintf(stderr, "pith: provider 失败（%s），切换到 fallback #%zu\n", reason.c_str(), index);
+  });
+  runtime.provider->set_chain(std::move(provider_chain));
 
   runtime.resources = context::load_resources(
       runtime.agent_dir, runtime.project_dir, options.skill_paths, options.prompt_template_paths,
@@ -825,8 +843,17 @@ Result<provider::ModelInfo> Runtime::switch_model(const std::string& pattern,
   }
   ProviderBuild& build = *build_result;
 
-  auto inner = provider::make_provider(build.api, std::move(build.config));
-  provider->set(std::shared_ptr<provider::Provider>(std::move(inner)));
+  std::vector<std::shared_ptr<provider::Provider>> provider_chain;
+  provider_chain.push_back(provider::make_provider(build.api, std::move(build.config)));
+  for (const auto* fallback : resolved.fallbacks) {
+    auto fallback_build = prepare_provider(options, *fallback, agent_dir, false);
+    if (!fallback_build) {
+      continue;
+    }
+    provider_chain.push_back(
+        provider::make_provider(fallback_build->api, std::move(fallback_build->config)));
+  }
+  provider->set_chain(std::move(provider_chain));
   model = *resolved.model;
   api = build.api_name;
 

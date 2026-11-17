@@ -59,7 +59,8 @@
 ```json
 {
   "virtualModels": {
-    "fast": {"model": "groq/llama-3.3-70b-versatile", "thinking": "low"},
+    "fast": {"model": "groq/llama-3.3-70b-versatile", "thinking": "low",
+             "fallbacks": ["ollama/llama3.1:8b"]},
     "smart": {"model": "anthropic/claude-sonnet-4-5", "thinking": "high"}
   }
 }
@@ -68,6 +69,10 @@
 - 别名只解析一层；目标缺失时回退到普通匹配。
 - `thinking` 会覆盖目标模型默认 thinking 级别。
 - 项目 `models.json` 可覆盖用户别名。
+- `fallbacks` 在 provider 失败且尚未产生流式增量时按顺序切换；
+  已输出增量或用户中止时不切换。
+- 切换时向 stderr 打印失败原因与 fallback 序号，便于排查 key/配额问题。
+- fallback 模型不继承主模型的 `--api/--api-key/--base-url` 覆盖。
 
 ### 成本估算
 

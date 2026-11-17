@@ -190,6 +190,14 @@ void apply_provider_file(std::vector<ModelInfo>& models,
       VirtualModel model;
       model.model = string_or(value, "model");
       model.thinking = string_or(value, "thinking");
+      if (const auto fallbacks = value.find("fallbacks");
+          fallbacks != value.end() && fallbacks->is_array()) {
+        for (const auto& fallback : *fallbacks) {
+          if (fallback.is_string()) {
+            model.fallbacks.push_back(fallback.get<std::string>());
+          }
+        }
+      }
       if (!name.empty() && !model.model.empty()) {
         virtual_models[lowercase(name)] = std::move(model);
       }
@@ -323,6 +331,12 @@ ModelResolveResult ModelRegistry::resolve_impl(const std::string& pattern,
       if (target.model != nullptr) {
         if (!alias->second.thinking.empty()) {
           target.thinking_level = alias->second.thinking;
+        }
+        for (const auto& fallback : alias->second.fallbacks) {
+          ModelResolveResult resolved = resolve_impl(fallback, "", 1);
+          if (resolved.model != nullptr) {
+            target.fallbacks.push_back(resolved.model);
+          }
         }
         return target;
       }
