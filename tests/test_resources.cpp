@@ -160,10 +160,10 @@ void test_mcp_prompt_expansion() {
 
   std::vector<std::pair<std::string, std::string>> seen;
   resources.expand_mcp_prompt = [&](const pi::context::McpPrompt&,
-                                    const std::vector<std::pair<std::string, std::string>>& args,
-                                    std::string&) -> std::optional<std::string> {
+                                    const std::vector<std::pair<std::string, std::string>>& args)
+      -> pi::Result<std::string> {
     seen = args;
-    return "<mcp>expanded</mcp>";
+    return std::string{"<mcp>expanded</mcp>"};
   };
 
   std::string error;

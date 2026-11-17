@@ -2,6 +2,8 @@
 
 // Skills 与 Prompt Templates：发现、frontmatter 解析、斜杠命令展开。
 
+#include "base/error.hpp"
+
 #include <filesystem>
 #include <functional>
 #include <optional>
@@ -42,9 +44,8 @@ struct McpPrompt {
 };
 
 // 由 runtime 注入：调用 MCP prompts/get，返回可直接发送给模型的文本。
-using McpPromptExpander = std::function<std::optional<std::string>(
-    const McpPrompt& prompt, const std::vector<std::pair<std::string, std::string>>& arguments,
-    std::string& error)>;
+using McpPromptExpander = std::function<Result<std::string>(
+    const McpPrompt& prompt, const std::vector<std::pair<std::string, std::string>>& arguments)>;
 
 struct Resources {
   std::vector<Skill> skills;

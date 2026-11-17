@@ -492,14 +492,19 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
     const std::shared_ptr<mcp::Manager> manager = runtime.mcp;
     runtime.resources.expand_mcp_prompt =
         [manager](const context::McpPrompt& prompt,
-                  const std::vector<std::pair<std::string, std::string>>& arguments,
-                  std::string& error) -> std::optional<std::string> {
-      provider::Json object = provider::Json::object();
-      for (const auto& [name, value] : arguments) {
-        object[name] = value;
-      }
-      return manager->get_prompt(prompt.server, prompt.name, object, error);
-    };
+                  const std::vector<std::pair<std::string, std::string>>& arguments)
+            -> Result<std::string> {
+          provider::Json object = provider::Json::object();
+          for (const auto& [name, value] : arguments) {
+            object[name] = value;
+          }
+          std::string error;
+          auto text = manager->get_prompt(prompt.server, prompt.name, object, error);
+          if (!text) {
+            return fail(std::move(error));
+          }
+          return Result<std::string>{std::move(*text)};
+        };
   }
   for (const auto& warning : warnings) {
     std::fprintf(stderr, "pith: %s\n", warning.c_str());

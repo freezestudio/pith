@@ -501,12 +501,14 @@ std::optional<std::string> expand_input(std::string_view input, const Resources&
       }
       return std::nullopt;
     }
-    std::string call_error;
-    auto text = resources.expand_mcp_prompt(prompt, *arguments, call_error);
-    if (!text && error != nullptr) {
-      *error = std::move(call_error);
+    auto text = resources.expand_mcp_prompt(prompt, *arguments);
+    if (!text) {
+      if (error != nullptr) {
+        *error = text.error().message;
+      }
+      return std::nullopt;
     }
-    return text;
+    return *text;
   }
   return std::nullopt;
 }
