@@ -8,6 +8,7 @@
 #include "context/prompt.hpp"
 #include "session/store.hpp"
 
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -20,5 +21,8 @@ void ensure_selection(session::Session& session, std::string_view provider, std:
 // 首次写入完整 system 消息；已有 system 消息时只追加有变化的 sections/tools。
 void ensure_system_prompt(session::Session& session, const Prompt& prompt,
                           const std::vector<provider::ToolSpec>& tools);
+
+// 会话中已记录为“当前生效”的工具名（用于恢复 deferred 工具激活状态）。
+[[nodiscard]] std::vector<std::string> session_tool_names(const session::Session& session);
 
 } // namespace pi::context

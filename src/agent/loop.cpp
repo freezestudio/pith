@@ -645,6 +645,7 @@ RunResult AgentLoop::run_loop(const AgentEventCallback& on_event) {
   context.abort = &abort_;
   context.sandbox = options_.sandbox;
   context.registry = &tools_;
+  context.on_tools_changed = options_.on_tools_changed;
 
   bool overflow_recovered = false;
 

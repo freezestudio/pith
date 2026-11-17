@@ -254,8 +254,9 @@ public:
 
     std::string text = "Loaded " + std::to_string(candidates.size()) + " tool(s):\n";
     agent::Json loaded = agent::Json::array();
+    bool activated = false;
     for (const auto& candidate : candidates) {
-      registry->activate(candidate.name);
+      activated = registry->activate(candidate.name) || activated;
       loaded.push_back(candidate.name);
       text += "- " + candidate.name + ": " + clip(candidate.description, 240);
       if (!candidate.namespace_name.empty()) {
@@ -264,6 +265,9 @@ public:
       text += '\n';
     }
     text += "They are declared for the next turn.";
+    if (activated && context.on_tools_changed) {
+      context.on_tools_changed();
+    }
     return agent::ToolResult{std::move(text), false, agent::Json{{"loaded", std::move(loaded)}}};
   }
 

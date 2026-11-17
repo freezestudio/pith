@@ -6,6 +6,7 @@
 #include "session/store.hpp"
 #include "tool/builtin.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
@@ -207,6 +208,35 @@ void test_session_entries() {
   check(read_lines(path).size() == 7, "transcript: 变化后幂等");
 }
 
+void test_session_tool_names() {
+  TempDir dir;
+  auto session = pi::session::Session::create(dir.path / "tools.jsonl", dir.path.native());
+
+  PromptOptions options;
+  options.cwd = dir.path;
+  options.agent_dir = dir.path / "agent";
+  options.load_context_files = false;
+  options.tools = pi::context::tool_infos(builtin_specs());
+  const Prompt prompt = pi::context::build_prompt(options);
+
+  const auto specs = builtin_specs();
+  pi::context::ensure_system_prompt(session, prompt,
+                                    std::vector<pi::provider::ToolSpec>{specs[0]});
+  auto names = pi::context::session_tool_names(session);
+  check(names.size() == 1 && names[0] == specs[0].name, "transcript: 单个工具名");
+
+  pi::context::ensure_system_prompt(
+      session, prompt, std::vector<pi::provider::ToolSpec>{specs[0], specs[1]});
+  names = pi::context::session_tool_names(session);
+  check(names.size() == 2, "transcript: 激活后工具名增加");
+  check(std::find(names.begin(), names.end(), specs[1].name) != names.end(),
+        "transcript: 新工具可恢复");
+
+  const auto reloaded = pi::session::Session::load(dir.path / "tools.jsonl");
+  check(pi::context::session_tool_names(reloaded).size() == 2,
+        "transcript: 重载后仍可恢复工具");
+}
+
 class CapturingProvider final : public pi::provider::Provider {
 public:
   [[nodiscard]] pi::provider::Api api() const noexcept override {
@@ -336,6 +366,7 @@ void test_settings_and_trust() {
 int main() {
   test_prompt_build();
   test_session_entries();
+  test_session_tool_names();
   test_loop_skips_system_messages();
   test_settings_and_trust();
 

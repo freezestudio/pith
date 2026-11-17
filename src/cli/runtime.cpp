@@ -531,6 +531,11 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
     runtime.resources.templates.push_back(std::move(tmpl));
   }
 
+  // 恢复上次会话中已激活的 deferred 工具（system.toolsAdded）。
+  for (const auto& name : context::session_tool_names(*runtime.session)) {
+    runtime.tools->activate(name);
+  }
+
   // 所有工具注册完成后再决定是否需要 tool_search。
   if (runtime.tools->has_deferred() && runtime.tools->find("tool_search") == nullptr) {
     runtime.tools->add(tool::make_tool_search(*runtime.tools));
@@ -609,6 +614,10 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
   agent_options.effort = effort;
   agent_options.thinking_level = thinking_level;
   agent_options.max_turns = options.max_turns;
+  agent_options.on_tools_changed = [session = runtime.session.get(),
+                                    tools = runtime.tools.get(), prompt = runtime.prompt]() {
+    context::ensure_system_prompt(*session, prompt, tools->specs());
+  };
   std::string tool_execution = options.tool_execution;
   if (!options.tool_execution_set && runtime.settings.loaded &&
       !runtime.settings.tool_execution.empty()) {

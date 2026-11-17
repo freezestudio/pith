@@ -115,6 +115,8 @@ struct AgentOptions {
   std::function<std::optional<std::string>(const std::string& tool, const Json& args)> before_tool;
   std::function<void(const std::string& tool, const Json& args, const ToolResult& result)>
       after_tool;
+  // 工具集合（active set）变化后回调；由 CLI 用于写入会话 system 补丁。
+  std::function<void()> on_tools_changed;
 };
 
 struct CompactionOutcome {

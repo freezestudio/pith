@@ -94,12 +94,13 @@ Loaded 2 tool(s):
 - 没有 deferred 工具时 `available() == false`，不占用请求。
 - 上限：8（默认）/20（最大）。
 
-### 2.5 会话持久化（MVP 已完成，持久化待补）
+### 2.5 会话持久化（已实现）
 
-MVP：激活只在进程内有效；resume 后模型需要重新 `tool_search`。这与 pi 的
-“工具变更写入 transcript”仍有差距，但不会破坏会话格式。当前实现已覆盖
-`ToolExposure`、active set、`tool_search`、MCP 默认 deferred 与
-`--no-defer-mcp-tools` 回退。
+激活后通过 `ToolContext::on_tools_changed` 回调写入会话 system 补丁
+（`toolsAdded` / `toolsRemoved`，复用 `context::ensure_system_prompt`）。
+启动时 `context::session_tool_names()` 读取当前生效工具并恢复 active 集合，
+因此 resume/fork 后不需要重新搜索；服务器消失的工具会在下一轮作为
+`toolsRemoved` 清理。
 
 第二步：在 session 中写入自定义 entry（或复用 pi 的 tool change entry），
 在加载分支时恢复 active 集合；需要先确认 pi 对未知 entry 的容忍度。
@@ -108,15 +109,16 @@ MVP：激活只在进程内有效；resume 后模型需要重新 `tool_search`�
 
 - `--tools` 显式列出 `mcp__...` 时，运行时把这些工具直接激活，不要求搜索。
 - `--exclude-tools` 优先，被排除的工具不进入注册表。
-- 不提供 `tool_search` 的旧会话/嵌入式调用：注册表可回退为“deferred 视为 direct”，
-  避免工具不可达。计划通过 `ToolRegistry::set_deferral(bool)` 控制，默认开启；
-  `--no-defer-mcp-tools` 可关闭。
+- 不提供 `tool_search` 的旧会话/嵌入式调用：`--no-defer-mcp-tools` 在注册时把 MCP
+  工具直接激活，等价于旧的“全部声明”行为。若 `tool_search` 被过滤而仍有 deferred
+  工具，运行时打印警告，避免静默不可达。
 
 ## 三、测试
 
 - 注册表：Direct 自动激活、Deferred 不激活、activate/has_deferred、retain 重建。
 - tool_search：整名、子串、namespace、中文查询、limit、重复激活、无结果。
-- agent：deferred 工具不在 `request.tools`；搜索后下一轮出现。
+- agent：deferred 工具不在 `request.tools`；搜索后下一轮出现；`on_tools_changed` 回调。
+- transcript：`session_tool_names()` 在重载后恢复激活集合。
 - MCP：fake server 的 MCP 工具默认 deferred、resource 工具保持 direct；`tool_search` 后可调用。
 
 ## 四、验收

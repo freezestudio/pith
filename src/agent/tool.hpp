@@ -64,6 +64,8 @@ struct ToolContext {
   std::filesystem::path cwd;
   const std::atomic_bool* abort = nullptr;
   tool::SandboxConfig sandbox;
+  // 工具集合变化后通知宿主（写入会话的 system.toolsAdded/toolsRemoved）。
+  std::function<void()> on_tools_changed;
   // 供 tool_search 等工具查询/激活未声明的工具；由 agent loop 注入。
   ToolRegistry* registry = nullptr;
 };

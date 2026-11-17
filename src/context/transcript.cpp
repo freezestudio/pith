@@ -181,4 +181,16 @@ void ensure_system_prompt(session::Session& session, const Prompt& prompt,
                         std::move(tools_removed));
 }
 
+std::vector<std::string> session_tool_names(const session::Session& session) {
+  const SystemState state = read_system_state(session);
+  std::vector<std::string> names;
+  names.reserve(state.tools.size());
+  for (const auto& [name, value] : state.tools) {
+    (void)value;
+    names.push_back(name);
+  }
+  std::sort(names.begin(), names.end());
+  return names;
+}
+
 } // namespace pi::context

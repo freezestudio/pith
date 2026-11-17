@@ -766,10 +766,13 @@ void test_tool_search_activation() {
   };
 
   AgentOptions options;
+  bool tools_changed = false;
+  options.on_tools_changed = [&tools_changed] { tools_changed = true; };
   AgentLoop loop(provider, session, tools, options);
   const auto result = loop.run("找一个工具", {});
   check(result.completed, "search: 完成");
   check(provider.requests.size() == 2, "search: 两次请求");
+  check(tools_changed, "search: 工具集合变化回调");
 
   auto names = [](const ChatRequest& request) {
     std::vector<std::string> out;
