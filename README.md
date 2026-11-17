@@ -92,6 +92,17 @@ PICPP_STDEXEC_DIR=/path/to/stdexec ./scripts/release.sh
 ./scripts/install.sh --uninstall
 ```
 
+打 tag 触发 Gitea Actions 发布（`.gitea/workflows/release.yml`）：
+
+```bash
+git tag -a v0.1.1 -m "pith 0.1.1"
+git push origin v0.1.1
+```
+
+工作流在标签 runner 上构建，创建 Gitea Release 并上传 tar.gz + sha256；
+需要仓库 secret `RELEASE_TOKEN`（`write:repository` 权限）。版本只在
+`CMakeLists.txt` 的 `project(VERSION)` 维护，`--version` 由 CMake 注入。
+
 CLI 用法详见 `docs/10-cli模块.md`：`-p`、`--mode json`、`-c`、`--session`。
 RPC 协议详见 `docs/11-rpc模块.md`：`--mode rpc`。
 TUI 详见 `docs/12-tui模块.md`：`--mode tui`（无 prompt 的终端默认进入）。

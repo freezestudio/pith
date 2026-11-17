@@ -44,14 +44,16 @@ if(PICPP_STDEXEC_DIR)
                    ${CMAKE_BINARY_DIR}/_deps/stdexec-build
                    EXCLUDE_FROM_ALL)
 else()
-  set(_stdexec_url "https://github.com/NVIDIA/stdexec.git")
+  # 用 archive 代替 git clone：镜像下 clone 可能卡住，tarball 更快且体积固定。
+  set(_stdexec_archive
+      "https://github.com/NVIDIA/stdexec/archive/${PICPP_STDEXEC_COMMIT}.tar.gz")
+  set(_stdexec_url "${_stdexec_archive}")
   if(PICPP_GITHUB_MIRROR)
-    set(_stdexec_url "${PICPP_GITHUB_MIRROR}/${_stdexec_url}")
+    set(_stdexec_url "${PICPP_GITHUB_MIRROR}/${_stdexec_archive};${_stdexec_archive}")
   endif()
   FetchContent_Declare(stdexec
-    GIT_REPOSITORY ${_stdexec_url}
-    GIT_TAG        ${PICPP_STDEXEC_COMMIT}
-    GIT_SHALLOW    FALSE
-    GIT_PROGRESS   TRUE)
+    URL                 ${_stdexec_url}
+    URL_HASH            SHA256=b6b461b7d621defe215d7e57f4d4d76fd60512fc9d0af4ac856b492a0535f6c7
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
   FetchContent_MakeAvailable(stdexec)
 endif()

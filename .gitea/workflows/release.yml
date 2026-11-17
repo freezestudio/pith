@@ -34,14 +34,14 @@ jobs:
           ls -lh dist
       - name: publish release assets
         env:
-          TOKEN: ${{ secrets.GITEA_TOKEN }}
+          TOKEN: ${{ secrets.RELEASE_TOKEN }}
           TAG: ${{ github.ref_name }}
           SERVER: ${{ github.server_url }}
           REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
           if [ -z "${TOKEN:-}" ]; then
-            echo "未配置 GITEA_TOKEN secret，跳过 Release 上传（产物仍在 runner 上）"
+            echo "未配置 RELEASE_TOKEN secret，跳过 Release 上传（产物仍在 runner 上）"
             exit 0
           fi
           api="$SERVER/api/v1/repos/$REPO"
