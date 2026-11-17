@@ -171,6 +171,16 @@ void App::submit() {
   worker_ = std::thread([this, text, images = std::move(images)] { run_agent(text, images); });
 }
 
+Result<provider::Json> App::handle_plugin_ui_request(const provider::Json& request) {
+  const std::string kind = request.value("kind", "");
+  if (kind == "confirm") {
+    const std::string text = request.value("text", "插件请求确认");
+    const bool allowed = confirm_tool_call("plugin", request, text, &shell_abort_);
+    return provider::Json{{"value", allowed}};
+  }
+  return fail("不支持的插件 UI 请求: " + kind);
+}
+
 void App::run_shell(std::string command) {
   auto* bash = runtime_.tools != nullptr ? runtime_.tools->find("bash") : nullptr;
   if (bash == nullptr) {

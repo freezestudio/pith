@@ -122,6 +122,8 @@ private:
   void render_event(const agent::AgentEvent& event);
   void run_agent(std::string text, std::vector<provider::Json> images);
   void run_shell(std::string command);
+  // 插件 UI 请求：当前支持 confirm；select/input 返回错误。
+  [[nodiscard]] Result<provider::Json> handle_plugin_ui_request(const provider::Json& request);
 
   void emit_text(std::string_view text);
   void emit_indented(std::string_view text, const char* color);

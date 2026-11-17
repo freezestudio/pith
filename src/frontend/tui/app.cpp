@@ -63,9 +63,17 @@ App::App(agent::AgentLoop& loop, session::Session& session, runtime::Runtime& ru
                                         const std::string& reason, const std::atomic_bool* abort) {
     return confirm_tool_call(tool, args, reason, abort);
   };
+  if (runtime_.plugins) {
+    runtime_.plugins->set_ui_handler([this](const provider::Json& request) {
+      return handle_plugin_ui_request(request);
+    });
+  }
 }
 
 App::~App() {
+  if (runtime_.plugins) {
+    runtime_.plugins->set_ui_handler({});
+  }
   for (int* fd : {&wake_read_, &wake_write_}) {
     if (*fd >= 0) {
       ::close(*fd);
