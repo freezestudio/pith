@@ -102,6 +102,7 @@ MCP 详见 `docs/17-mcp模块.md`。
 路径、pi 兼容与迁移详见 `docs/23-路径与迁移.md`。
 与 pi 1.5.2 的功能对照与后续路线见 `docs/13-与pi对照与开发路线图.md`。
 最新体检结论与下一阶段（M12–M16）规划见 `docs/25-现状体检与下一阶段路线图.md`。
+模块化、现代 C++ 与插件化重构方案见 `docs/27-重构与现代C++方案.md`。
 
 `cmake/Dependencies.cmake` 默认通过 `PICPP_GITHUB_MIRROR` 走镜像拉取 stdexec。
 置空可直连：`-DPICPP_GITHUB_MIRROR=`。
