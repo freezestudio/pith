@@ -461,6 +461,17 @@ Keybindings Keybindings::load(const std::filesystem::path& agent_dir,
   return bindings;
 }
 
+std::vector<std::pair<std::string, std::vector<std::string>>> Keybindings::entries() const {
+  std::vector<std::pair<std::string, std::vector<std::string>>> out;
+  out.reserve(bindings_.size());
+  for (const auto& [action, keys] : bindings_) {
+    out.emplace_back(action, keys);
+  }
+  std::sort(out.begin(), out.end(),
+            [](const auto& a, const auto& b) { return a.first < b.first; });
+  return out;
+}
+
 void Keybindings::merge_missing(const Keybindings& fallback) {
   for (const auto& [action, keys] : fallback.bindings_) {
     if (!bindings_.contains(action)) {

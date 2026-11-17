@@ -43,6 +43,9 @@ public:
 
   [[nodiscard]] const std::vector<std::string>& keys_for(std::string_view action) const;
 
+  // 当前生效的绑定（按 action 排序），用于 /hotkeys 与诊断。
+  [[nodiscard]] std::vector<std::pair<std::string, std::vector<std::string>>> entries() const;
+
 private:
   void set(std::string action, std::vector<std::string> keys);
   Result<void> apply_json(const std::string& body, std::string_view source,

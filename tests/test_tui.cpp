@@ -664,6 +664,15 @@ void test_keybindings() {
   check(custom.matches("app.model.cycleForward", Key{Key::Kind::Char, "y"}) == false,
         "keybind: 普通字符不匹配 ctrl");
   check(warnings.size() == 1, "keybind: 非法项警告");
+  const auto entries = custom.entries();
+  check(!entries.empty() && entries.front().first == "app.clear", "keybind: entries 排序");
+  bool has_cycle = false;
+  for (const auto& [action, keys] : entries) {
+    if (action == "app.model.cycleForward" && keys.size() == 1 && keys[0] == "ctrl+y") {
+      has_cycle = true;
+    }
+  }
+  check(has_cycle, "keybind: entries 反映覆盖");
 
   {
     std::ofstream out(dir / "extra.json", std::ios::binary);

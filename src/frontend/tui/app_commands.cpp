@@ -161,6 +161,45 @@ bool App::handle_slash_command(const std::string& command) {
           "fullscreen：PgUp/PgDn 或滚轮翻阅  \u00b7  点击选择器条目  \u00b7  点击内容回到最新",
           c_dim()));
     }
+    emit_line(paint("当前绑定：", c_accent()));
+    static const std::unordered_map<std::string, std::string> labels = {
+        {"app.clear", "清空输入"},
+        {"app.clipboard.pasteImage", "粘贴图片"},
+        {"app.editor.external", "外部编辑器"},
+        {"app.exit", "退出"},
+        {"app.interrupt", "中止"},
+        {"app.message.copy", "复制回复"},
+        {"app.message.dequeue", "取回队列"},
+        {"app.message.followUp", "follow-up"},
+        {"app.model.cycleBackward", "上一个模型"},
+        {"app.model.cycleForward", "下一个模型"},
+        {"app.model.select", "选择模型"},
+        {"app.search", "搜索"},
+        {"app.suspend", "挂起"},
+        {"app.thinking.cycle", "thinking 循环"},
+        {"app.thinking.toggle", "thinking 显隐"},
+        {"app.tools.expand", "工具展开"},
+        {"tui.input.newLine", "换行"},
+        {"tui.input.submit", "提交"},
+        {"tui.editor.undo", "撤销"},
+        {"tui.editor.yank", "粘贴 kill ring"},
+        {"tui.editor.yankPop", "yank-pop"},
+        {"tui.editor.cursorWordLeft", "按词左移"},
+        {"tui.editor.cursorWordRight", "按词右移"},
+        {"tui.editor.deleteWordForward", "删除下一个词"},
+    };
+    for (const auto& [action, keys] : keybindings_.entries()) {
+      std::string joined;
+      for (std::size_t i = 0; i < keys.size(); ++i) {
+        if (i > 0) {
+          joined += " / ";
+        }
+        joined += keys[i];
+      }
+      const auto label = labels.find(action);
+      const std::string name = label == labels.end() ? action : label->second;
+      emit_line(paint("  " + name + "  " + joined, c_dim()));
+    }
     emit_line(paint("自定义键位：<agent-dir>/keybindings.json 或 --keybindings <path>", c_dim()));
     return true;
   }
