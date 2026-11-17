@@ -375,33 +375,30 @@ std::string Keybindings::parse_binding(std::string_view text) {
   return modifier_prefix(modifiers) + base;
 }
 
-bool Keybindings::merge_file(const std::filesystem::path& path,
-                             std::vector<std::string>& warnings) {
+Result<void> Keybindings::merge_file(const std::filesystem::path& path,
+                                     std::vector<std::string>& warnings) {
   std::ifstream in(path, std::ios::binary);
   if (!in) {
-    return false;
+    return {};
   }
   std::string body{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
   if (body.size() >= 3 && static_cast<unsigned char>(body[0]) == 0xEF &&
       static_cast<unsigned char>(body[1]) == 0xBB && static_cast<unsigned char>(body[2]) == 0xBF) {
     body.erase(0, 3);
   }
-  apply_json(body, path.native(), warnings);
-  return true;
+  return apply_json(body, path.native(), warnings);
 }
 
-void Keybindings::apply_json(const std::string& body, std::string_view source,
-                             std::vector<std::string>& warnings) {
+Result<void> Keybindings::apply_json(const std::string& body, std::string_view source,
+                                     std::vector<std::string>& warnings) {
   Json root;
   try {
     root = Json::parse(body);
   } catch (const std::exception& e) {
-    warnings.push_back(std::string{source} + ": keybindings JSON 解析失败: " + e.what());
-    return;
+    return fail(std::string{source} + ": keybindings JSON 解析失败: " + e.what());
   }
   if (!root.is_object()) {
-    warnings.push_back(std::string{source} + ": keybindings 根节点必须是对象");
-    return;
+    return fail(std::string{source} + ": keybindings 根节点必须是对象");
   }
 
   for (auto it = root.begin(); it != root.end(); ++it) {
@@ -441,6 +438,7 @@ void Keybindings::apply_json(const std::string& body, std::string_view source,
       set(action, std::move(keys));
     }
   }
+  return {};
 }
 
 Keybindings Keybindings::load(const std::filesystem::path& agent_dir,
@@ -451,10 +449,14 @@ Keybindings Keybindings::load(const std::filesystem::path& agent_dir,
     return bindings;
   }
   if (!agent_dir.empty()) {
-    bindings.merge_file(agent_dir / "keybindings.json", warnings);
+    if (auto merged = bindings.merge_file(agent_dir / "keybindings.json", warnings); !merged) {
+      warnings.push_back(merged.error().message);
+    }
   }
   if (load_project && !project_dir.empty()) {
-    bindings.merge_file(project_dir / "keybindings.json", warnings);
+    if (auto merged = bindings.merge_file(project_dir / "keybindings.json", warnings); !merged) {
+      warnings.push_back(merged.error().message);
+    }
   }
   return bindings;
 }

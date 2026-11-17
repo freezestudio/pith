@@ -6,6 +6,7 @@
 // 组合：ctrl+字母与命名键（enter/escape/tab/backspace/delete/方向键/翻页/
 // home/end）。alt/shift 组合暂不支持，会给出警告并忽略。
 
+#include "base/error.hpp"
 #include "tui/key_parser.hpp"
 
 #include <filesystem>
@@ -28,8 +29,9 @@ public:
   // 只补充 primary 未定义的 action（用于 --inherit-pi-resources）。
   void merge_missing(const Keybindings& fallback);
 
-  // 合并单个 JSON 文件；文件不存在时返回 false。
-  bool merge_file(const std::filesystem::path& path, std::vector<std::string>& warnings);
+  // 合并单个 JSON 文件；文件不存在视为无操作，解析失败返回 Error。
+  Result<void> merge_file(const std::filesystem::path& path,
+                          std::vector<std::string>& warnings);
 
   [[nodiscard]] bool matches(std::string_view action, const Key& key) const;
 
@@ -43,8 +45,8 @@ public:
 
 private:
   void set(std::string action, std::vector<std::string> keys);
-  void apply_json(const std::string& body, std::string_view source,
-                  std::vector<std::string>& warnings);
+  Result<void> apply_json(const std::string& body, std::string_view source,
+                          std::vector<std::string>& warnings);
 
   std::unordered_map<std::string, std::vector<std::string>> bindings_;
 };

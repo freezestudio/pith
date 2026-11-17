@@ -669,7 +669,7 @@ void test_keybindings() {
     std::ofstream out(dir / "extra.json", std::ios::binary);
     out << R"({"app.clear":"ctrl+x"})";
   }
-  custom.merge_file(dir / "extra.json", warnings);
+  check(custom.merge_file(dir / "extra.json", warnings).has_value(), "keybind: merge_file");
   check(custom.matches("app.clear", Key{Key::Kind::CtrlC, {}}) == false,
         "keybind: merge 覆盖 app.clear");
   check(custom.matches("app.clear", Key{Key::Kind::Char, "x"}) == false, "keybind: 字符仍不可绑定");

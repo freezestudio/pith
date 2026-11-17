@@ -101,7 +101,9 @@ Keybindings resolve_keybindings(const config::Options& options, const runtime::R
     std::filesystem::path path{raw};
     std::error_code ec;
     if (std::filesystem::is_regular_file(path, ec)) {
-      bindings.merge_file(path, warnings);
+      if (auto merged = bindings.merge_file(path, warnings); !merged) {
+        warnings.push_back(merged.error().message);
+      }
     } else {
       warnings.push_back("keybindings 路径不存在: " + raw);
     }
