@@ -1176,9 +1176,8 @@ std::shared_ptr<Manager> Manager::start(const std::filesystem::path& agent_dir,
   return manager;
 }
 
-std::optional<std::string> Manager::get_prompt(const std::string& server, const std::string& name,
-                                               const Json& arguments, std::string& error,
-                                               const std::atomic_bool* abort) {
+Result<std::string> Manager::get_prompt(const std::string& server, const std::string& name,
+                                        const Json& arguments, const std::atomic_bool* abort) {
   std::shared_ptr<Client> target;
   for (const auto& client : clients_) {
     if (client && client->name() == server) {
@@ -1187,20 +1186,17 @@ std::optional<std::string> Manager::get_prompt(const std::string& server, const 
     }
   }
   if (!target) {
-    error = "未知 MCP server: " + server;
-    return std::nullopt;
+    return fail("未知 MCP server: " + server);
   }
   if (abort != nullptr && abort->load(std::memory_order_relaxed)) {
-    error = "已中止";
-    return std::nullopt;
+    return fail("已中止");
   }
 
   try {
     const Json result = target->get_prompt(name, arguments, abort);
     const auto messages = result.find("messages");
     if (messages == result.end() || !messages->is_array() || messages->empty()) {
-      error = "MCP prompt 没有返回消息";
-      return std::nullopt;
+      return fail("MCP prompt 没有返回消息");
     }
 
     std::string out =
@@ -1219,18 +1215,15 @@ std::optional<std::string> Manager::get_prompt(const std::string& server, const 
       has_content = true;
     }
     if (!has_content) {
-      error = "MCP prompt 返回了空内容";
-      return std::nullopt;
+      return fail("MCP prompt 返回了空内容");
     }
     out += "</mcp_prompt>";
     return out;
   } catch (const std::exception& e) {
     if (abort != nullptr && abort->load(std::memory_order_relaxed)) {
-      error = "已中止";
-    } else {
-      error = std::string{"MCP prompts/get 失败: "} + e.what();
+      return fail("已中止");
     }
-    return std::nullopt;
+    return fail(std::string{"MCP prompts/get 失败: "} + e.what());
   }
 }
 

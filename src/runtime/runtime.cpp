@@ -498,12 +498,7 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
           for (const auto& [name, value] : arguments) {
             object[name] = value;
           }
-          std::string error;
-          auto text = manager->get_prompt(prompt.server, prompt.name, object, error);
-          if (!text) {
-            return fail(std::move(error));
-          }
-          return Result<std::string>{std::move(*text)};
+          return manager->get_prompt(prompt.server, prompt.name, object);
         };
   }
   for (const auto& warning : warnings) {

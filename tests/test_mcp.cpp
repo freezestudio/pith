@@ -250,20 +250,20 @@ void test_mcp_stdio() {
           "mcp: prompt 参数");
   }
 
-  std::string prompt_error;
   const auto greeting =
-      manager->get_prompt("fake", "greet", Json{{"who", "Ada"}, {"style", "brief"}}, prompt_error);
+      manager->get_prompt("fake", "greet", Json{{"who", "Ada"}, {"style", "brief"}});
   check(greeting.has_value(), "mcp: prompts/get 成功");
   if (greeting) {
     check(greeting->find("<mcp_prompt") != std::string::npos, "mcp: prompt 包装");
     check(greeting->find("Hello Ada (brief)") != std::string::npos, "mcp: prompt 参数替换");
     check(greeting->find("[assistant]") != std::string::npos, "mcp: prompt 多 role");
   }
-  const auto noargs = manager->get_prompt("fake", "noargs", Json::object(), prompt_error);
+  const auto noargs = manager->get_prompt("fake", "noargs", Json::object());
   check(noargs.has_value() && noargs->find("no-args-prompt") != std::string::npos,
         "mcp: 无参数 prompt");
-  const auto unknown = manager->get_prompt("missing", "greet", Json::object(), prompt_error);
-  check(!unknown.has_value() && prompt_error.find("未知 MCP server") != std::string::npos,
+  const auto unknown = manager->get_prompt("missing", "greet", Json::object());
+  check(!unknown.has_value() &&
+            unknown.error().message.find("未知 MCP server") != std::string::npos,
         "mcp: 未知 server 报错");
 
   manager->stop();

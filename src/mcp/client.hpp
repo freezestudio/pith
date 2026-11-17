@@ -5,6 +5,7 @@
 // 支持 mcp.json 的 stdio server（command/args/env），实现 initialize、
 // tools/list、tools/call；HTTP server 暂不支持，会打印警告并跳过。
 
+#include "base/error.hpp"
 #include "tool_api/tool.hpp"
 
 #include <sys/types.h>
@@ -151,10 +152,10 @@ public:
   }
   [[nodiscard]] const std::vector<PromptInfo>& prompts() const noexcept { return prompts_; }
 
-  // 调用 prompts/get 并把返回消息拼成一段文本；失败时设置 error 并返回 nullopt。
-  [[nodiscard]] std::optional<std::string>
+  // 调用 prompts/get 并把返回消息拼成一段文本。
+  [[nodiscard]] Result<std::string>
   get_prompt(const std::string& server, const std::string& name, const agent::Json& arguments,
-             std::string& error, const std::atomic_bool* abort = nullptr);
+             const std::atomic_bool* abort = nullptr);
 
   void stop();
 
