@@ -2,6 +2,8 @@
 
 #include "tui/app_helpers.hpp"
 
+#include "session/store.hpp"
+
 #include <algorithm>
 
 namespace pi::tui {
@@ -267,6 +269,57 @@ PickerManager::cycle_setting(bool forward) {
   const std::size_t count = item->values.size();
   item->index = forward ? (item->index + 1) % count : (item->index + count - 1) % count;
   return std::pair<std::string, std::string>{item->key, item->values[item->index]};
+}
+
+Result<void> PickerManager::rename_selected_session(std::string_view name) {
+  const SessionPickerItem* item = selected_session();
+  if (item == nullptr) {
+    return fail("没有选中的会话");
+  }
+  const std::filesystem::path path = item->path;
+  try {
+    auto target = session::Session::load(path);
+    target.append_session_info(std::string{name});
+  } catch (const std::exception& e) {
+    return fail(std::string{"重命名失败: "} + e.what());
+  }
+  for (auto& session_item : session.all_items) {
+    if (session_item.path == path) {
+      session_item.name = std::string{name};
+    }
+  }
+  return {};
+}
+
+Result<PickerManager::DeleteSessionResult>
+PickerManager::delete_selected_session(const std::filesystem::path& current_path) {
+  const SessionPickerItem* item = selected_session();
+  if (item == nullptr) {
+    return fail("没有选中的会话");
+  }
+  const std::filesystem::path path = item->path;
+  if (path == current_path) {
+    return fail("不能删除当前会话");
+  }
+  if (session.pending_delete != path.native()) {
+    session.pending_delete = path.native();
+    return DeleteSessionResult::NeedsConfirm;
+  }
+  std::error_code ec;
+  if (!std::filesystem::remove(path, ec) || ec) {
+    session.pending_delete.clear();
+    return fail("删除失败: " + ec.message());
+  }
+  session.pending_delete.clear();
+  session.all_items.erase(
+      std::remove_if(session.all_items.begin(), session.all_items.end(),
+                     [&](const SessionPickerItem& candidate) { return candidate.path == path; }),
+      session.all_items.end());
+  update_session_filter(session);
+  if (session.selected >= session.items.size() && !session.items.empty()) {
+    session.selected = session.items.size() - 1;
+  }
+  return DeleteSessionResult::Deleted;
 }
 
 } // namespace pi::tui

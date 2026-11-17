@@ -1,3 +1,4 @@
+#include "session/store.hpp"
 #include "tui/tool_view.hpp"
 #include "tui/transcript_model.hpp"
 #include "tui/pickers.hpp"
@@ -1052,6 +1053,35 @@ void test_picker_manager() {
 
   manager.open_login({"p1", "p2"}, "p2");
   check(manager.login.active && manager.login.selected == 1, "picker: open login");
+
+  const auto dir = std::filesystem::temp_directory_path() /
+                   ("pith-picker-test-" +
+                    std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+  std::filesystem::create_directories(dir);
+  const auto current = dir / "current.jsonl";
+  const auto target = dir / "target.jsonl";
+  auto current_session = pi::session::Session::create(current, "/tmp");
+  auto target_session = pi::session::Session::create(target, "/tmp");
+  (void)current_session;
+  (void)target_session;
+  manager.open_session({{current, "current"}, {target, "target"}}, current);
+  manager.session.selected = 1;
+  const auto first_delete = manager.delete_selected_session(current);
+  check(first_delete && *first_delete == pi::tui::PickerManager::DeleteSessionResult::NeedsConfirm,
+        "picker: 删除需要二次确认");
+  check(std::filesystem::exists(target), "picker: 首次不删除");
+  const auto second_delete = manager.delete_selected_session(current);
+  check(second_delete && *second_delete == pi::tui::PickerManager::DeleteSessionResult::Deleted,
+        "picker: 二次确认删除");
+  check(!std::filesystem::exists(target), "picker: 文件已删除");
+
+  manager.open_session({{current, "current"}}, current);
+  const auto renamed = manager.rename_selected_session("renamed");
+  check(renamed.has_value(), "picker: 重命名成功");
+  check(pi::session::Session::read_session_name(current).value_or("") == "renamed",
+        "picker: 重命名写入 session_info");
+  std::error_code ec;
+  std::filesystem::remove_all(dir, ec);
 }
 
 void test_app_helpers() {

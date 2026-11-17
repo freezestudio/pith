@@ -251,6 +251,7 @@ pith_add_module(pith_tui STATIC
     pith_base
     pith_context
     pith_protocol
+    pith_session
   STD_PCH)
 
 pith_add_module(pith_frontend_tui STATIC

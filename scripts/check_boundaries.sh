@@ -27,7 +27,7 @@ allowed[mcp]="mcp base protocol tool_api"
 allowed[extension]="extension base protocol tool_api tools"
 allowed[runtime]="runtime auth base config agent context extension mcp protocol provider session tools"
 allowed[rpc]="rpc base config agent context protocol provider runtime session"
-allowed[tui]="tui base config context protocol provider"
+allowed[tui]="tui base config context protocol provider session"
 allowed[frontend_tui]="frontend_tui tui base config auth agent context protocol provider runtime session tool_api"
 allowed[cli]="cli async auth base config agent context mcp protocol provider rpc runtime session tui frontend_tui"
 

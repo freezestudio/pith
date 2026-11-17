@@ -370,65 +370,30 @@ void App::open_session_picker() {
 void App::update_session_filter() { pi::tui::update_session_filter(pickers_.session); }
 
 void App::commit_session_rename() {
-  if (pickers_.session.items.empty()) {
-    pickers_.session.renaming = false;
-    return;
-  }
-  const std::filesystem::path path = pickers_.session.items[pickers_.session.selected].path;
   const std::string name = trim_copy(pickers_.session.rename_buffer);
-  try {
-    auto target = session::Session::load(path);
-    target.append_session_info(name);
-  } catch (const std::exception& e) {
-    emit_line(paint("\u2717 重命名失败: " + std::string{e.what()}, c_error()));
+  const auto renamed = pickers_.rename_selected_session(name);
+  pickers_.session.renaming = false;
+  pickers_.session.rename_buffer.clear();
+  if (!renamed) {
+    emit_line(paint("\u2717 " + renamed.error().message, c_error()));
     ensure_blank_line();
-    pickers_.session.renaming = false;
     draw_footer();
     return;
   }
-  for (auto& item : pickers_.session.all_items) {
-    if (item.path == path) {
-      item.name = name;
-    }
-  }
-  pickers_.session.renaming = false;
-  pickers_.session.rename_buffer.clear();
   update_session_filter();
   emit_line(paint("\u2713 session name \u2192 " + (name.empty() ? "(cleared)" : name), c_success()));
   draw_footer();
 }
 
 void App::delete_selected_session() {
-  if (pickers_.session.items.empty()) {
-    return;
-  }
-  const std::filesystem::path path = pickers_.session.items[pickers_.session.selected].path;
-  if (path == runtime_.session_path) {
-    emit_line(paint("\u2717 不能删除当前会话", c_error()));
-    ensure_blank_line();
-    draw_footer();
-    return;
-  }
-  if (pickers_.session.pending_delete != path.native()) {
-    pickers_.session.pending_delete = path.native();
+  const auto deleted = pickers_.delete_selected_session(runtime_.session_path);
+  if (!deleted) {
+    emit_line(paint("\u2717 " + deleted.error().message, c_error()));
+  } else if (*deleted == PickerManager::DeleteSessionResult::NeedsConfirm) {
+    const std::filesystem::path path{pickers_.session.pending_delete};
     emit_line(paint("\u00b7 再按一次 Ctrl-D 删除 " + path.filename().native(), c_warning()));
-    draw_footer();
-    return;
-  }
-  std::error_code ec;
-  if (!std::filesystem::remove(path, ec) || ec) {
-    emit_line(paint("\u2717 删除失败: " + ec.message(), c_error()));
   } else {
-    emit_line(paint("\u2713 已删除 " + path.filename().native(), c_success()));
-  }
-  pickers_.session.pending_delete.clear();
-  pickers_.session.all_items.erase(
-      std::remove_if(pickers_.session.all_items.begin(), pickers_.session.all_items.end(),
-                     [&](const SessionPickerItem& item) { return item.path == path; }),
-      pickers_.session.all_items.end());
-  update_session_filter();
-  if (pickers_.session.selected >= pickers_.session.items.size() && !pickers_.session.items.empty()) {
-    pickers_.session.selected = pickers_.session.items.size() - 1;
+    emit_line(paint("\u2713 会话已删除", c_success()));
   }
   draw_footer();
 }

@@ -135,6 +135,11 @@ public:
   // 切换 settings 当前项的取值；返回 (key, value)。
   [[nodiscard]] std::optional<std::pair<std::string, std::string>>
   cycle_setting(bool forward);
+
+  // 会话重命名 / 删除（两次确认）。
+  Result<void> rename_selected_session(std::string_view name);
+  enum class DeleteSessionResult { NeedsConfirm, Deleted };
+  Result<DeleteSessionResult> delete_selected_session(const std::filesystem::path& current_path);
 };
 
 // 选择器纯逻辑（可单测，不依赖 App/终端）。
