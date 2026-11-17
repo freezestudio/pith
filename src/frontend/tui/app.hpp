@@ -63,6 +63,8 @@ private:
   void draw_footer();
   void erase_footer_locked();
   void submit();
+  // 处理 /command 与 !bash；返回 true 表示已消费输入。
+  bool handle_slash_command(const std::string& command);
   void handle_key(const Key& key);
   void handle_idle_key(const Key& key);
   void handle_trust_key(const Key& key);
