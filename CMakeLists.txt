@@ -237,6 +237,7 @@ pith_add_module(pith_tui STATIC
     src/tui/app_pickers.cpp
     src/tui/pickers.cpp
     src/tui/transcript_model.cpp
+    src/tui/tool_view.cpp
     src/tui/clipboard.cpp
     src/tui/completion.cpp
     src/tui/external_editor.cpp

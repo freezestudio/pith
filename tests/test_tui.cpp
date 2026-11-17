@@ -1,3 +1,4 @@
+#include "tui/tool_view.hpp"
 #include "tui/transcript_model.hpp"
 #include "tui/pickers.hpp"
 #include "tui/app_helpers.hpp"
@@ -910,6 +911,24 @@ void test_format() {
 
 } // namespace
 
+void test_tool_view() {
+  pi::tui::LastToolOutput block;
+  block.valid = true;
+  block.start_line = 5;
+  block.line_count = 2;
+  block.collapsed_lines = {"c1", "c2"};
+  const auto paint = [](std::string_view text, pi::tui::ToolLineStyle) {
+    return std::string{text};
+  };
+  const auto collapsed = pi::tui::render_tool_block(block, false, paint);
+  check(collapsed.size() == 2 && collapsed[0] == "c1", "tool_view: 折叠行");
+
+  std::vector<pi::tui::LastToolOutput> blocks{block};
+  check(pi::tui::find_tool_block_at(blocks, 5) == 0, "tool_view: 命中块");
+  check(pi::tui::find_tool_block_at(blocks, 7) == static_cast<std::size_t>(-1),
+        "tool_view: 未命中");
+}
+
 void test_transcript_model() {
   std::vector<std::string> lines;
   std::string pending;
@@ -990,6 +1009,7 @@ void test_app_helpers() {
 }
 
 int main() {
+  test_tool_view();
   test_transcript_model();
   test_picker_helpers();
   test_app_helpers();

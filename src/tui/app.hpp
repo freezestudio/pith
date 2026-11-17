@@ -18,6 +18,7 @@
 #include "tui/theme.hpp"
 #include "tui/pickers.hpp"
 #include "tui/transcript_model.hpp"
+#include "tui/tool_view.hpp"
 #include "tui/view_state.hpp"
 
 #include <atomic>

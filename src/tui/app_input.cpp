@@ -746,7 +746,8 @@ void App::open_external_editor() {
 void App::apply_tool_expansion(bool expanded) {
   std::size_t delta = 0;
   bool changed = false;
-  for (auto& block : tool_blocks_) {
+  for (std::size_t index = 0; index < tool_blocks_.size(); ++index) {
+    auto& block = tool_blocks_[index];
     if (!block.valid || block.line_count == 0) {
       continue;
     }
@@ -755,33 +756,7 @@ void App::apply_tool_expansion(bool expanded) {
       continue;
     }
     const std::size_t end = std::min(start + block.line_count, transcript_.lines().size());
-    std::vector<std::string> replacement;
-    if (expanded) {
-      std::vector<std::string> raw;
-      if (block.is_diff) {
-        raw = format_diff_preview(block.text, 4000);
-      } else {
-        raw = format_indented_lines(block.text);
-        if (raw.size() > 4000) {
-          raw.resize(4000);
-          raw.emplace_back(" \u2026");
-        }
-      }
-      replacement.reserve(raw.size());
-      for (const auto& line : raw) {
-        if (block.is_diff) {
-          const char* patch_color = line.starts_with("+")    ? c_success()
-                                    : line.starts_with("-")  ? c_error()
-                                    : line.starts_with("@@") ? c_accent()
-                                                             : c_dim();
-          replacement.push_back(paint(" " + line, patch_color));
-        } else {
-          replacement.push_back(paint(line, block.is_error ? c_error() : c_dim()));
-        }
-      }
-    } else {
-      replacement = block.collapsed_lines;
-    }
+    std::vector<std::string> replacement = tool_block_lines(index, expanded);
 
     {
       std::lock_guard lock(io_);
@@ -832,44 +807,30 @@ std::vector<std::string> App::tool_block_lines(std::size_t index, bool expanded)
   if (index >= tool_blocks_.size()) {
     return {};
   }
-  const LastToolOutput& block = tool_blocks_[index];
-  if (!expanded) {
-    return block.collapsed_lines;
-  }
-  std::vector<std::string> raw;
-  if (block.is_diff) {
-    raw = format_diff_preview(block.text, 4000);
-  } else {
-    raw = format_indented_lines(block.text);
-    if (raw.size() > 4000) {
-      raw.resize(4000);
-      raw.emplace_back(" \u2026");
-    }
-  }
-  std::vector<std::string> replacement;
-  replacement.reserve(raw.size());
-  for (const auto& line : raw) {
-    if (block.is_diff) {
-      const char* patch_color = line.starts_with("+")    ? c_success()
-                                : line.starts_with("-")  ? c_error()
-                                : line.starts_with("@@") ? c_accent()
-                                                         : c_dim();
-      replacement.push_back(paint(" " + line, patch_color));
-    } else {
-      replacement.push_back(paint(line, block.is_error ? c_error() : c_dim()));
-    }
-  }
-  return replacement;
+  return render_tool_block(tool_blocks_[index], expanded,
+                           [this](std::string_view text, ToolLineStyle style) {
+                             const char* code = c_dim();
+                             if (style == ToolLineStyle::Add) {
+                               code = c_success();
+                             } else if (style == ToolLineStyle::Del) {
+                               code = c_error();
+                             } else if (style == ToolLineStyle::Hunk) {
+                               code = c_accent();
+                             } else if (style == ToolLineStyle::Error) {
+                               code = c_error();
+                             }
+                             return paint(text, code);
+                           });
 }
 
+
 bool App::toggle_tool_block_at(std::size_t line) {
-  for (std::size_t index = 0; index < tool_blocks_.size(); ++index) {
-    LastToolOutput& block = tool_blocks_[index];
-    if (!block.valid || block.line_count == 0 || line < block.start_line ||
-        line >= block.start_line + block.line_count) {
-      continue;
-    }
-    const bool expanded = !block.expanded;
+  const std::size_t index = find_tool_block_at(tool_blocks_, line);
+  if (index == static_cast<std::size_t>(-1)) {
+    return false;
+  }
+  LastToolOutput& block = tool_blocks_[index];
+  const bool expanded = !block.expanded;
     std::vector<std::string> replacement = tool_block_lines(index, expanded);
     const std::size_t start = std::min(block.start_line, transcript_.lines().size());
     const std::size_t end = std::min(start + block.line_count, transcript_.lines().size());
@@ -926,8 +887,6 @@ bool App::toggle_tool_block_at(std::size_t line) {
     }
     render_fullscreen();
     return true;
-  }
-  return false;
 }
 
 void App::toggle_tool_output() {  if (!last_tool_output_.valid && tool_blocks_.empty()) {
