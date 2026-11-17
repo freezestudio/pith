@@ -65,6 +65,25 @@ int main() {
         "plugin cli: add 落盘");
   check(run({"plugin", "remove", "demo"}) == 0, "plugin cli: remove");
   check(!std::filesystem::exists(agent / "plugins" / "demo"), "plugin cli: remove 删除");
+
+  if (std::system("git --version >/dev/null 2>&1") == 0) {
+    const auto repo = root / "repo";
+    std::filesystem::create_directories(repo);
+    {
+      std::ofstream out(repo / "pith-plugin.json", std::ios::binary);
+      out << R"json({"name":"git-demo","version":"1.0.0","apiVersion":1,"command":"demo"})json";
+    }
+    const std::string init =
+        "git -C " + repo.native() + " init -q && git -C " + repo.native() +
+        " config user.email t@example.com && git -C " + repo.native() +
+        " config user.name test && git -C " + repo.native() + " add . && git -C " +
+        repo.native() + " commit -qm init";
+    if (std::system(init.c_str()) == 0) {
+      check(run({"plugin", "add", "file://" + repo.native()}) == 0, "plugin cli: git add");
+      check(std::filesystem::exists(agent / "plugins" / "git-demo" / "pith-plugin.json"),
+            "plugin cli: git add 落盘");
+    }
+  }
   unsetenv("PITH_AGENT_DIR");
   std::error_code ec;
   std::filesystem::remove_all(root, ec);

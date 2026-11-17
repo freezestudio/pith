@@ -3,9 +3,11 @@
 #include "config/paths.hpp"
 
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <iostream>
 #include <string>
+#include <string_view>
 
 namespace pi::cli {
 
@@ -17,6 +19,34 @@ std::filesystem::path plugin_root(bool local) {
   }
   return config::default_agent_dir() / "plugins";
 }
+
+std::string shell_quote(std::string_view text) {
+  std::string out{"'"};
+  for (char c : text) {
+    if (c == '\'') {
+      out += "'\\''";
+    } else {
+      out.push_back(c);
+    }
+  }
+  out.push_back('\'');
+  return out;
+}
+
+bool is_git_source(std::string_view raw) {
+  return raw.starts_with("file://") || raw.starts_with("http://") || raw.starts_with("https://") || raw.starts_with("ssh://") ||
+         raw.starts_with("git@") || raw.ends_with(".git");
+}
+
+struct TempClone {
+  std::filesystem::path path;
+  ~TempClone() {
+    if (!path.empty()) {
+      std::error_code ec;
+      std::filesystem::remove_all(path, ec);
+    }
+  }
+};
 
 std::filesystem::path manifest_path_for(const std::string& raw) {
   std::filesystem::path path{raw};
@@ -49,8 +79,37 @@ int run_add(int argc, char** argv) {
     return 2;
   }
 
-  const auto source = std::filesystem::path{raw};
-  const auto manifest_path = manifest_path_for(raw);
+  TempClone clone;
+  std::filesystem::path source;
+  std::filesystem::path manifest_path;
+  if (is_git_source(raw)) {
+    clone.path = std::filesystem::temp_directory_path() /
+                 ("pith-plugin-clone-" + std::to_string(std::rand()));
+    const std::string command = "git clone --depth 1 " + shell_quote(raw) + " " +
+                                shell_quote(clone.path.native()) + " >/dev/null 2>&1";
+    if (std::system(command.c_str()) != 0) {
+      std::fprintf(stderr, "pith: git clone 失败: %s\n", raw.c_str());
+      return 1;
+    }
+    source = clone.path;
+    manifest_path = clone.path / "pith-plugin.json";
+    std::error_code ec;
+    if (!std::filesystem::is_regular_file(manifest_path, ec)) {
+      for (const auto& entry : std::filesystem::directory_iterator(
+               clone.path, std::filesystem::directory_options::skip_permission_denied, ec)) {
+        if (entry.is_directory() &&
+            std::filesystem::is_regular_file(entry.path() / "pith-plugin.json", ec)) {
+          manifest_path = entry.path() / "pith-plugin.json";
+          source = entry.path();
+          break;
+        }
+      }
+    }
+  } else {
+    source = std::filesystem::path{raw};
+    manifest_path = manifest_path_for(raw);
+  }
+
   auto manifest = plugin::load_manifest(manifest_path);
   if (!manifest) {
     std::fprintf(stderr, "pith: %s\n", manifest.error().message.c_str());
@@ -71,7 +130,8 @@ int run_add(int argc, char** argv) {
     return 1;
   }
 
-  const auto source_dir = std::filesystem::is_directory(source, ec) ? source : manifest_path.parent_path();
+  const auto source_dir =
+      std::filesystem::is_directory(source, ec) ? source : manifest_path.parent_path();
   std::filesystem::copy(source_dir, destination,
                         std::filesystem::copy_options::recursive |
                             std::filesystem::copy_options::overwrite_existing,

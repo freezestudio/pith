@@ -1,8 +1,12 @@
 #include "plugin/native.hpp"
 
+#include "base/crypto.hpp"
+
 #include <dlfcn.h>
 
 #include <cstdio>
+#include <fstream>
+#include <iterator>
 #include <cstdlib>
 #include <cstring>
 #include <string>
@@ -128,7 +132,19 @@ agent::ToolResult NativePlugin::call_tool(const std::string& name, const agent::
 NativePlugin::~NativePlugin() { destroy(); }
 
 Result<std::shared_ptr<NativePlugin>>
-NativePlugin::load(const std::filesystem::path& library, std::vector<std::string>& warnings) {
+NativePlugin::load(const PluginManifest& manifest, std::vector<std::string>& warnings) {
+  const std::filesystem::path& library = manifest.library;
+  if (!manifest.sha256.empty()) {
+    std::ifstream in(library, std::ios::binary);
+    if (!in) {
+      return fail("无法读取插件文件: " + library.native());
+    }
+    const std::string bytes{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+    const std::string actual = crypto::sha256_hex(bytes);
+    if (actual != manifest.sha256) {
+      return fail("插件文件哈希不匹配: " + library.native());
+    }
+  }
   void* handle = ::dlopen(library.native().c_str(), RTLD_NOW | RTLD_LOCAL);
   if (handle == nullptr) {
     return fail("加载插件失败: " + library.native() + ": " +

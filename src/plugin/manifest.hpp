@@ -26,6 +26,8 @@ struct PluginManifest {
   std::string command;
   // 进程内插件动态库；与 command 二选一。
   std::filesystem::path library;
+  // library 的 SHA-256（十六进制）；为空表示不校验。
+  std::string sha256;
   std::vector<std::string> args;
   std::vector<std::string> capabilities;
   std::vector<PluginToolSpec> tools;

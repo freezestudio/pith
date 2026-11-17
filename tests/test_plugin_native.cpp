@@ -1,8 +1,11 @@
 #include "plugin/host.hpp"
 
+#include "base/crypto.hpp"
+
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <string>
 #include <vector>
 
@@ -40,14 +43,18 @@ void write_file(const std::filesystem::path& path, std::string_view text) {
 
 int main() {
   TempDir dir;
+  std::ifstream plugin_file{NATIVE_PLUGIN_PATH, std::ios::binary};
+  const std::string plugin_bytes{std::istreambuf_iterator<char>(plugin_file),
+                                 std::istreambuf_iterator<char>()};
+  const std::string digest = pi::crypto::sha256_hex(plugin_bytes);
   const auto manifest = dir.path / "plugins" / "native-demo" / "pith-plugin.json";
-  write_file(manifest, std::string{R"json({
-    "name": "native-demo",
-    "version": "1.0.0",
-    "apiVersion": 1,
-    "library": ")json"} +
-                           NATIVE_PLUGIN_PATH + R"json("
-  })json");
+  std::string manifest_text =
+      R"json({"name":"native-demo","version":"1.0.0","apiVersion":1,"library":")json";
+  manifest_text += NATIVE_PLUGIN_PATH;
+  manifest_text += R"json(","sha256":")json";
+  manifest_text += digest;
+  manifest_text += R"json("})json";
+  write_file(manifest, manifest_text);
 
   std::vector<std::string> warnings;
   auto manager = pi::plugin::Manager::start(dir.path, {}, false, {}, true, warnings);
@@ -72,6 +79,21 @@ int main() {
     }
   }
   manager->stop();
+
+  TempDir bad_dir;
+  const auto bad_manifest = bad_dir.path / "plugins" / "bad" / "pith-plugin.json";
+  std::string bad_text =
+      R"json({"name":"bad","apiVersion":1,"library":")json";
+  bad_text += NATIVE_PLUGIN_PATH;
+  bad_text += R"json(","sha256":")json";
+  bad_text += std::string(64, '0');
+  bad_text += R"json("})json";
+  write_file(bad_manifest, bad_text);
+  std::vector<std::string> bad_warnings;
+  auto bad_manager = pi::plugin::Manager::start(bad_dir.path, {}, false, {}, true, bad_warnings);
+  check(bad_manager->tools().empty(), "native plugin: 哈希不匹配拒绝加载");
+  check(!bad_warnings.empty(), "native plugin: 哈希错误 warning");
+  bad_manager->stop();
 
   if (g_failures != 0) {
     std::fprintf(stderr, "%d 项失败\n", g_failures);

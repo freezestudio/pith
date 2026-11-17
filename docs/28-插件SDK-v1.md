@@ -119,6 +119,8 @@ struct pith_plugin_v1 {
 - 工具拦截：`AgentOptions::intercept_tool` + `Manager::intercept_tool`；
   进程外插件通过 `tool_call` 请求返回 `{allow,arguments,reason}`，
   可拒绝或改写参数；超时/错误时放行。
+- 供应链：清单 `sha256` 校验 `library` 文件；`pith plugin add` 支持本地路径、
+  `file://`、http(s)/git/ssh 源（`git clone --depth 1`）。
 - TUI 接入：`App` 设置 UI handler。
   - `confirm` 复用权限确认界面（y/N/Esc）；
   - `select` 支持 ↑/↓、Enter、Esc；
@@ -134,4 +136,4 @@ struct pith_plugin_v1 {
 1. 插件事件接入 agent/turn/tool 事件总线。
 2. `extension_ui_request/response` 接入 RPC/TUI。
 3. `pith plugin list/add/remove` 子命令（已实现 list/add/remove）。
-4. C ABI 动态库加载器与哈希校验。
+4. C ABI 动态库加载器与哈希校验（已实现）。

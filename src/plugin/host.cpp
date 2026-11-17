@@ -319,7 +319,7 @@ Manager::start(const std::filesystem::path& agent_dir, const std::filesystem::pa
   warnings.insert(warnings.end(), discovery.warnings.begin(), discovery.warnings.end());
   for (const auto& manifest : discovery.plugins) {
     if (!manifest.library.empty()) {
-      auto native = NativePlugin::load(manifest.library, warnings);
+      auto native = NativePlugin::load(manifest, warnings);
       if (!native) {
         warnings.push_back(native.error().message);
         continue;

@@ -23,7 +23,7 @@ public:
   NativePlugin& operator=(const NativePlugin&) = delete;
 
   [[nodiscard]] static Result<std::shared_ptr<NativePlugin>>
-  load(const std::filesystem::path& library, std::vector<std::string>& warnings);
+  load(const PluginManifest& manifest, std::vector<std::string>& warnings);
 
   [[nodiscard]] const std::vector<std::shared_ptr<agent::Tool>>& tools() const noexcept {
     return tools_;
