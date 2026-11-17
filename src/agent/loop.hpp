@@ -81,6 +81,8 @@ public:
 private:
   RunResult run_loop(const AgentEventCallback& on_event);
   [[nodiscard]] provider::ChatRequest build_request() const;
+  // 把 options_.on_event 观察者与调用方回调合并。
+  [[nodiscard]] AgentEventCallback observe(const AgentEventCallback& on_event) const;
 
   void append_user_message(const std::string& text, const AgentEventCallback& on_event,
                            const std::vector<Json>& images = {});

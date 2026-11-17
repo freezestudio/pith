@@ -132,6 +132,39 @@ std::optional<std::string> last_thinking_level(const session::Session& session) 
   return std::nullopt;
 }
 
+const char* agent_event_name(agent::AgentEvent::Kind kind) noexcept {
+  using Kind = agent::AgentEvent::Kind;
+  switch (kind) {
+  case Kind::AgentStart:
+    return "agent_start";
+  case Kind::TurnStart:
+    return "turn_start";
+  case Kind::MessageStart:
+    return "message_start";
+  case Kind::MessageDelta:
+    return nullptr;
+  case Kind::MessageEnd:
+    return "message_end";
+  case Kind::ToolStart:
+    return "tool_execution_start";
+  case Kind::ToolUpdate:
+    return "tool_execution_update";
+  case Kind::ToolEnd:
+    return "tool_execution_end";
+  case Kind::CompactionStart:
+    return "compaction_start";
+  case Kind::CompactionEnd:
+    return "compaction_end";
+  case Kind::AutoRetryStart:
+    return "auto_retry_start";
+  case Kind::AutoRetryEnd:
+    return "auto_retry_end";
+  case Kind::AgentEnd:
+    return "agent_end";
+  }
+  return nullptr;
+}
+
 struct ProviderBuild {
   provider::Api api = provider::Api::OpenAiCompletions;
   provider::Config config;
@@ -715,11 +748,47 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
         extension_after(tool_name, arguments, result);
       }
     };
+    agent_options.on_event = [plugins](const agent::AgentEvent& event) {
+      const char* name = agent_event_name(event.kind);
+      if (name == nullptr) {
+        return;
+      }
+      provider::Json payload = provider::Json::object();
+      payload["turn"] = event.turn;
+      if (!event.reason.empty()) {
+        payload["reason"] = event.reason;
+      }
+      if (!event.error.empty()) {
+        payload["error"] = event.error;
+      }
+      if (!event.tool_call_id.empty()) {
+        payload["toolCallId"] = event.tool_call_id;
+        payload["toolName"] = event.tool_name;
+      }
+      if (!event.tool_arguments.empty()) {
+        payload["arguments"] = event.tool_arguments;
+      }
+      if (!event.tool_message.empty()) {
+        payload["message"] = event.tool_message;
+      }
+      if (!event.message.empty()) {
+        payload["message"] = event.message;
+      }
+      if (!event.text.empty()) {
+        payload["text"] = event.text;
+      }
+      plugins->notify(name, payload);
+    };
   } else {
     agent_options.before_tool = std::move(extension_before);
     agent_options.after_tool = std::move(extension_after);
   }
   runtime.agent_options = std::move(agent_options);
+  if (runtime.plugins) {
+    runtime.plugins->notify(
+        "session_start", provider::Json{{"session", runtime.session_path.native()},
+                                        {"cwd", runtime.cwd.native()}});
+  }
 
   return runtime;
 }

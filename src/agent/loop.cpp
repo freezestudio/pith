@@ -322,24 +322,38 @@ void AgentLoop::append_tool_result(const provider::ToolCall& call, const ToolRes
   emit(on_event, event);
 }
 
+AgentEventCallback AgentLoop::observe(const AgentEventCallback& on_event) const {
+  if (!options_.on_event) {
+    return on_event;
+  }
+  const auto observer = options_.on_event;
+  return [observer, on_event](const AgentEvent& event) {
+    observer(event);
+    if (on_event) {
+      on_event(event);
+    }
+  };
+}
+
 RunResult AgentLoop::run(std::string user_text, AgentEventCallback on_event,
                          const std::vector<Json>& images) {
+  const AgentEventCallback forward = observe(on_event);
   {
     AgentEvent event;
     event.kind = AgentEvent::Kind::AgentStart;
-    emit(on_event, event);
+    emit(forward, event);
   }
   if (!images.empty() && !options_.supports_images) {
     RunResult result;
     result.error = "当前模型不支持图片输入";
-    emit(on_event, agent_end_event("error", result.error));
+    emit(forward, agent_end_event("error", result.error));
     return result;
   }
   cancel_cache_warming();
   abort_retry_.store(false, std::memory_order_relaxed);
-  append_user_message(user_text, on_event, images);
+  append_user_message(user_text, forward, images);
   running_.store(true, std::memory_order_relaxed);
-  RunResult result = run_loop(on_event);
+  RunResult result = run_loop(forward);
   running_.store(false, std::memory_order_relaxed);
   if (!result.aborted) {
     arm_cache_warmer();
@@ -348,15 +362,16 @@ RunResult AgentLoop::run(std::string user_text, AgentEventCallback on_event,
 }
 
 RunResult AgentLoop::continue_run(AgentEventCallback on_event) {
+  const AgentEventCallback forward = observe(on_event);
   {
     AgentEvent event;
     event.kind = AgentEvent::Kind::AgentStart;
-    emit(on_event, event);
+    emit(forward, event);
   }
   cancel_cache_warming();
   abort_retry_.store(false, std::memory_order_relaxed);
   running_.store(true, std::memory_order_relaxed);
-  RunResult result = run_loop(on_event);
+  RunResult result = run_loop(forward);
   running_.store(false, std::memory_order_relaxed);
   if (!result.aborted) {
     arm_cache_warmer();

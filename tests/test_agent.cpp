@@ -217,6 +217,29 @@ void test_single_turn() {
   check(reloaded.size() == 2, "single: 持久化");
 }
 
+void test_event_observer() {
+  TempDir dir;
+  auto session = pi::session::Session::create(dir.path / "observe.jsonl", "/tmp");
+  ToolRegistry tools;
+  MockProvider provider;
+  provider.handler = [](const ChatRequest&, const std::atomic_bool*) { return text_reply("ok"); };
+
+  AgentOptions options;
+  std::vector<AgentEvent::Kind> observed;
+  options.on_event = [&](const AgentEvent& event) { observed.push_back(event.kind); };
+  AgentLoop loop(provider, session, tools, options);
+  const auto result = loop.run("hello", {});
+  check(result.completed, "observe: 完成");
+  check(std::find(observed.begin(), observed.end(), AgentEvent::Kind::AgentStart) !=
+            observed.end(),
+        "observe: AgentStart");
+  check(std::find(observed.begin(), observed.end(), AgentEvent::Kind::TurnStart) !=
+            observed.end(),
+        "observe: TurnStart");
+  check(std::find(observed.begin(), observed.end(), AgentEvent::Kind::AgentEnd) != observed.end(),
+        "observe: AgentEnd");
+}
+
 void test_tool_round_trip() {
   TempDir dir;
   auto session = pi::session::Session::create(dir.path / "tools.jsonl", "/tmp");
@@ -1389,6 +1412,7 @@ void test_live_agent() {
 
 int main() {
   test_single_turn();
+  test_event_observer();
   test_tool_round_trip();
   test_unknown_tool();
   test_bad_arguments();

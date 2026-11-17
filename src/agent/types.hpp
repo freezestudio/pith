@@ -108,6 +108,8 @@ struct AgentOptions {
       after_tool;
   // 工具集合（active set）变化后回调；由 CLI 用于写入会话 system 补丁。
   std::function<void()> on_tools_changed;
+  // 全局事件观察者（插件/遥测）；不替代调用方传入的事件回调。
+  std::function<void(const AgentEvent&)> on_event;
 };
 
 struct CompactionOutcome {

@@ -109,6 +109,10 @@ struct pith_plugin_v1 {
   `register_tool` / `call_tool` / `free_string`）；清单可用 `library` 指定 `.so`。
 - `tests/test_plugin.cpp` / `tests/test_plugin_host.cpp` /
   `tests/test_plugin_native.cpp`：清单、ABI、fake 进程插件、fake `.so`。
+- 事件转发：`session_start`、`agent_start`、`turn_start`、`message_start` /
+  `message_end`、`tool_execution_start/update/end`、`compaction_start/end`、
+  `auto_retry_start/end`、`agent_end`；`tool_call` / `tool_result` 仍由
+  before/after hook 发送。
 - CMake target：`pith_plugin`（依赖 `pith_base`、`pith_tool_api`）。
 - Runtime 集成：`--plugin <path>` / `--no-plugins`，插件工具注册到
   `ToolRegistry`，与内置/MCP 工具共用过滤与权限。
