@@ -231,10 +231,7 @@ pith_add_module(pith_rpc STATIC
 
 pith_add_module(pith_tui STATIC
   SOURCES
-    src/tui/app.cpp
     src/tui/app_helpers.cpp
-    src/tui/app_input.cpp
-    src/tui/app_pickers.cpp
     src/tui/pickers.cpp
     src/tui/transcript_model.cpp
     src/tui/tool_view.cpp
@@ -246,13 +243,25 @@ pith_add_module(pith_tui STATIC
     src/tui/key_parser.cpp
     src/tui/line_editor.cpp
     src/tui/markdown.cpp
-    src/tui/run.cpp
     src/tui/search.cpp
     src/tui/terminal.cpp
     src/tui/terminal_image.cpp
     src/tui/theme.cpp
   DEPS
+    pith_base
+    pith_context
+    pith_protocol
+  STD_PCH)
+
+pith_add_module(pith_frontend_tui STATIC
+  SOURCES
+    src/frontend/tui/app.cpp
+    src/frontend/tui/app_input.cpp
+    src/frontend/tui/app_pickers.cpp
+    src/frontend/tui/run.cpp
+  DEPS
     pith_agent
+    pith_auth
     pith_base
     pith_config
     pith_context
@@ -260,6 +269,7 @@ pith_add_module(pith_tui STATIC
     pith_runtime
     pith_session
     pith_tool_api
+    pith_tui
   STD_PCH)
 
 pith_add_module(pith_cli STATIC
@@ -280,6 +290,7 @@ pith_add_module(pith_cli STATIC
     pith_protocol
     pith_provider
     pith_rpc
+    pith_frontend_tui
     pith_runtime
     pith_session
     pith_tui
@@ -306,7 +317,7 @@ target_link_libraries(pith_core INTERFACE
 
 # 兼容别名：旧脚本/测试仍引用 pi_core（含前端，便于现有测试）。
 add_library(pi_core INTERFACE)
-target_link_libraries(pi_core INTERFACE pith_core pith_cli pith_rpc pith_tui)
+target_link_libraries(pi_core INTERFACE pith_core pith_cli pith_frontend_tui pith_rpc pith_tui)
 
 add_executable(pith src/main.cpp)
 target_link_libraries(pith PRIVATE pith_cli)

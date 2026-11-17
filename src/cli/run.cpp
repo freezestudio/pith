@@ -12,7 +12,7 @@
 #include "rpc/run.hpp"
 #include "session/export_html.hpp"
 #include "session/store.hpp"
-#include "tui/run.hpp"
+#include "frontend/tui/run.hpp"
 
 #include <csignal>
 #include <cstdio>

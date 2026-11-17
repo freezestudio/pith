@@ -1,9 +1,9 @@
-#include "tui/run.hpp"
+#include "frontend/tui/run.hpp"
 
 #include "config/file_args.hpp"
 #include "config/paths.hpp"
 #include "runtime/runtime.hpp"
-#include "tui/app.hpp"
+#include "frontend/tui/app.hpp"
 #include "tui/keybindings.hpp"
 #include "tui/terminal.hpp"
 #include "tui/theme.hpp"

@@ -1,4 +1,4 @@
-#include "tui/app.hpp"
+#include "frontend/tui/app.hpp"
 
 #include "tui/app_helpers.hpp"
 #include "tui/transcript_model.hpp"

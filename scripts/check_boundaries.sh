@@ -27,20 +27,25 @@ allowed[mcp]="mcp base protocol tool_api"
 allowed[extension]="extension base protocol tool_api tools"
 allowed[runtime]="runtime auth base config agent context extension mcp protocol provider session tools"
 allowed[rpc]="rpc base config agent context protocol provider runtime session"
-allowed[tui]="tui base config auth agent context protocol provider runtime session tool_api"
-allowed[cli]="cli async auth base config agent context mcp protocol provider rpc runtime session tui"
+allowed[tui]="tui base config context protocol provider"
+allowed[frontend_tui]="frontend_tui tui base config auth agent context protocol provider runtime session tool_api"
+allowed[cli]="cli async auth base config agent context mcp protocol provider rpc runtime session tui frontend_tui"
 
-known="base|async|session|config|protocol|auth|provider|tool_api|tools|context|agent|mcp|extension|runtime|rpc|tui|cli"
+known="base|async|session|config|protocol|auth|provider|tool_api|tools|context|agent|mcp|extension|runtime|rpc|tui|frontend_tui|cli"
 
 # 文件路径 -> 所属 target。
 module_for_file() {
-  local m="${1#src/}"; echo "${m%%/*}"
+  case "$1" in
+    src/frontend/tui/*) echo frontend_tui ;;
+    *) local m="${1#src/}"; echo "${m%%/*}" ;;
+  esac
 }
 
 # 头文件 -> 所属 target（协议类型在 provider/ 目录，但属于 protocol target）。
 target_for_include() {
   case "$1" in
     provider/types.hpp|provider/http.hpp|provider/retry.hpp) echo protocol ;;
+    frontend/tui/*) echo frontend_tui ;;
     *) echo "${1%%/*}" ;;
   esac
 }
