@@ -1,6 +1,10 @@
 #include "cli/plugin_cli.hpp"
 
+#include "base/base64.hpp"
+#include "base/crypto.hpp"
+#include "base/ed25519.hpp"
 #include "config/paths.hpp"
+#include "plugin/signature.hpp"
 
 #include <cstdio>
 #include <cstdlib>
@@ -8,6 +12,7 @@
 #include <iostream>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace pi::cli {
 
@@ -181,7 +186,157 @@ int run_list(bool json) {
   const auto agent_dir = config::default_agent_dir();
   const auto project_dir = std::filesystem::current_path() / ".pith";
   const auto discovery = plugin::discover_plugins(agent_dir, project_dir, true, {}, true);
-  std::cout << format_plugin_list(discovery, json);
+  std::vector<std::string> warnings;
+  const auto trust = plugin::TrustStore::load(agent_dir, project_dir, true, warnings);
+  std::cout << format_plugin_list(discovery, json, &trust);
+  return 0;
+}
+
+std::filesystem::path default_key_file() {
+  return config::default_agent_dir() / "plugin-key.json";
+}
+
+int run_keygen(int argc, char** argv) {
+  std::filesystem::path out;
+  std::string key_id;
+  for (int i = 2; i < argc; ++i) {
+    const std::string arg = argv[i];
+    if (arg == "--out" || arg == "-o") {
+      if (i + 1 >= argc) {
+        std::fprintf(stderr, "pith: --out 需要路径\n");
+        return 2;
+      }
+      out = argv[++i];
+    } else if (arg == "--key-id") {
+      if (i + 1 >= argc) {
+        std::fprintf(stderr, "pith: --key-id 需要值\n");
+        return 2;
+      }
+      key_id = argv[++i];
+    } else {
+      std::fprintf(stderr, "pith: 未知参数: %s\n", arg.c_str());
+      return 2;
+    }
+  }
+  if (out.empty()) {
+    out = default_key_file();
+  }
+  auto key = plugin::generate_key_file(out, key_id);
+  if (!key) {
+    std::fprintf(stderr, "pith: %s\n", key.error().message.c_str());
+    return 1;
+  }
+  std::cout << "keyId: " << key->key_id << '\n'
+            << "publicKey: " << key->public_key << '\n'
+            << "keyFile: " << out.native() << "\n"
+            << "下一步: pith plugin trust " << out.native() << '\n';
+  return 0;
+}
+
+int run_sign(int argc, char** argv) {
+  std::string raw;
+  std::filesystem::path key_path;
+  std::string key_id;
+  for (int i = 2; i < argc; ++i) {
+    const std::string arg = argv[i];
+    if (arg == "--key") {
+      if (i + 1 >= argc) {
+        std::fprintf(stderr, "pith: --key 需要路径\n");
+        return 2;
+      }
+      key_path = argv[++i];
+    } else if (arg == "--key-id") {
+      if (i + 1 >= argc) {
+        std::fprintf(stderr, "pith: --key-id 需要值\n");
+        return 2;
+      }
+      key_id = argv[++i];
+    } else if (raw.empty()) {
+      raw = arg;
+    } else {
+      std::fprintf(stderr, "pith: 参数过多\n");
+      return 2;
+    }
+  }
+  if (raw.empty()) {
+    std::fprintf(stderr, "pith: 用法: pith plugin sign <path> [--key <key.json>] [--key-id <id>]\n");
+    return 2;
+  }
+  if (key_path.empty()) {
+    key_path = default_key_file();
+  }
+  auto key = plugin::read_key_file(key_path);
+  if (!key) {
+    std::fprintf(stderr, "pith: %s（先运行 pith plugin keygen）\n", key.error().message.c_str());
+    return 1;
+  }
+  if (!key_id.empty()) {
+    key->key_id = key_id;
+  }
+  const auto seed = base::base64_decode(key->seed);
+  if (!seed || seed->size() != 32) {
+    std::fprintf(stderr, "pith: 密钥文件中的 privateKey 无效\n");
+    return 1;
+  }
+  const auto manifest_path = manifest_path_for(raw);
+  auto signed_result = plugin::sign_manifest_file(manifest_path, *seed, key->key_id);
+  if (!signed_result) {
+    std::fprintf(stderr, "pith: %s\n", signed_result.error().message.c_str());
+    return 1;
+  }
+  std::cout << "signed " << manifest_path.native() << " (keyId " << key->key_id << ")\n"
+            << "下一步: pith plugin trust " << key_path.native() << '\n';
+  return 0;
+}
+
+int run_trust(int argc, char** argv) {
+  std::string raw;
+  std::string key_id;
+  for (int i = 2; i < argc; ++i) {
+    const std::string arg = argv[i];
+    if (arg == "--key-id") {
+      if (i + 1 >= argc) {
+        std::fprintf(stderr, "pith: --key-id 需要值\n");
+        return 2;
+      }
+      key_id = argv[++i];
+    } else if (raw.empty()) {
+      raw = arg;
+    } else {
+      std::fprintf(stderr, "pith: 参数过多\n");
+      return 2;
+    }
+  }
+  if (raw.empty()) {
+    std::fprintf(stderr, "pith: 用法: pith plugin trust <key.json|base64 公钥> [--key-id <id>]\n");
+    return 2;
+  }
+  std::string public_key;
+  std::error_code ec;
+  if (std::filesystem::is_regular_file(raw, ec)) {
+    auto key = plugin::read_key_file(raw);
+    if (!key) {
+      std::fprintf(stderr, "pith: %s\n", key.error().message.c_str());
+      return 1;
+    }
+    public_key = key->public_key;
+    if (key_id.empty()) {
+      key_id = key->key_id;
+    }
+  } else {
+    public_key = raw;
+  }
+  if (key_id.empty()) {
+    key_id = "key-" + pi::crypto::sha256_hex(public_key).substr(0, 8);
+  }
+  const auto added =
+      plugin::TrustStore::add(config::default_agent_dir(), key_id, public_key);
+  if (!added) {
+    std::fprintf(stderr, "pith: %s\n", added.error().message.c_str());
+    return 1;
+  }
+  std::cout << "trusted " << key_id << " -> "
+            << (config::default_agent_dir() / "plugin-keys.json").native() << '\n';
   return 0;
 }
 
@@ -191,12 +346,19 @@ void print_usage() {
                "  pith plugin add <path> [-l] [--force]\n"
                "                                     安装本地插件目录/清单\n"
                "  pith plugin remove <name> [-l]     删除插件\n"
+               "  pith plugin keygen [--out <file>] [--key-id <id>]\n"
+               "                                     生成 Ed25519 签名密钥\n"
+               "  pith plugin sign <path> [--key <file>] [--key-id <id>]\n"
+               "                                     签名插件清单\n"
+               "  pith plugin trust <key.json|base64> [--key-id <id>]\n"
+               "                                     信任签名公钥\n"
                "  pith plugin --help                 显示帮助\n";
 }
 
 } // namespace
 
-std::string format_plugin_list(const plugin::PluginDiscovery& discovery, bool json) {
+std::string format_plugin_list(const plugin::PluginDiscovery& discovery, bool json,
+                               const plugin::TrustStore* trust) {
   if (json) {
     Json plugins = Json::array();
     for (const auto& manifest : discovery.plugins) {
@@ -204,15 +366,22 @@ std::string format_plugin_list(const plugin::PluginDiscovery& discovery, bool js
       for (const auto& tool : manifest.tools) {
         tools.push_back(tool.name);
       }
-      plugins.push_back(Json{{"name", manifest.name},
-                             {"version", manifest.version},
-                             {"apiVersion", manifest.api_version},
-                             {"command", manifest.command},
-                             {"library", manifest.library.native()},
-                             {"args", manifest.args},
-                             {"capabilities", manifest.capabilities},
-                             {"tools", std::move(tools)},
-                             {"source", manifest.source.native()}});
+      Json entry{{"name", manifest.name},
+                 {"version", manifest.version},
+                 {"apiVersion", manifest.api_version},
+                 {"command", manifest.command},
+                 {"library", manifest.library.native()},
+                 {"args", manifest.args},
+                 {"capabilities", manifest.capabilities},
+                 {"tools", std::move(tools)},
+                 {"source", manifest.source.native()}};
+      if (trust != nullptr) {
+        const auto check = plugin::check_signature(manifest, *trust);
+        entry["signature"] = Json{{"state", plugin::to_string(check.state)},
+                                  {"keyId", check.key_id},
+                                  {"message", check.message}};
+      }
+      plugins.push_back(std::move(entry));
     }
     Json out = Json{{"plugins", std::move(plugins)}};
     if (!discovery.warnings.empty()) {
@@ -229,6 +398,15 @@ std::string format_plugin_list(const plugin::PluginDiscovery& discovery, bool js
       out += manifest.name + " " + manifest.version + "  api=" +
              std::to_string(manifest.api_version) + "\n";
       out += "  source: " + manifest.source.native() + "\n";
+      if (trust != nullptr) {
+        const auto check = plugin::check_signature(manifest, *trust);
+        out += "  signature: ";
+        out += plugin::to_string(check.state);
+        if (!check.key_id.empty()) {
+          out += " (" + check.key_id + ")";
+        }
+        out += "\n";
+      }
       if (!manifest.command.empty()) {
         out += "  command: " + manifest.command + "\n";
       }
@@ -281,6 +459,15 @@ int run_plugin_command(int argc, char** argv) {
   }
   if (command == "remove" || command == "uninstall") {
     return run_remove(argc, argv);
+  }
+  if (command == "keygen") {
+    return run_keygen(argc, argv);
+  }
+  if (command == "sign") {
+    return run_sign(argc, argv);
+  }
+  if (command == "trust") {
+    return run_trust(argc, argv);
   }
   std::fprintf(stderr, "pith: 未知 plugin 子命令: %s\n", command.c_str());
   print_usage();

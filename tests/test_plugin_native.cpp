@@ -1,6 +1,9 @@
 #include "plugin/host.hpp"
 
+#include "base/base64.hpp"
 #include "base/crypto.hpp"
+#include "base/ed25519.hpp"
+#include "plugin/signature.hpp"
 
 #include <cstdio>
 #include <filesystem>
@@ -39,10 +42,39 @@ void write_file(const std::filesystem::path& path, std::string_view text) {
   out.write(text.data(), static_cast<std::streamsize>(text.size()));
 }
 
+// 固定种子：签名测试不依赖随机数。
+std::string test_seed() {
+  std::string seed(32, '\0');
+  for (std::size_t i = 0; i < seed.size(); ++i) {
+    seed[i] = static_cast<char>(i * 11 + 5);
+  }
+  return seed;
+}
+
+void trust_test_key(const std::filesystem::path& agent_dir) {
+  const auto public_key = pi::crypto::ed25519_public_key(test_seed());
+  const std::string encoded = pi::base::base64_encode(
+      std::string_view{reinterpret_cast<const char*>(public_key.data()), public_key.size()});
+  const auto added = pi::plugin::TrustStore::add(agent_dir, "test-key", encoded);
+  if (!added) {
+    std::fprintf(stderr, "FAIL: 写入测试信任库: %s\n", added.error().message.c_str());
+    ++g_failures;
+  }
+}
+
+void sign_manifest(const std::filesystem::path& path) {
+  const auto signed_result = pi::plugin::sign_manifest_file(path, test_seed(), "test-key");
+  if (!signed_result) {
+    std::fprintf(stderr, "FAIL: 签名测试清单: %s\n", signed_result.error().message.c_str());
+    ++g_failures;
+  }
+}
+
 } // namespace
 
 int main() {
   TempDir dir;
+  trust_test_key(dir.path);
   std::ifstream plugin_file{NATIVE_PLUGIN_PATH, std::ios::binary};
   const std::string plugin_bytes{std::istreambuf_iterator<char>(plugin_file),
                                  std::istreambuf_iterator<char>()};
@@ -55,6 +87,7 @@ int main() {
   manifest_text += digest;
   manifest_text += R"json("})json";
   write_file(manifest, manifest_text);
+  sign_manifest(manifest);
 
   std::vector<std::string> warnings;
   auto manager = pi::plugin::Manager::start(dir.path, {}, false, {}, true, warnings);
@@ -89,11 +122,33 @@ int main() {
   bad_text += std::string(64, '0');
   bad_text += R"json("})json";
   write_file(bad_manifest, bad_text);
+  sign_manifest(bad_manifest);
   std::vector<std::string> bad_warnings;
   auto bad_manager = pi::plugin::Manager::start(bad_dir.path, {}, false, {}, true, bad_warnings);
   check(bad_manager->tools().empty(), "native plugin: 哈希不匹配拒绝加载");
   check(!bad_warnings.empty(), "native plugin: 哈希错误 warning");
   bad_manager->stop();
+
+  TempDir unsigned_dir;
+  const auto unsigned_manifest = unsigned_dir.path / "plugins" / "unsigned" / "pith-plugin.json";
+  std::string unsigned_text = R"json({"name":"unsigned","apiVersion":1,"library":")json";
+  unsigned_text += NATIVE_PLUGIN_PATH;
+  unsigned_text += R"json(","sha256":")json";
+  unsigned_text += digest;
+  unsigned_text += R"json(","capabilities":["tool"]})json";
+  write_file(unsigned_manifest, unsigned_text);
+  std::vector<std::string> unsigned_warnings;
+  auto unsigned_manager =
+      pi::plugin::Manager::start(unsigned_dir.path, {}, false, {}, true, unsigned_warnings);
+  check(unsigned_manager->tools().empty(), "native plugin: 未签名默认拒绝");
+  bool unsigned_reported = false;
+  for (const auto& warning : unsigned_warnings) {
+    if (warning.find("未签名") != std::string::npos) {
+      unsigned_reported = true;
+    }
+  }
+  check(unsigned_reported, "native plugin: 未签名给出警告");
+  unsigned_manager->stop();
 
   TempDir nocap_dir;
   const auto nocap_manifest = nocap_dir.path / "plugins" / "nocap" / "pith-plugin.json";
@@ -102,8 +157,9 @@ int main() {
   nocap_text += R"json("})json";
   write_file(nocap_manifest, nocap_text);
   std::vector<std::string> nocap_warnings;
-  auto nocap_manager =
-      pi::plugin::Manager::start(nocap_dir.path, {}, false, {}, true, nocap_warnings);
+  // 未签名 + 显式放行：可加载但不注册工具。
+  auto nocap_manager = pi::plugin::Manager::start(nocap_dir.path, {}, false, {}, true,
+                                                  nocap_warnings, {}, true);
   check(nocap_manager->tools().empty(), "native plugin: 未声明 tool capability 不注册");
   nocap_manager->stop();
 

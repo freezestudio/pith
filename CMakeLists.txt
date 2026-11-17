@@ -54,9 +54,12 @@ configure_file(
 pith_add_module(pith_base STATIC
   SOURCES
     src/base/aws_sign.cpp
+    src/base/base64.cpp
     src/base/crypto.cpp
+    src/base/ed25519.cpp
     src/base/glob.cpp
     src/base/image.cpp
+    src/base/sha512.cpp
     src/base/sse.cpp
     src/base/utf8.cpp
   DEPS
@@ -141,6 +144,7 @@ pith_add_module(pith_plugin STATIC
     src/plugin/host.cpp
     src/plugin/manifest.cpp
     src/plugin/native.cpp
+    src/plugin/signature.cpp
   DEPS
     pith_base
     pith_tool_api

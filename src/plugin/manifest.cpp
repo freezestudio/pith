@@ -1,5 +1,7 @@
 #include "plugin/manifest.hpp"
 
+#include "plugin/signature.hpp"
+
 #include <algorithm>
 #include <fstream>
 #include <iterator>
@@ -39,6 +41,13 @@ Result<PluginManifest> load_manifest(const std::filesystem::path& path) {
   manifest.library = root->value("library", "");
   manifest.sha256 = root->value("sha256", "");
   manifest.sandbox = root->value("sandbox", "off");
+  if (const auto signature = root->find("signature");
+      signature != root->end() && signature->is_object()) {
+    manifest.signature.algorithm = signature->value("algorithm", "ed25519");
+    manifest.signature.key_id = signature->value("keyId", "");
+    manifest.signature.value = signature->value("value", "");
+  }
+  manifest.canonical_payload = canonical_payload(*root);
   if (!root->contains("args") || !(*root)["args"].is_array()) {
     manifest.args.clear();
   } else {

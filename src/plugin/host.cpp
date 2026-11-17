@@ -1,5 +1,7 @@
 #include "plugin/host.hpp"
 
+#include "plugin/signature.hpp"
+
 #include "plugin/native.hpp"
 
 #include "tool_api/sandbox.hpp"
@@ -346,7 +348,7 @@ std::shared_ptr<Manager>
 Manager::start(const std::filesystem::path& agent_dir, const std::filesystem::path& project_dir,
                bool load_project, const std::vector<std::filesystem::path>& explicit_paths,
                bool enabled, std::vector<std::string>& warnings,
-               const std::filesystem::path& cwd) {
+               const std::filesystem::path& cwd, bool allow_unsigned) {
   auto manager = std::shared_ptr<Manager>(new Manager());
   if (!enabled) {
     return manager;
@@ -354,7 +356,15 @@ Manager::start(const std::filesystem::path& agent_dir, const std::filesystem::pa
   PluginDiscovery discovery =
       discover_plugins(agent_dir, project_dir, load_project, explicit_paths, enabled);
   warnings.insert(warnings.end(), discovery.warnings.begin(), discovery.warnings.end());
+  const TrustStore trust = TrustStore::load(agent_dir, project_dir, load_project, warnings);
   for (auto manifest : discovery.plugins) {
+    // 签名策略：native 默认必须验签通过；进程外允许未签名。
+    const SignatureCheck check = check_signature(manifest, trust);
+    auto allowed = enforce_signature(manifest, check, allow_unsigned);
+    if (!allowed) {
+      warnings.push_back(allowed.error().message);
+      continue;
+    }
     if (cwd.empty()) {
       manifest.sandbox_root = std::filesystem::current_path();
     } else {

@@ -93,6 +93,8 @@ struct Options {
   // 进程外插件（pith-plugin.json）。
   std::vector<std::string> plugin_paths;
   bool load_plugins = true;
+  // 允许加载未签名的 native 插件（默认拒绝）。
+  bool allow_unsigned_plugins = false;
   std::string use_theme;
   std::vector<std::string> theme_paths;
   bool load_themes = true;

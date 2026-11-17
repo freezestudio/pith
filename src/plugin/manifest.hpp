@@ -13,6 +13,13 @@
 
 namespace pi::plugin {
 
+// 清单中的 Ed25519 签名；value 为 base64(64 字节)。
+struct PluginSignature {
+  std::string algorithm = "ed25519";
+  std::string key_id;
+  std::string value;
+};
+
 struct PluginToolSpec {
   std::string name;
   std::string description;
@@ -28,6 +35,10 @@ struct PluginManifest {
   std::filesystem::path library;
   // library 的 SHA-256（十六进制）；为空表示不校验。
   std::string sha256;
+  // 清单签名；未签名为空 value。
+  PluginSignature signature;
+  // 待验签载荷：清单去掉 signature 后的规范化 JSON。
+  std::string canonical_payload;
   // 进程外插件沙箱：off（默认）/ workspace（限制写路径）。
   std::string sandbox = "off";
   // workspace 沙箱根；由 Manager::start 注入，不写入清单。

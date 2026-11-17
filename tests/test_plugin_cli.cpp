@@ -66,6 +66,28 @@ int main() {
   check(run({"plugin", "remove", "demo"}) == 0, "plugin cli: remove");
   check(!std::filesystem::exists(agent / "plugins" / "demo"), "plugin cli: remove 删除");
 
+  pi::plugin::TrustStore empty_trust;
+  check(pi::cli::format_plugin_list(discovery, false, &empty_trust)
+                .find("signature: unsigned") != std::string::npos,
+        "plugin cli: 未签名状态");
+
+  const auto key_file = root / "key.json";
+  check(run({"plugin", "keygen", "--out", key_file.native(), "--key-id", "cli-test"}) == 0,
+        "plugin cli: keygen");
+  check(std::filesystem::exists(key_file), "plugin cli: keygen 落盘");
+  check(run({"plugin", "trust", key_file.native()}) == 0, "plugin cli: trust");
+  check(std::filesystem::exists(agent / "plugin-keys.json"), "plugin cli: trust 落盘");
+  check(run({"plugin", "sign", source.native(), "--key", key_file.native()}) == 0,
+        "plugin cli: sign");
+
+  auto signed_manifest = pi::plugin::load_manifest(source / "pith-plugin.json");
+  check(static_cast<bool>(signed_manifest), "plugin cli: 签名后清单可解析");
+  std::vector<std::string> trust_warnings;
+  const auto trust = pi::plugin::TrustStore::load(agent, {}, false, trust_warnings);
+  check(pi::plugin::check_signature(*signed_manifest, trust).state ==
+            pi::plugin::SignatureState::Valid,
+        "plugin cli: 签名有效");
+
   if (std::system("git --version >/dev/null 2>&1") == 0) {
     const auto repo = root / "repo";
     std::filesystem::create_directories(repo);

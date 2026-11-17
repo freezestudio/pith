@@ -196,7 +196,9 @@ ParseResult parse_args(int argc, char** argv) {
       options.load_extensions = false;
       continue;
     }
-    if (arg == "--no-plugins") {
+    if (arg == "--allow-unsigned-plugin") {
+      options.allow_unsigned_plugins = true;
+    } else if (arg == "--no-plugins") {
       options.load_plugins = false;
       continue;
     }
@@ -767,6 +769,7 @@ std::string help_text() {
   --extension, -e <path>  加载 JSON 扩展（文件/目录，可重复）
   --no-extensions, -ne    关闭扩展发现
   --plugin <path>         加载进程外插件（可重复）
+  --allow-unsigned-plugin 允许未签名的 native 插件（默认拒绝）
   --no-plugins            关闭插件发现
   --theme <path>          加载主题文件/目录（可重复）
   --use-theme <name>      选择主题名（dark/light/自定义）

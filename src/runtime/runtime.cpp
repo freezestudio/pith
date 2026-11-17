@@ -588,7 +588,8 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
   }
   runtime.plugins = plugin::Manager::start(runtime.agent_dir, runtime.project_dir,
                                           runtime.project_trusted, plugin_paths,
-                                          options.load_plugins, warnings, runtime.cwd);
+                                          options.load_plugins, warnings, runtime.cwd,
+                                          options.allow_unsigned_plugins);
   for (const auto& tool : runtime.plugins->tools()) {
     try {
       runtime.tools->add(tool);

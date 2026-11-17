@@ -61,39 +61,6 @@ std::optional<std::string> mime_from_magic(std::string_view head) {
 
 } // namespace
 
-std::string base64_encode(std::string_view data) {
-  static constexpr char kTable[] =
-      "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-  std::string out;
-  out.reserve(((data.size() + 2) / 3) * 4);
-  std::size_t i = 0;
-  while (i + 3 <= data.size()) {
-    const auto a = static_cast<unsigned char>(data[i]);
-    const auto b = static_cast<unsigned char>(data[i + 1]);
-    const auto c = static_cast<unsigned char>(data[i + 2]);
-    out.push_back(kTable[a >> 2]);
-    out.push_back(kTable[((a & 0x03) << 4) | (b >> 4)]);
-    out.push_back(kTable[((b & 0x0F) << 2) | (c >> 6)]);
-    out.push_back(kTable[c & 0x3F]);
-    i += 3;
-  }
-  const std::size_t rest = data.size() - i;
-  if (rest == 1) {
-    const auto a = static_cast<unsigned char>(data[i]);
-    out.push_back(kTable[a >> 2]);
-    out.push_back(kTable[(a & 0x03) << 4]);
-    out += "==";
-  } else if (rest == 2) {
-    const auto a = static_cast<unsigned char>(data[i]);
-    const auto b = static_cast<unsigned char>(data[i + 1]);
-    out.push_back(kTable[a >> 2]);
-    out.push_back(kTable[((a & 0x03) << 4) | (b >> 4)]);
-    out.push_back(kTable[(b & 0x0F) << 2]);
-    out.push_back('=');
-  }
-  return out;
-}
-
 std::optional<std::string> detect_image_mime_bytes(std::string_view bytes) {
   return mime_from_magic(bytes.substr(0, std::min<std::size_t>(bytes.size(), 16)));
 }

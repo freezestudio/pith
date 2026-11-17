@@ -2,6 +2,10 @@ add_executable(test_base test_base.cpp)
 target_link_libraries(test_base PRIVATE pith_base)
 add_test(NAME base COMMAND test_base)
 
+add_executable(test_crypto test_crypto.cpp)
+target_link_libraries(test_crypto PRIVATE pith_base)
+add_test(NAME crypto COMMAND test_crypto)
+
 add_executable(test_sse test_sse.cpp)
 target_link_libraries(test_sse PRIVATE pith_base)
 add_test(NAME sse COMMAND test_sse)
@@ -99,6 +103,10 @@ target_link_libraries(test_plugin_host PRIVATE pith_plugin)
 target_compile_definitions(test_plugin_host PRIVATE FAKE_PLUGIN_PATH="$<TARGET_FILE:fake_plugin>")
 add_dependencies(test_plugin_host fake_plugin)
 add_test(NAME plugin_host COMMAND test_plugin_host)
+
+add_executable(test_plugin_signature test_plugin_signature.cpp)
+target_link_libraries(test_plugin_signature PRIVATE pith_plugin)
+add_test(NAME plugin_signature COMMAND test_plugin_signature)
 
 add_executable(test_plugin_cli test_plugin_cli.cpp)
 target_link_libraries(test_plugin_cli PRIVATE pith_cli)

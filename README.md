@@ -24,7 +24,7 @@ pi（https://pi.dev）核心功能的 C++ 移植版。可执行文件名为 `pit
 - [x] 工具白/黑名单（`--tools` / `--exclude-tools` / `--no-tools` / `--no-builtin-tools`）
 - [x] settings / project trust（`~/.pith`/`.pith` 独立目录、`--compat-pi`/只读继承、`pith migrate`、settings.json 默认模型/thinking/toolExecution/cache/permissions/sandbox、trust.json、`--approve`、`/trust`）
 - [x] JSON 扩展（自定义工具、斜杠命令、before/after tool hooks、trust 门控）
-- [x] 插件 SDK（稳定 C ABI + 进程外 JSONL 宿主 + dlopen 进程内插件，`--plugin` / `--no-plugins` / `pith plugin list/add/remove`，含 fake 插件测试）
+- [x] 插件 SDK（稳定 C ABI + 进程外 JSONL 宿主 + dlopen 进程内插件，`--plugin` / `--no-plugins` / `pith plugin list/add/remove/keygen/sign/trust`，Ed25519 签名 + 信任库，未签名 native 插件默认拒绝，含 fake 插件测试）
 - [x] 图片输入（CLI `@image`、TUI `/image`、read 图片、vision provider image block，含单测与真实编码验证）
 - [x] TUI 主题（内置 dark/light、JSON 主题、`--theme/--use-theme`、settings/trust）
 - [x] auth.json 与 `pith auth list/check/login/refresh/logout`（GitHub Copilot 设备码 + OAuth 自动刷新）

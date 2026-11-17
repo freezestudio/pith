@@ -2,6 +2,7 @@
 
 // 图片附件：MIME 探测、base64 编码与大小限制。
 
+#include "base/base64.hpp"
 #include "base/error.hpp"
 
 #include <cstddef>
@@ -18,14 +19,6 @@ struct ImageAttachment {
   std::string base64;
   std::size_t bytes = 0;
 };
-
-[[nodiscard]] std::string base64_encode(std::string_view data);
-
-// 字节视图重载（图片/剪贴板等二进制数据）。
-[[nodiscard]] inline std::string base64_encode(std::span<const std::byte> data) {
-  return base64_encode(
-      std::string_view{reinterpret_cast<const char*>(data.data()), data.size()});
-}
 
 // 按扩展名或文件头探测；支持 png/jpeg/gif/webp。
 [[nodiscard]] std::optional<std::string> detect_image_mime(const std::filesystem::path& path);

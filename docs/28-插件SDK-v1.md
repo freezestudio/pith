@@ -69,6 +69,47 @@ struct pith_plugin_v1 {
 }
 ```
 
+### 签名（Ed25519）
+
+```json
+{
+  "name": "demo",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "library": "libdemo.so",
+  "sha256": "<库文件 SHA-256>",
+  "signature": {
+    "algorithm": "ed25519",
+    "keyId": "acme",
+    "value": "<base64(64 字节签名)>"
+  }
+}
+```
+
+- 待签名载荷：清单去掉 `signature` 字段后的规范化 JSON（对象键排序、无空白）。
+- native 插件（`library`）默认**必须**验签通过；`sha256` 也必填，加载时校验
+  库文件哈希，因此签名间接绑定二进制内容。
+- 进程外插件允许未签名，但 `pith plugin list` 会标注状态。
+- 签名无效（清单被改）无论是否 `--allow-unsigned-plugin` 都拒绝。
+- 签名覆盖清单字段（`command`/`args`/`tools`/`sha256` 等），不覆盖进程外插件
+  可执行文件本体；需要二进制级完整性时使用 native 插件 + `sha256`。
+- 信任库：`~/.pith/plugin-keys.json`（项目 `.pith/plugin-keys.json` 可覆盖）：
+
+```json
+{"keys": {"acme": {"publicKey": "<base64(32 字节公钥)>"}}}
+```
+
+CLI：
+
+```bash
+pith plugin keygen [--out <key.json>] [--key-id <id>]  # 生成密钥，权限 0600
+pith plugin trust <key.json | base64 公钥>             # 加入信任库
+pith plugin sign <插件目录|清单> [--key <key.json>]     # 签名清单
+pith plugin list                                       # 显示 signature: valid/unsigned/...
+```
+
+`--allow-unsigned-plugin` 仅放行未签名/未知密钥的 native 插件，不放过签名无效。
+
 发现路径：
 
 - `~/.pith/plugins/*/pith-plugin.json`
@@ -79,7 +120,7 @@ struct pith_plugin_v1 {
 
 - `name` 非空；
 - `apiVersion` 必须为 1；
-- 至少提供 `command` 或 `tools`；
+- 至少提供 `command`、`library` 或 `tools`；
 - 每个工具必须有 `name`。
 
 ## 四、进程外协议（v1 规划）
@@ -96,8 +137,10 @@ struct pith_plugin_v1 {
 - 项目插件走 trust 门控；默认不授予网络/文件写权限；
 - capability 显式声明，宿主按能力放行；
 - 进程外插件支持超时、输出上限、崩溃隔离；
-- C ABI 插件加载前校验版本/哈希；
-- 后续评估 WASM/WASI 沙箱。
+- C ABI 插件加载前校验版本/ABI；声明 `sha256` 时校验库文件哈希；
+- Ed25519 签名 + 用户信任库；native 插件默认拒绝未签名；
+- `sandbox: workspace` 为进程外插件启用 landlock 写路径限制；
+- 后续：证书链/发布者身份、WASM/WASI 沙箱。
 
 ## 六、当前实现
 
@@ -107,9 +150,13 @@ struct pith_plugin_v1 {
   shutdown，JSONL 请求-响应、超时、子进程生命周期）。
 - `src/plugin/native.{hpp,cpp}`：进程内宿主（dlopen、ABI 校验、host 回调、
   `register_tool` / `call_tool` / `free_string`）；清单可用 `library` 指定 `.so`。
+- `src/plugin/signature.{hpp,cpp}`：规范化载荷、Ed25519 验签、信任库、策略。
+- `src/base/ed25519.cpp` / `src/base/sha512.cpp` / `src/base/base64.cpp`：
+  自包含密码学原语（RFC 8032 测试向量覆盖）。
 - `tests/test_plugin.cpp` / `tests/test_plugin_host.cpp` /
-  `tests/test_plugin_native.cpp` / `tests/test_plugin_cli.cpp`：
-  清单、ABI、fake 进程插件、fake `.so`、CLI add/remove/list。
+  `tests/test_plugin_native.cpp` / `tests/test_plugin_cli.cpp` /
+  `tests/test_plugin_signature.cpp` / `tests/test_crypto.cpp`：
+  清单、ABI、fake 进程插件、fake `.so`、CLI add/remove/list、签名与验签。
 - 事件转发：`session_start`、`agent_start`、`turn_start`、`message_start` /
   `message_end`、`tool_execution_start/update/end`、`compaction_start/end`、
   `auto_retry_start/end`、`agent_end`；`tool_call` / `tool_result` 仍由
