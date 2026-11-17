@@ -232,6 +232,7 @@ pith_add_module(pith_rpc STATIC
 pith_add_module(pith_tui STATIC
   SOURCES
     src/tui/app_helpers.cpp
+    src/tui/app_signals.cpp
     src/tui/pickers.cpp
     src/tui/transcript_model.cpp
     src/tui/tool_view.cpp
@@ -259,6 +260,7 @@ pith_add_module(pith_frontend_tui STATIC
     src/frontend/tui/app.cpp
     src/frontend/tui/app_commands.cpp
     src/frontend/tui/app_render_event.cpp
+    src/frontend/tui/app_run.cpp
     src/frontend/tui/app_submit.cpp
     src/frontend/tui/app_view.cpp
     src/frontend/tui/app_keys.cpp
