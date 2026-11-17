@@ -166,7 +166,9 @@ ModelInfo model_from_json(const Json& value, const std::string& provider,
   return model;
 }
 
-void apply_provider_file(std::vector<ModelInfo>& models, const std::filesystem::path& path,
+void apply_provider_file(std::vector<ModelInfo>& models,
+                         std::unordered_map<std::string, VirtualModel>& virtual_models,
+                         const std::filesystem::path& path,
                          std::vector<std::string>& warnings) {
   std::ifstream in(path, std::ios::binary);
   if (!in) {
@@ -179,6 +181,21 @@ void apply_provider_file(std::vector<ModelInfo>& models, const std::filesystem::
     warnings.push_back(path.native() + ": JSON 解析失败: " + e.what());
     return;
   }
+  if (const auto virtuals = root.find("virtualModels");
+      virtuals != root.end() && virtuals->is_object()) {
+    for (const auto& [name, value] : virtuals->items()) {
+      if (!value.is_object()) {
+        continue;
+      }
+      VirtualModel model;
+      model.model = string_or(value, "model");
+      model.thinking = string_or(value, "thinking");
+      if (!name.empty() && !model.model.empty()) {
+        virtual_models[lowercase(name)] = std::move(model);
+      }
+    }
+  }
+
   const auto providers = root.find("providers");
   if (providers == root.end() || !providers->is_object()) {
     return;
@@ -260,10 +277,12 @@ ModelRegistry ModelRegistry::load(const std::filesystem::path& agent_dir,
   add_builtin_defaults(registry.models_);
 
   if (!agent_dir.empty()) {
-    apply_provider_file(registry.models_, agent_dir / "models.json", warnings);
+    apply_provider_file(registry.models_, registry.virtual_models_, agent_dir / "models.json",
+                        warnings);
   }
   if (load_project && !project_dir.empty()) {
-    apply_provider_file(registry.models_, project_dir / "models.json", warnings);
+    apply_provider_file(registry.models_, registry.virtual_models_, project_dir / "models.json",
+                        warnings);
   }
   return registry;
 }
@@ -279,6 +298,12 @@ const ModelInfo* ModelRegistry::find(std::string_view provider, std::string_view
 
 ModelResolveResult ModelRegistry::resolve(const std::string& pattern,
                                           const std::string& provider_filter) const {
+  return resolve_impl(pattern, provider_filter, 0);
+}
+
+ModelResolveResult ModelRegistry::resolve_impl(const std::string& pattern,
+                                               const std::string& provider_filter,
+                                               int depth) const {
   ModelResolveResult result;
   std::string query = pattern;
   const std::size_t colon = query.rfind(':');
@@ -288,6 +313,19 @@ ModelResolveResult ModelRegistry::resolve(const std::string& pattern,
         level == "high" || level == "xhigh" || level == "max") {
       result.thinking_level = level;
       query = query.substr(0, colon);
+    }
+  }
+
+  if (depth == 0 && provider_filter.empty() && !query.empty()) {
+    const auto alias = virtual_models_.find(lowercase(query));
+    if (alias != virtual_models_.end()) {
+      ModelResolveResult target = resolve_impl(alias->second.model, "", 1);
+      if (target.model != nullptr) {
+        if (!alias->second.thinking.empty()) {
+          target.thinking_level = alias->second.thinking;
+        }
+        return target;
+      }
     }
   }
 

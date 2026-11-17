@@ -52,6 +52,23 @@
   `input`（text/image）、`cost`、`promptCache`。
 - 未知字段忽略；不支持的 api 模型不进入注册表。
 
+### 虚拟模型（别名）
+
+`models.json` 顶层可定义别名，`--model fast` / TUI 模型输入均可解析：
+
+```json
+{
+  "virtualModels": {
+    "fast": {"model": "groq/llama-3.3-70b-versatile", "thinking": "low"},
+    "smart": {"model": "anthropic/claude-sonnet-4-5", "thinking": "high"}
+  }
+}
+```
+
+- 别名只解析一层；目标缺失时回退到普通匹配。
+- `thinking` 会覆盖目标模型默认 thinking 级别。
+- 项目 `models.json` 可覆盖用户别名。
+
 ### 成本估算
 
 `cost` 的单位是 **USD / 百万 token**。每次 provider 响应后，agent 会用当前模型单价计算并

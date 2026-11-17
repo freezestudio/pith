@@ -42,6 +42,10 @@ void test_models() {
   TempDir dir;
   const auto agent = dir.path / "agent";
   write_file(agent / "models.json", R"json({
+    "virtualModels": {
+      "fast": {"model": "groq/llama-3.3-70b-versatile", "thinking": "low"},
+      "smart": {"model": "anthropic/claude-sonnet-4-5", "thinking": "high"}
+    },
     "providers": {
       "ollama": {
         "baseUrl": "http://localhost:11434/v1",
@@ -71,6 +75,11 @@ void test_models() {
   std::vector<std::string> warnings;
   const auto registry = pi::provider::ModelRegistry::load(agent, dir.path / ".pi", warnings);
   check(warnings.empty(), "models: 无警告");
+
+  const auto fast = registry.resolve("fast", "");
+  check(fast.model != nullptr && fast.model->provider == "groq" &&
+            fast.thinking_level == "low",
+        "models: 虚拟模型别名");
 
   const auto groq = registry.resolve("groq/llama-3.3-70b-versatile", "");
   check(groq.model != nullptr && groq.model->context_window == 128'000,

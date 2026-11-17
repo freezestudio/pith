@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace pi::provider {
@@ -40,6 +41,11 @@ struct ModelResolveResult {
   std::string thinking_level;
 };
 
+struct VirtualModel {
+  std::string model;
+  std::string thinking;
+};
+
 class ModelRegistry {
 public:
   // 内置模型 + agent dir / project 的 models.json。
@@ -49,6 +55,9 @@ public:
                                           bool load_project = true);
 
   [[nodiscard]] const std::vector<ModelInfo>& all() const noexcept { return models_; }
+  [[nodiscard]] const std::unordered_map<std::string, VirtualModel>& virtual_models() const noexcept {
+    return virtual_models_;
+  }
 
   // pattern：精确 ID、provider/id、或大小写不敏感的 id/name 子串；可带 :thinking。
   [[nodiscard]] ModelResolveResult resolve(const std::string& pattern,
@@ -63,8 +72,12 @@ public:
 
 private:
   [[nodiscard]] const ModelInfo* find(std::string_view provider, std::string_view id) const;
+  [[nodiscard]] ModelResolveResult resolve_impl(const std::string& pattern,
+                                                const std::string& provider_filter,
+                                                int depth) const;
 
   std::vector<ModelInfo> models_;
+  std::unordered_map<std::string, VirtualModel> virtual_models_;
 };
 
 [[nodiscard]] std::string format_token_count(std::int64_t tokens);
