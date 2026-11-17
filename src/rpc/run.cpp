@@ -56,7 +56,13 @@ int run(const config::Options& options) {
   model_control.switch_model = [&runtime](const std::string& pattern, const std::string& provider,
                                           agent::AgentOptions& agent_options,
                                           provider::ModelInfo& selected, std::string& error) {
-    return runtime->switch_model(pattern, provider, agent_options, selected, error);
+    auto result = runtime->switch_model(pattern, provider, agent_options);
+    if (!result) {
+      error = result.error().message;
+      return false;
+    }
+    selected = *result;
+    return true;
   };
   model_control.list_models = [&runtime]() { return runtime->registry.all(); };
   model_control.cycle_model = [&runtime](int delta, agent::AgentOptions& agent_options,
@@ -85,8 +91,13 @@ int run(const config::Options& options) {
     if (item->provider == runtime->model.provider && item->id == runtime->model.id) {
       return false;
     }
-    return runtime->switch_model(item->provider + "/" + item->id, "", agent_options, selected,
-                                 error);
+    auto result = runtime->switch_model(item->provider + "/" + item->id, "", agent_options);
+    if (!result) {
+      error = result.error().message;
+      return false;
+    }
+    selected = *result;
+    return true;
   };
 
   BashControl bash_control;

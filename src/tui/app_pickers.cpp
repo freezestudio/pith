@@ -113,15 +113,15 @@ void App::apply_model_picker() {
   }
   const provider::ModelInfo* item = model_picker_.items[model_picker_.selected];
   const std::string pattern = item->provider + "/" + item->id;
-  provider::ModelInfo selected;
-  std::string error;
   model_picker_.active = false;
-  if (runtime_.switch_model(pattern, "", loop_.options(), selected, error)) {
+  auto switched = runtime_.switch_model(pattern, "", loop_.options());
+  if (switched) {
     loop_.cancel_cache_warming();
-    model_ = selected.id;
-    emit_line(paint("\u2713 model \u2192 " + selected.provider + "/" + selected.id, c_success()));
+    model_ = switched->id;
+    emit_line(paint("\u2713 model \u2192 " + switched->provider + "/" + switched->id,
+                    c_success()));
   } else {
-    emit_line(paint("\u2717 " + error, c_error()));
+    emit_line(paint("\u2717 " + switched.error().message, c_error()));
   }
   ensure_blank_line();
   draw_footer();
@@ -152,13 +152,12 @@ void App::cycle_model(int delta) {
   if (item->provider == runtime_.model.provider && item->id == runtime_.model.id) {
     return;
   }
-  provider::ModelInfo selected;
-  std::string error;
-  if (runtime_.switch_model(pattern, "", loop_.options(), selected, error)) {
+  auto switched = runtime_.switch_model(pattern, "", loop_.options());
+  if (switched) {
     loop_.cancel_cache_warming();
-    model_ = selected.id;
+    model_ = switched->id;
   } else {
-    emit_line(paint("\u2717 " + error, c_error()));
+    emit_line(paint("\u2717 " + switched.error().message, c_error()));
   }
 }
 

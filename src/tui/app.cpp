@@ -1641,14 +1641,14 @@ void App::submit() {
       return;
     }
     std::string pattern = trim_copy(command.substr(7));
-    provider::ModelInfo selected;
-    std::string error;
-    if (runtime_.switch_model(pattern, "", loop_.options(), selected, error)) {
+    auto switched = runtime_.switch_model(pattern, "", loop_.options());
+    if (switched) {
       loop_.cancel_cache_warming();
-      model_ = selected.id;
-      emit_line(paint("\u2713 model \u2192 " + selected.provider + "/" + selected.id, c_success()));
+      model_ = switched->id;
+      emit_line(paint("\u2713 model \u2192 " + switched->provider + "/" + switched->id,
+                      c_success()));
     } else {
-      emit_line(paint("\u2717 " + error, c_error()));
+      emit_line(paint("\u2717 " + switched.error().message, c_error()));
     }
     command_handled = true;
     return;

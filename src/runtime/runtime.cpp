@@ -137,9 +137,9 @@ struct ProviderBuild {
   std::string api_name = "openai-completions";
 };
 
-bool prepare_provider(const Options& options, const provider::ModelInfo& model,
-                      const std::filesystem::path& agent_dir, ProviderBuild& out,
-                      std::string& error) {
+Result<ProviderBuild> prepare_provider(const Options& options, const provider::ModelInfo& model,
+                                       const std::filesystem::path& agent_dir) {
+  ProviderBuild out;
   const std::string api = canonical_api(options.api_set ? options.api : model.api);
   out.api_name = api;
 
@@ -193,8 +193,7 @@ bool prepare_provider(const Options& options, const provider::ModelInfo& model,
     }
   }
   if (!uses_aws && api_key.empty()) {
-    error = "缺少 API key（--api-key、models.json、auth.json 或对应环境变量）";
-    return false;
+    return fail("缺少 API key（--api-key、models.json、auth.json 或对应环境变量）");
   }
 
   out.config.base_url = options.base_url_set ? options.base_url : model.base_url;
@@ -223,7 +222,7 @@ bool prepare_provider(const Options& options, const provider::ModelInfo& model,
   out.config.model = model.id;
   out.config.provider = model.provider;
   out.config.max_retries = options.max_retries;
-  return true;
+  return out;
 }
 
 } // namespace
@@ -441,13 +440,13 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
   }
   runtime.model = *resolved.model;
 
-  ProviderBuild build;
-  std::string provider_error;
-  if (!prepare_provider(options, runtime.model, runtime.agent_dir, build, provider_error)) {
-    std::fprintf(stderr, "pith: %s\n", provider_error.c_str());
+  auto build_result = prepare_provider(options, runtime.model, runtime.agent_dir);
+  if (!build_result) {
+    std::fprintf(stderr, "pith: %s\n", build_result.error().message.c_str());
     exit_code = 2;
     return std::nullopt;
   }
+  ProviderBuild& build = *build_result;
   runtime.api = build.api_name;
   auto inner = provider::make_provider(build.api, std::move(build.config));
   runtime.provider = std::make_shared<provider::RelayProvider>(std::move(inner));
@@ -682,19 +681,19 @@ Runtime::~Runtime() {
   }
 }
 
-bool Runtime::switch_model(const std::string& pattern, const std::string& provider_filter,
-                           agent::AgentOptions& loop_options, provider::ModelInfo& selected,
-                           std::string& error) {
+Result<provider::ModelInfo> Runtime::switch_model(const std::string& pattern,
+                                                  const std::string& provider_filter,
+                                                  agent::AgentOptions& loop_options) {
   const provider::ModelResolveResult resolved = registry.resolve(pattern, provider_filter);
   if (resolved.model == nullptr) {
-    error = "未知模型: " + pattern;
-    return false;
+    return fail("未知模型: " + pattern);
   }
 
-  ProviderBuild build;
-  if (!prepare_provider(options, *resolved.model, agent_dir, build, error)) {
-    return false;
+  auto build_result = prepare_provider(options, *resolved.model, agent_dir);
+  if (!build_result) {
+    return fail(build_result.error().message);
   }
+  ProviderBuild& build = *build_result;
 
   auto inner = provider::make_provider(build.api, std::move(build.config));
   provider->set(std::shared_ptr<provider::Provider>(std::move(inner)));
@@ -727,8 +726,7 @@ bool Runtime::switch_model(const std::string& pattern, const std::string& provid
 
   context::ensure_selection(*session, model.provider, model.id, thinking_level);
 
-  selected = model;
-  return true;
+  return model;
 }
 
 } // namespace pi::runtime

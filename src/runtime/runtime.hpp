@@ -66,9 +66,9 @@ struct Runtime {
   agent::AgentOptions agent_options;
 
   // 热切换模型：替换 relay 内部 provider、更新 agent options 与会话 model_change。
-  bool switch_model(const std::string& pattern, const std::string& provider_filter,
-                    agent::AgentOptions& agent_options, provider::ModelInfo& selected,
-                    std::string& error);
+  [[nodiscard]] Result<provider::ModelInfo>
+  switch_model(const std::string& pattern, const std::string& provider_filter,
+               agent::AgentOptions& agent_options);
 };
 
 // 失败时打印 stderr，设置 exit_code 并返回 nullopt。
