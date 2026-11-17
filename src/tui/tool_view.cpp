@@ -49,4 +49,25 @@ std::size_t find_tool_block_at(const std::vector<LastToolOutput>& blocks, std::s
   return static_cast<std::size_t>(-1);
 }
 
+void ToolView::trim_prefix(std::size_t erased) {
+  if (erased == 0) {
+    return;
+  }
+  for (auto& block : blocks_) {
+    if (block.start_line >= erased) {
+      block.start_line -= erased;
+    } else {
+      const std::size_t lost = erased - block.start_line;
+      block.start_line = 0;
+      block.line_count = block.line_count > lost ? block.line_count - lost : 0;
+    }
+  }
+}
+
+void ToolView::sync_last() {
+  if (!blocks_.empty() && blocks_.back().text == last_.text) {
+    last_ = blocks_.back();
+  }
+}
+
 } // namespace pi::tui

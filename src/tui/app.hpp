@@ -232,10 +232,7 @@ private:
   bool last_escape_valid_ = false;
   std::size_t footer_rule_width_ = 0;
   TranscriptModel transcript_;
-  LastToolOutput last_tool_output_;
-  // fullscreen 下记录所有工具块，供 Ctrl+O 全局展开/折叠。
-  std::vector<LastToolOutput> tool_blocks_;
-  bool tools_expanded_ = false;
+  ToolView tool_view_;
   void apply_tool_expansion(bool expanded);
   // 生成单个工具块在展开/折叠状态下的渲染行。
   [[nodiscard]] std::vector<std::string> tool_block_lines(std::size_t index,

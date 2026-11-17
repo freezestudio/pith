@@ -746,8 +746,8 @@ void App::open_external_editor() {
 void App::apply_tool_expansion(bool expanded) {
   std::size_t delta = 0;
   bool changed = false;
-  for (std::size_t index = 0; index < tool_blocks_.size(); ++index) {
-    auto& block = tool_blocks_[index];
+  for (std::size_t index = 0; index < tool_view_.blocks().size(); ++index) {
+    auto& block = tool_view_.blocks()[index];
     if (!block.valid || block.line_count == 0) {
       continue;
     }
@@ -777,9 +777,9 @@ void App::apply_tool_expansion(bool expanded) {
     ensure_blank_line();
     return;
   }
-  tools_expanded_ = expanded;
-  if (!tool_blocks_.empty() && tool_blocks_.back().text == last_tool_output_.text) {
-    last_tool_output_ = tool_blocks_.back();
+  tool_view_.expanded() = expanded;
+  if (!tool_view_.blocks().empty() && tool_view_.blocks().back().text == tool_view_.last().text) {
+    tool_view_.last() = tool_view_.blocks().back();
   }
 
   {
@@ -788,7 +788,7 @@ void App::apply_tool_expansion(bool expanded) {
       const std::size_t erased = transcript_.lines().size() - kMaxTranscriptLines;
       transcript_.lines().erase(transcript_.lines().begin(),
                               transcript_.lines().begin() + static_cast<std::ptrdiff_t>(erased));
-      for (auto& block : tool_blocks_) {
+      for (auto& block : tool_view_.blocks()) {
         if (block.start_line >= erased) {
           block.start_line -= erased;
         } else {
@@ -804,10 +804,10 @@ void App::apply_tool_expansion(bool expanded) {
 }
 
 std::vector<std::string> App::tool_block_lines(std::size_t index, bool expanded) const {
-  if (index >= tool_blocks_.size()) {
+  if (index >= tool_view_.blocks().size()) {
     return {};
   }
-  return render_tool_block(tool_blocks_[index], expanded,
+  return render_tool_block(tool_view_.blocks()[index], expanded,
                            [this](std::string_view text, ToolLineStyle style) {
                              const char* code = c_dim();
                              if (style == ToolLineStyle::Add) {
@@ -825,11 +825,11 @@ std::vector<std::string> App::tool_block_lines(std::size_t index, bool expanded)
 
 
 bool App::toggle_tool_block_at(std::size_t line) {
-  const std::size_t index = find_tool_block_at(tool_blocks_, line);
+  const std::size_t index = find_tool_block_at(tool_view_.blocks(), line);
   if (index == static_cast<std::size_t>(-1)) {
     return false;
   }
-  LastToolOutput& block = tool_blocks_[index];
+  LastToolOutput& block = tool_view_.blocks()[index];
   const bool expanded = !block.expanded;
     std::vector<std::string> replacement = tool_block_lines(index, expanded);
     const std::size_t start = std::min(block.start_line, transcript_.lines().size());
@@ -854,8 +854,8 @@ bool App::toggle_tool_block_at(std::size_t line) {
       const std::size_t back = static_cast<std::size_t>(-delta);
       return value >= end + back ? value - back : end;
     };
-    for (std::size_t i = index + 1; i < tool_blocks_.size(); ++i) {
-      tool_blocks_[i].start_line = shift(tool_blocks_[i].start_line);
+    for (std::size_t i = index + 1; i < tool_view_.blocks().size(); ++i) {
+      tool_view_.blocks()[i].start_line = shift(tool_view_.blocks()[i].start_line);
     }
     for (auto& prompt : transcript_.prompt_lines()) {
       if (prompt >= end) {
@@ -871,7 +871,7 @@ bool App::toggle_tool_block_at(std::size_t line) {
       std::lock_guard lock(io_);
       transcript_.lines().erase(transcript_.lines().begin(),
                               transcript_.lines().begin() + static_cast<std::ptrdiff_t>(erased));
-      for (auto& other : tool_blocks_) {
+      for (auto& other : tool_view_.blocks()) {
         if (other.start_line >= erased) {
           other.start_line -= erased;
         } else {
@@ -882,32 +882,32 @@ bool App::toggle_tool_block_at(std::size_t line) {
       }
       adjust_prompt_lines(erased);
     }
-    if (tool_blocks_.back().text == last_tool_output_.text) {
-      last_tool_output_ = tool_blocks_.back();
+    if (tool_view_.blocks().back().text == tool_view_.last().text) {
+      tool_view_.last() = tool_view_.blocks().back();
     }
     render_fullscreen();
     return true;
 }
 
-void App::toggle_tool_output() {  if (!last_tool_output_.valid && tool_blocks_.empty()) {
+void App::toggle_tool_output() {  if (!tool_view_.last().valid && tool_view_.blocks().empty()) {
     emit_line(paint("\u00b7 没有可展开的工具输出", c_dim()));
     ensure_blank_line();
     return;
   }
 
-  const char* color = last_tool_output_.is_error ? c_error() : c_dim();
+  const char* color = tool_view_.last().is_error ? c_error() : c_dim();
   if (!fullscreen_) {
-    const bool expand = !tools_expanded_;
-    tools_expanded_ = expand;
-    last_tool_output_.expanded = expand;
+    const bool expand = !tool_view_.expanded();
+    tool_view_.expanded() = expand;
+    tool_view_.last().expanded = expand;
     if (expand) {
-      if (!last_tool_output_.valid) {
+      if (!tool_view_.last().valid) {
         emit_line(paint("\u00b7 没有可展开的工具输出；后续输出将保持展开", c_dim()));
         ensure_blank_line();
         return;
       }
       emit_line(paint("\u00b7\u00b7\u00b7 full output \u00b7\u00b7\u00b7", c_dim()));
-      emit_indented(last_tool_output_.text, color);
+      emit_indented(tool_view_.last().text, color);
       ensure_newline();
       ensure_blank_line();
       emit_line(paint("\u00b7 后续工具输出将展开；regular 历史无法回改", c_dim()));
@@ -918,16 +918,16 @@ void App::toggle_tool_output() {  if (!last_tool_output_.valid && tool_blocks_.e
     return;
   }
 
-  if (!tool_blocks_.empty()) {
-    apply_tool_expansion(!tools_expanded_);
+  if (!tool_view_.blocks().empty()) {
+    apply_tool_expansion(!tool_view_.expanded());
     return;
   }
 
   std::vector<std::string> block;
-  if (last_tool_output_.expanded) {
-    block = last_tool_output_.collapsed_lines;
+  if (tool_view_.last().expanded) {
+    block = tool_view_.last().collapsed_lines;
   } else {
-    auto raw = format_indented_lines(last_tool_output_.text);
+    auto raw = format_indented_lines(tool_view_.last().text);
     if (raw.size() > 4000) {
       raw.resize(4000);
       raw.emplace_back(" \u2026");
@@ -940,9 +940,9 @@ void App::toggle_tool_output() {  if (!last_tool_output_.valid && tool_blocks_.e
 
   {
     std::lock_guard lock(io_);
-    std::size_t start = std::min(last_tool_output_.start_line, transcript_.lines().size());
+    std::size_t start = std::min(tool_view_.last().start_line, transcript_.lines().size());
     const std::size_t end =
-        std::min(start + last_tool_output_.line_count, transcript_.lines().size());
+        std::min(start + tool_view_.last().line_count, transcript_.lines().size());
     transcript_.lines().erase(transcript_.lines().begin() + static_cast<std::ptrdiff_t>(start),
                             transcript_.lines().begin() + static_cast<std::ptrdiff_t>(end));
     transcript_.lines().insert(transcript_.lines().begin() + static_cast<std::ptrdiff_t>(start),
@@ -953,9 +953,9 @@ void App::toggle_tool_output() {  if (!last_tool_output_.valid && tool_blocks_.e
       transcript_.lines().erase(transcript_.lines().begin(),
                               transcript_.lines().begin() + static_cast<std::ptrdiff_t>(erased));
     }
-    last_tool_output_.start_line = start > erased ? start - erased : 0;
-    last_tool_output_.line_count = block.size();
-    last_tool_output_.expanded = !last_tool_output_.expanded;
+    tool_view_.last().start_line = start > erased ? start - erased : 0;
+    tool_view_.last().line_count = block.size();
+    tool_view_.last().expanded = !tool_view_.last().expanded;
   }
   render_fullscreen();
 }

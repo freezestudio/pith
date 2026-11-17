@@ -27,4 +27,25 @@ render_tool_block(const LastToolOutput& block, bool expanded, const ToolLinePain
 [[nodiscard]] std::size_t find_tool_block_at(const std::vector<LastToolOutput>& blocks,
                                              std::size_t line);
 
+// 工具块状态：最近一次输出、fullscreen 历史块与全局展开状态。
+class ToolView {
+public:
+  [[nodiscard]] LastToolOutput& last() noexcept { return last_; }
+  [[nodiscard]] const LastToolOutput& last() const noexcept { return last_; }
+  [[nodiscard]] std::vector<LastToolOutput>& blocks() noexcept { return blocks_; }
+  [[nodiscard]] const std::vector<LastToolOutput>& blocks() const noexcept { return blocks_; }
+  [[nodiscard]] bool& expanded() noexcept { return expanded_; }
+  [[nodiscard]] bool expanded() const noexcept { return expanded_; }
+
+  // 删除 transcript 头部 erased 行后，平移所有 block 的起始行。
+  void trim_prefix(std::size_t erased);
+  // 如果最后一个 block 对应 last()，同步引用。
+  void sync_last();
+
+private:
+  LastToolOutput last_;
+  std::vector<LastToolOutput> blocks_;
+  bool expanded_ = false;
+};
+
 } // namespace pi::tui

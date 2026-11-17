@@ -1887,10 +1887,10 @@ void App::render_event(const agent::AgentEvent& event) {
                           c_error()));
         }
       }
-      last_tool_output_ = LastToolOutput{};
-      last_tool_output_.valid = true;
-      last_tool_output_.is_error = is_error;
-      last_tool_output_.text = full;
+      tool_view_.last() = LastToolOutput{};
+      tool_view_.last().valid = true;
+      tool_view_.last().is_error = is_error;
+      tool_view_.last().text = full;
       const auto details = event.tool_message.find("details");
       if (details != event.tool_message.end() && details->is_object()) {
         const auto wall = details->find("wallTimeSeconds");
@@ -1906,35 +1906,35 @@ void App::render_event(const agent::AgentEvent& event) {
         for (const auto& line : raw) {
           painted.push_back(paint(line, color));
         }
-        last_tool_output_.start_line = tool_stream_start_line_;
+        tool_view_.last().start_line = tool_stream_start_line_;
         const std::size_t end = transcript_.lines().size();
-        last_tool_output_.collapsed_lines = painted;
-        if (!tools_expanded_) {
+        tool_view_.last().collapsed_lines = painted;
+        if (!tool_view_.expanded()) {
           // 流式结束后折叠为预览（与 pi 一致）；完整输出仍保留在 text 中。
-          if (last_tool_output_.start_line <= end) {
+          if (tool_view_.last().start_line <= end) {
             std::lock_guard lock(io_);
             transcript_.lines().erase(
                 transcript_.lines().begin() +
-                    static_cast<std::ptrdiff_t>(last_tool_output_.start_line),
+                    static_cast<std::ptrdiff_t>(tool_view_.last().start_line),
                 transcript_.lines().begin() + static_cast<std::ptrdiff_t>(end));
             transcript_.lines().insert(
                 transcript_.lines().begin() +
-                    static_cast<std::ptrdiff_t>(last_tool_output_.start_line),
+                    static_cast<std::ptrdiff_t>(tool_view_.last().start_line),
                 painted.begin(), painted.end());
           }
-          last_tool_output_.line_count = painted.size();
-          last_tool_output_.expanded = false;
+          tool_view_.last().line_count = painted.size();
+          tool_view_.last().expanded = false;
         } else {
-          last_tool_output_.line_count =
-              end > last_tool_output_.start_line ? end - last_tool_output_.start_line : 0;
-          last_tool_output_.expanded = true;
+          tool_view_.last().line_count =
+              end > tool_view_.last().start_line ? end - tool_view_.last().start_line : 0;
+          tool_view_.last().expanded = true;
         }
-        if (last_tool_output_.line_count > 0) {
-          if (tool_blocks_.size() >= 200) {
-            tool_blocks_.erase(tool_blocks_.begin());
+        if (tool_view_.last().line_count > 0) {
+          if (tool_view_.blocks().size() >= 200) {
+            tool_view_.blocks().erase(tool_view_.blocks().begin());
           }
-          tool_blocks_.push_back(last_tool_output_);
-          if (tools_expanded_) {
+          tool_view_.blocks().push_back(tool_view_.last());
+          if (tool_view_.expanded()) {
             apply_tool_expansion(true);
           } else {
             render_fullscreen();
@@ -1958,12 +1958,12 @@ void App::render_event(const agent::AgentEvent& event) {
     }
 
     if (!diff.empty()) {
-      const std::size_t diff_limit = (!fullscreen_ && tools_expanded_) ? 4000 : 12;
+      const std::size_t diff_limit = (!fullscreen_ && tool_view_.expanded()) ? 4000 : 12;
       const auto diff_lines = format_diff_preview(diff, diff_limit);
-      last_tool_output_ = LastToolOutput{};
-      last_tool_output_.valid = true;
-      last_tool_output_.is_diff = true;
-      last_tool_output_.text = diff;
+      tool_view_.last() = LastToolOutput{};
+      tool_view_.last().valid = true;
+      tool_view_.last().is_diff = true;
+      tool_view_.last().text = diff;
       std::vector<std::string> painted;
       painted.reserve(diff_lines.size());
       for (const auto& line : diff_lines) {
@@ -1977,7 +1977,7 @@ void App::render_event(const agent::AgentEvent& event) {
         {
           std::lock_guard lock(io_);
           const std::size_t start = transcript_.lines().size();
-          last_tool_output_.collapsed_lines = painted;
+          tool_view_.last().collapsed_lines = painted;
           for (auto& line : painted) {
             transcript_.lines().push_back(std::move(line));
           }
@@ -1988,8 +1988,8 @@ void App::render_event(const agent::AgentEvent& event) {
                                     transcript_.lines().begin() +
                                         static_cast<std::ptrdiff_t>(erased));
           }
-          last_tool_output_.start_line = start > erased ? start - erased : 0;
-          last_tool_output_.line_count = last_tool_output_.collapsed_lines.size();
+          tool_view_.last().start_line = start > erased ? start - erased : 0;
+          tool_view_.last().line_count = tool_view_.last().collapsed_lines.size();
         }
         render_fullscreen();
       } else {
@@ -1998,11 +1998,11 @@ void App::render_event(const agent::AgentEvent& event) {
         }
       }
       if (fullscreen_) {
-        if (tool_blocks_.size() >= 200) {
-          tool_blocks_.erase(tool_blocks_.begin());
+        if (tool_view_.blocks().size() >= 200) {
+          tool_view_.blocks().erase(tool_view_.blocks().begin());
         }
-        tool_blocks_.push_back(last_tool_output_);
-        if (tools_expanded_) {
+        tool_view_.blocks().push_back(tool_view_.last());
+        if (tool_view_.expanded()) {
           apply_tool_expansion(true);
         }
       }
@@ -2010,10 +2010,10 @@ void App::render_event(const agent::AgentEvent& event) {
       break;
     }
 
-    last_tool_output_ = LastToolOutput{};
-    last_tool_output_.valid = true;
-    last_tool_output_.is_error = is_error;
-    last_tool_output_.text = full;
+    tool_view_.last() = LastToolOutput{};
+    tool_view_.last().valid = true;
+    tool_view_.last().is_error = is_error;
+    tool_view_.last().text = full;
 
     if (fullscreen_) {
       const auto raw = format_indented_lines(preview);
@@ -2025,7 +2025,7 @@ void App::render_event(const agent::AgentEvent& event) {
       {
         std::lock_guard lock(io_);
         const std::size_t start = transcript_.lines().size();
-        last_tool_output_.collapsed_lines = painted;
+        tool_view_.last().collapsed_lines = painted;
         for (auto& line : painted) {
           transcript_.lines().push_back(std::move(line));
         }
@@ -2035,19 +2035,19 @@ void App::render_event(const agent::AgentEvent& event) {
           transcript_.lines().erase(transcript_.lines().begin(),
                                   transcript_.lines().begin() + static_cast<std::ptrdiff_t>(erased));
         }
-        last_tool_output_.start_line = start > erased ? start - erased : 0;
-        last_tool_output_.line_count = last_tool_output_.collapsed_lines.size();
+        tool_view_.last().start_line = start > erased ? start - erased : 0;
+        tool_view_.last().line_count = tool_view_.last().collapsed_lines.size();
       }
       render_fullscreen();
     } else {
-      emit_indented(tools_expanded_ ? full : preview, color);
+      emit_indented(tool_view_.expanded() ? full : preview, color);
     }
     if (fullscreen_) {
-      if (tool_blocks_.size() >= 200) {
-        tool_blocks_.erase(tool_blocks_.begin());
+      if (tool_view_.blocks().size() >= 200) {
+        tool_view_.blocks().erase(tool_view_.blocks().begin());
       }
-      tool_blocks_.push_back(last_tool_output_);
-      if (tools_expanded_) {
+      tool_view_.blocks().push_back(tool_view_.last());
+      if (tool_view_.expanded()) {
         apply_tool_expansion(true);
       }
     }

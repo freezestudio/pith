@@ -927,6 +927,15 @@ void test_tool_view() {
   check(pi::tui::find_tool_block_at(blocks, 5) == 0, "tool_view: 命中块");
   check(pi::tui::find_tool_block_at(blocks, 7) == static_cast<std::size_t>(-1),
         "tool_view: 未命中");
+
+  pi::tui::ToolView view;
+  view.last().text = "same";
+  view.blocks().push_back(block);
+  view.blocks().back().text = "same";
+  view.sync_last();
+  check(view.last().start_line == 5, "tool_view: sync_last");
+  view.trim_prefix(3);
+  check(view.blocks()[0].start_line == 2, "tool_view: trim_prefix");
 }
 
 void test_transcript_model() {
