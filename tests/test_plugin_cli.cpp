@@ -1,7 +1,11 @@
 #include "cli/plugin_cli.hpp"
 
 #include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <string>
+#include <vector>
 
 namespace {
 
@@ -38,6 +42,32 @@ int main() {
   pi::plugin::PluginDiscovery empty;
   check(pi::cli::format_plugin_list(empty, false).find("没有") != std::string::npos,
         "plugin cli: 空列表");
+
+  const auto root = std::filesystem::temp_directory_path() /
+                    ("pith-plugin-cli-" + std::to_string(std::rand()));
+  const auto source = root / "source";
+  const auto agent = root / "agent";
+  std::filesystem::create_directories(source);
+  {
+    std::ofstream out(source / "pith-plugin.json", std::ios::binary);
+    out << R"json({"name":"demo","version":"1.0.0","apiVersion":1,"command":"demo"})json";
+  }
+  setenv("PITH_AGENT_DIR", agent.native().c_str(), 1);
+  auto run = [](std::vector<std::string> args) {
+    std::vector<char*> argv;
+    for (auto& arg : args) {
+      argv.push_back(arg.data());
+    }
+    return pi::cli::run_plugin_command(static_cast<int>(argv.size()), argv.data());
+  };
+  check(run({"plugin", "add", source.native()}) == 0, "plugin cli: add");
+  check(std::filesystem::exists(agent / "plugins" / "demo" / "pith-plugin.json"),
+        "plugin cli: add 落盘");
+  check(run({"plugin", "remove", "demo"}) == 0, "plugin cli: remove");
+  check(!std::filesystem::exists(agent / "plugins" / "demo"), "plugin cli: remove 删除");
+  unsetenv("PITH_AGENT_DIR");
+  std::error_code ec;
+  std::filesystem::remove_all(root, ec);
 
   if (g_failures != 0) {
     std::fprintf(stderr, "%d 项失败\n", g_failures);

@@ -108,7 +108,8 @@ struct pith_plugin_v1 {
 - `src/plugin/native.{hpp,cpp}`：进程内宿主（dlopen、ABI 校验、host 回调、
   `register_tool` / `call_tool` / `free_string`）；清单可用 `library` 指定 `.so`。
 - `tests/test_plugin.cpp` / `tests/test_plugin_host.cpp` /
-  `tests/test_plugin_native.cpp`：清单、ABI、fake 进程插件、fake `.so`。
+  `tests/test_plugin_native.cpp` / `tests/test_plugin_cli.cpp`：
+  清单、ABI、fake 进程插件、fake `.so`、CLI add/remove/list。
 - 事件转发：`session_start`、`agent_start`、`turn_start`、`message_start` /
   `message_end`、`tool_execution_start/update/end`、`compaction_start/end`、
   `auto_retry_start/end`、`agent_end`；`tool_call` / `tool_result` 仍由
@@ -121,5 +122,5 @@ struct pith_plugin_v1 {
 
 1. 插件事件接入 agent/turn/tool 事件总线。
 2. `extension_ui_request/response` 接入 RPC/TUI。
-3. `pith plugin list/add/remove` 子命令。
+3. `pith plugin list/add/remove` 子命令（已实现 list/add/remove）。
 4. C ABI 动态库加载器与哈希校验。

@@ -9,6 +9,133 @@
 
 namespace pi::cli {
 
+namespace {
+
+std::filesystem::path plugin_root(bool local) {
+  if (local) {
+    return std::filesystem::current_path() / ".pith" / "plugins";
+  }
+  return config::default_agent_dir() / "plugins";
+}
+
+std::filesystem::path manifest_path_for(const std::string& raw) {
+  std::filesystem::path path{raw};
+  std::error_code ec;
+  if (std::filesystem::is_directory(path, ec)) {
+    return path / "pith-plugin.json";
+  }
+  return path;
+}
+
+int run_add(int argc, char** argv) {
+  std::string raw;
+  bool local = false;
+  bool force = false;
+  for (int i = 2; i < argc; ++i) {
+    const std::string arg = argv[i];
+    if (arg == "-l" || arg == "--local") {
+      local = true;
+    } else if (arg == "--force") {
+      force = true;
+    } else if (raw.empty()) {
+      raw = arg;
+    } else {
+      std::fprintf(stderr, "pith: 参数过多\n");
+      return 2;
+    }
+  }
+  if (raw.empty()) {
+    std::fprintf(stderr, "pith: 用法: pith plugin add <path> [-l] [--force]\n");
+    return 2;
+  }
+
+  const auto source = std::filesystem::path{raw};
+  const auto manifest_path = manifest_path_for(raw);
+  auto manifest = plugin::load_manifest(manifest_path);
+  if (!manifest) {
+    std::fprintf(stderr, "pith: %s\n", manifest.error().message.c_str());
+    return 1;
+  }
+
+  const auto destination = plugin_root(local) / manifest->name;
+  std::error_code ec;
+  if (std::filesystem::exists(destination, ec) && !force) {
+    std::fprintf(stderr, "pith: 插件已存在: %s（使用 --force 覆盖）\n",
+                 destination.native().c_str());
+    return 1;
+  }
+  std::filesystem::remove_all(destination, ec);
+  std::filesystem::create_directories(destination, ec);
+  if (ec) {
+    std::fprintf(stderr, "pith: 无法创建目录: %s\n", ec.message().c_str());
+    return 1;
+  }
+
+  const auto source_dir = std::filesystem::is_directory(source, ec) ? source : manifest_path.parent_path();
+  std::filesystem::copy(source_dir, destination,
+                        std::filesystem::copy_options::recursive |
+                            std::filesystem::copy_options::overwrite_existing,
+                        ec);
+  if (ec) {
+    std::fprintf(stderr, "pith: 复制插件失败: %s\n", ec.message().c_str());
+    return 1;
+  }
+  std::cout << "installed " << manifest->name << " -> " << destination.native() << '\n';
+  return 0;
+}
+
+int run_remove(int argc, char** argv) {
+  std::string name;
+  bool local = false;
+  for (int i = 2; i < argc; ++i) {
+    const std::string arg = argv[i];
+    if (arg == "-l" || arg == "--local") {
+      local = true;
+    } else if (name.empty()) {
+      name = arg;
+    } else {
+      std::fprintf(stderr, "pith: 参数过多\n");
+      return 2;
+    }
+  }
+  if (name.empty()) {
+    std::fprintf(stderr, "pith: 用法: pith plugin remove <name> [-l]\n");
+    return 2;
+  }
+  const auto destination = plugin_root(local) / name;
+  std::error_code ec;
+  if (!std::filesystem::exists(destination, ec)) {
+    std::fprintf(stderr, "pith: 插件不存在: %s\n", name.c_str());
+    return 1;
+  }
+  std::filesystem::remove_all(destination, ec);
+  if (ec) {
+    std::fprintf(stderr, "pith: 删除失败: %s\n", ec.message().c_str());
+    return 1;
+  }
+  std::cout << "removed " << name << '\n';
+  return 0;
+}
+
+int run_list(bool json) {
+  const auto agent_dir = config::default_agent_dir();
+  const auto project_dir = std::filesystem::current_path() / ".pith";
+  const auto discovery = plugin::discover_plugins(agent_dir, project_dir, true, {}, true);
+  std::cout << format_plugin_list(discovery, json);
+  return 0;
+}
+
+void print_usage() {
+  std::cout << "用法:\n"
+               "  pith plugin list [--json]          列出插件\n"
+               "  pith plugin add <path> [-l] [--force]\n"
+               "                                     安装本地插件目录/清单\n"
+               "  pith plugin remove <name> [-l]     删除插件\n"
+               "  pith plugin --help                 显示帮助\n";
+}
+
+} // namespace
+
 std::string format_plugin_list(const plugin::PluginDiscovery& discovery, bool json) {
   if (json) {
     Json plugins = Json::array();
@@ -18,13 +145,14 @@ std::string format_plugin_list(const plugin::PluginDiscovery& discovery, bool js
         tools.push_back(tool.name);
       }
       plugins.push_back(Json{{"name", manifest.name},
-                                       {"version", manifest.version},
-                                       {"apiVersion", manifest.api_version},
-                                       {"command", manifest.command},
-                                       {"args", manifest.args},
-                                       {"capabilities", manifest.capabilities},
-                                       {"tools", std::move(tools)},
-                                       {"source", manifest.source.native()}});
+                             {"version", manifest.version},
+                             {"apiVersion", manifest.api_version},
+                             {"command", manifest.command},
+                             {"library", manifest.library.native()},
+                             {"args", manifest.args},
+                             {"capabilities", manifest.capabilities},
+                             {"tools", std::move(tools)},
+                             {"source", manifest.source.native()}});
     }
     Json out = Json{{"plugins", std::move(plugins)}};
     if (!discovery.warnings.empty()) {
@@ -44,6 +172,9 @@ std::string format_plugin_list(const plugin::PluginDiscovery& discovery, bool js
       if (!manifest.command.empty()) {
         out += "  command: " + manifest.command + "\n";
       }
+      if (!manifest.library.empty()) {
+        out += "  library: " + manifest.library.native() + "\n";
+      }
       for (const auto& capability : manifest.capabilities) {
         out += "  capability: " + capability + "\n";
       }
@@ -61,24 +192,6 @@ std::string format_plugin_list(const plugin::PluginDiscovery& discovery, bool js
   }
   return out;
 }
-
-namespace {
-
-int run_list(bool json) {
-  const auto agent_dir = config::default_agent_dir();
-  const auto project_dir = std::filesystem::current_path() / ".pith";
-  const auto discovery = plugin::discover_plugins(agent_dir, project_dir, true, {}, true);
-  std::cout << format_plugin_list(discovery, json);
-  return 0;
-}
-
-void print_usage() {
-  std::cout << "用法:\n"
-               "  pith plugin list [--json]   列出插件\n"
-               "  pith plugin --help          显示帮助\n";
-}
-
-} // namespace
 
 int run_plugin_command(int argc, char** argv) {
   if (argc < 2) {
@@ -102,6 +215,12 @@ int run_plugin_command(int argc, char** argv) {
       }
     }
     return run_list(json);
+  }
+  if (command == "add") {
+    return run_add(argc, argv);
+  }
+  if (command == "remove" || command == "uninstall") {
+    return run_remove(argc, argv);
   }
   std::fprintf(stderr, "pith: 未知 plugin 子命令: %s\n", command.c_str());
   print_usage();
