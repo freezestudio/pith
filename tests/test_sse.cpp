@@ -1,6 +1,8 @@
 #include "base/sse.hpp"
 
+#include <cstddef>
 #include <cstdio>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -35,6 +37,15 @@ void test_basic() {
   check(evs.size() == 1, "basic: one event");
   check(evs[0].data == "hello", "basic: data");
   check(evs[0].event == "message", "basic: default event");
+}
+
+void test_span_feed() {
+  const std::string input = "data: span\n\n";
+  const auto bytes = std::as_bytes(std::span<const char>{input.data(), input.size()});
+  pi::sse::Parser parser;
+  std::vector<pi::sse::Event> events;
+  parser.feed(bytes, [&](pi::sse::Event&& event) { events.push_back(std::move(event)); });
+  check(events.size() == 1 && events[0].data == "span", "span: feed 二进制视图");
 }
 
 void test_multiline() {
@@ -79,11 +90,11 @@ void test_no_trailing_blank() {
 
 int main() {
   test_basic();
+  test_span_feed();
   test_multiline();
   test_crlf();
   test_fragment();
-  test_comment_and_keepalive();
-  test_retry();
+  test_comment_and_keepalive();  test_retry();
   test_done();
   test_no_trailing_blank();
 

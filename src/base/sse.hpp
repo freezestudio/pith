@@ -5,8 +5,10 @@
 // 只做协议分帧，不负责网络。provider 层把 libcurl 收到的字节喂进来，
 // 通过回调拿到完整事件。这样 SSE 逻辑可以完全离线单测。
 
+#include <cstddef>
 #include <functional>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -28,6 +30,11 @@ public:
 
   // 追加字节流；每凑齐一个事件调用一次 on_event。
   void feed(std::string_view bytes, const Callback& on_event);
+
+  // 二进制视图重载（网络缓冲区）。
+  void feed(std::span<const std::byte> bytes, const Callback& on_event) {
+    feed(std::string_view{reinterpret_cast<const char*>(bytes.data()), bytes.size()}, on_event);
+  }
 
   // 丢弃未完成的行与字段（连接重建时用）。
   void reset();
