@@ -66,7 +66,7 @@ struct Key {
 
   Kind kind = Kind::Unknown;
   // Char 的文本（一个码点，或粘贴的整段文本）。
-  std::string text;
+  std::string text{};
   // CtrlOther 对应的字母。
   char ctrl = 0;
   // Mouse 事件（其余 Kind 忽略）。

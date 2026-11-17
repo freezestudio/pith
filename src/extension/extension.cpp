@@ -34,7 +34,7 @@ std::string temp_path(std::string_view prefix) {
   char buffer[32];
   std::snprintf(buffer, sizeof(buffer), "%016llx", static_cast<unsigned long long>(dist(rng)));
   return (std::filesystem::temp_directory_path() / (std::string{prefix} + buffer + ".json"))
-      .string();
+      .native();
 }
 
 bool write_json_file(const std::string& path, const Json& value) {
@@ -80,7 +80,7 @@ void load_file(const std::filesystem::path& path, Set& set) {
     set.warnings.push_back("扩展不是 JSON 对象: " + path.native());
     return;
   }
-  const std::string label = raw.value("name", path.stem().string());
+  const std::string label = raw.value("name", path.stem().native());
 
   if (const auto tools = raw.find("tools"); tools != raw.end() && tools->is_array()) {
     for (const auto& item : *tools) {

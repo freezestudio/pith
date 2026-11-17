@@ -676,8 +676,8 @@ ParseResult parse_args(int argc, char** argv) {
              options.api != "openai-responses" && options.api != "google" &&
              options.api != "azure-openai-completions" && options.api != "azure-openai-responses") {
     result.error = "--api 只支持 openai、anthropic、openai-responses、google 或 azure-*";
-  } else if (options.max_turns <= 0) {
-    result.error = "--max-turns 必须是正整数";
+  } else if (options.max_turns < 0) {
+    result.error = "--max-turns 不能为负数";
   } else if (options.context_window <= 0) {
     result.error = "--context-window 必须是正整数";
   } else if (options.reserve_tokens < 0) {
@@ -778,7 +778,7 @@ std::string help_text() {
   --no-thinking           关闭思考模式
   --thinking <level>      off/minimal/low/medium/high/xhigh/max
   --effort <level>        --thinking 的别名，默认 high
-  --max-turns <n>         最大轮数，默认 50
+  --max-turns <n>         最大轮数；0 表示不限，默认 0
   --context-window <n>    上下文窗口 token 数，默认 1000000
   --reserve-tokens <n>    压缩触发预留，默认 16384
   --keep-recent-tokens <n>

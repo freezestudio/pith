@@ -148,7 +148,7 @@ std::string render_project_context(const std::vector<ContextFile>& files) {
   }
   std::string body = "Project-specific instructions and guidelines:";
   for (const auto& file : files) {
-    body += "\n\n<project_instructions path=\"" + file.path.generic_string() + "\">\n";
+    body += "\n\n<project_instructions path=\"" + file.path.native() + "\">\n";
     body += file.content;
     if (!file.content.empty() && file.content.back() != '\n') {
       body.push_back('\n');
@@ -190,7 +190,7 @@ std::vector<ContextFile> load_context_files(const std::filesystem::path& cwd,
     if (!file) {
       return;
     }
-    const std::string key = file->path.generic_string();
+    const std::string key = file->path.native();
     if (seen.contains(key)) {
       return;
     }
@@ -295,10 +295,10 @@ Prompt build_prompt(const PromptOptions& options) {
     prompt.sections.emplace_back("skills", std::move(skills));
   }
 
-  std::string cwd = options.cwd.generic_string();
+  std::string cwd = options.cwd.native();
   if (cwd.empty()) {
     std::error_code ec;
-    cwd = std::filesystem::current_path(ec).generic_string();
+    cwd = std::filesystem::current_path(ec).native();
   }
   prompt.sections.emplace_back("cwd", tagged("cwd", cwd));
 

@@ -94,7 +94,7 @@ agent::ToolResult FindTool::execute(const agent::Json& arguments,
       search_path,
       [&](const std::filesystem::path& relative, bool is_directory) {
         (void)is_directory;
-        const std::string text = relative.generic_string();
+        const std::string text = relative.native();
         const bool matched =
             path_pattern ? matcher.matches(text) : matcher.matches(filename_of(text));
         if (!matched) {

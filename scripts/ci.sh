@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# 本地/CI 通用构建与测试脚本。
+#
+#   ./scripts/ci.sh                    # C++26 + C++23
+#   PICPP_CI_STDS=23 ./scripts/ci.sh   # 只跑 C++23
+#   PICPP_WERROR=1 ./scripts/ci.sh     # 告警视为错误
+#
+# 可选环境变量：
+#   PICPP_STDEXEC_DIR   本地 stdexec 源码目录（不设则走 FetchContent）
+#   PICPP_GITHUB_MIRROR 覆盖镜像前缀（设为空字符串可直连）
+#   PICPP_CI_BUILD_ROOT 构建目录根，默认 <repo>/.ci
+#   PICPP_CI_JOBS       并行度，默认 nproc
+
+set -euo pipefail
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+stds="${PICPP_CI_STDS:-26 23}"
+build_root="${PICPP_CI_BUILD_ROOT:-$root/.ci}"
+jobs="${PICPP_CI_JOBS:-$(nproc)}"
+
+cmake_args=(-DPICPP_BUILD_TESTS=ON -DSTDEXEC_BUILD_EXAMPLES=OFF -DSTDEXEC_BUILD_TESTS=OFF)
+if [[ -n "${PICPP_STDEXEC_DIR:-}" ]]; then
+  cmake_args+=(-DPICPP_STDEXEC_DIR="$PICPP_STDEXEC_DIR")
+fi
+if [[ -n "${PICPP_GITHUB_MIRROR+x}" ]]; then
+  cmake_args+=(-DPICPP_GITHUB_MIRROR="$PICPP_GITHUB_MIRROR")
+fi
+if [[ "${PICPP_WERROR:-0}" == "1" ]]; then
+  cmake_args+=(-DPICPP_WERROR=ON)
+fi
+
+mkdir -p "$build_root"
+
+for std in $stds; do
+  dir="$build_root/build-c++$std"
+  echo "== configure/build C++$std -> $dir =="
+  cmake -S "$root" -B "$dir" -DPICPP_STD="$std" "${cmake_args[@]}"
+  cmake --build "$dir" -j"$jobs"
+  echo "== test C++$std =="
+  ctest --test-dir "$dir" --output-on-failure
+  "$dir/pith" --selftest >/dev/null
+done
+
+echo "ci: ok (standards: $stds)"

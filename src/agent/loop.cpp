@@ -647,7 +647,7 @@ RunResult AgentLoop::run_loop(const AgentEventCallback& on_event) {
 
   bool overflow_recovered = false;
 
-  for (int turn = 0; turn < options_.max_turns; ++turn) {
+  for (int turn = 0; options_.max_turns <= 0 || turn < options_.max_turns; ++turn) {
     result.turns = turn + 1;
 
     if (abort_.load(std::memory_order_relaxed)) {

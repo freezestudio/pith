@@ -97,7 +97,7 @@ public:
 
 - assistant 的每个 `toolCall` 都会得到一条 `toolResult`，包括因 steering/abort 未执行的（标记 `isError`）。这样 pi 再次加载会话时不会出现悬空工具调用。
 - provider 报错时 run 结束，会话最后一条是 user 消息，可用 `continue_run()` 重试。
-- `max_turns`（默认 50）防止工具死循环；触发时 `RunResult.error` 说明原因。
+- `max_turns`（默认 0 = 不限，正数才设上限）防止工具死循环；触发时 `RunResult.error` 说明原因。
 
 ## 六、测试
 
@@ -108,7 +108,7 @@ ctest --test-dir build --output-on-failure
 PITH_LIVE_TESTS=1 DEEPSEEK_API_KEY=... ./build/tests/test_agent
 ```
 
-离线用例覆盖：单轮、工具闭环、未知工具、坏参数、steering 中断、follow-up、abort（请求中/工具中）、max_turns、持久化重载，以及并行批的真实并发/结果顺序、`sequential` 开关、含串行工具的混合批、并发批中的 before hook 拒绝。
+离线用例覆盖：单轮、工具闭环、未知工具、坏参数、steering 中断、follow-up、abort（请求中/工具中）、max_turns、默认不限轮数（超过旧 50 轮仍完成）、持久化重载，以及并行批的真实并发/结果顺序、`sequential` 开关、含串行工具的混合批、并发批中的 before hook 拒绝。
 
 2026-11-13 实测：
 

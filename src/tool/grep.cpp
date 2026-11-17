@@ -309,7 +309,7 @@ agent::ToolResult GrepTool::execute(const agent::Json& arguments,
           if (is_dir) {
             return true;
           }
-          const std::string relative_text = relative.generic_string();
+          const std::string relative_text = relative.native();
           if (has_glob) {
             const bool matched = glob_path_pattern ? file_glob.matches(relative_text)
                                                    : file_glob.matches(filename_of(relative_text));
@@ -323,7 +323,7 @@ agent::ToolResult GrepTool::execute(const agent::Json& arguments,
     aborted = !completed;
   } else {
     // 单文件搜索沿用文件名作为展示路径。
-    process_file(filename_of(search_path.generic_string()), search_path);
+    process_file(filename_of(search_path.native()), search_path);
     if (context.abort != nullptr && context.abort->load()) {
       aborted = true;
     }

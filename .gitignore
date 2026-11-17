@@ -22,3 +22,6 @@ compile_commands.json
 
 # 本地依赖
 _deps/
+
+# 本地 CI 构建目录
+.ci/

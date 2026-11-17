@@ -136,7 +136,7 @@ void test_inherit_merge() {
   bool has_fallback = false;
   for (const auto& skill : primary.skills) {
     if (skill.name == "same") {
-      same_primary = skill.file_path.string().find("pith-agent") != std::string::npos;
+      same_primary = skill.file_path.native().find("pith-agent") != std::string::npos;
     }
     if (skill.name == "only-fallback") {
       has_fallback = true;
@@ -219,8 +219,8 @@ void test_explicit_paths() {
              "---\nname: extra\ndescription: Extra skill\n---\nBody\n");
   write_file(dir.path / "tpl.md", "---\ndescription: T\n---\nDo ${1:-it}.\n");
 
-  const auto resources = pi::context::load_resources({}, dir.path, {(dir.path / "extra").string()},
-                                                     {(dir.path / "tpl.md").string()}, true, true);
+  const auto resources = pi::context::load_resources({}, dir.path, {(dir.path / "extra").native()},
+                                                     {(dir.path / "tpl.md").native()}, true, true);
   check(resources.skills.size() == 1 && resources.skills[0].name == "extra",
         "resources: --skill 目录");
   check(resources.templates.size() == 1 && resources.templates[0].name == "tpl",

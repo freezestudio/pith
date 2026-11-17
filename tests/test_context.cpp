@@ -111,7 +111,7 @@ void test_prompt_build() {
   check(rendered.find("<project_context>") != std::string::npos, "prompt: 项目上下文");
   check(rendered.find("global instruction") != std::string::npos, "prompt: 全局指令");
   check(rendered.find("<cwd>") != std::string::npos, "prompt: cwd section");
-  check(rendered.find(cwd.generic_string()) != std::string::npos, "prompt: cwd 内容");
+  check(rendered.find(cwd.native()) != std::string::npos, "prompt: cwd 内容");
   check(prompt.find("addendum") == nullptr, "prompt: 默认无 addendum");
 
   PromptOptions custom = options;

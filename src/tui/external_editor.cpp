@@ -59,7 +59,7 @@ std::optional<std::string> edit_externally(std::string_view initial, std::string
     return std::nullopt;
   }
 
-  std::string pattern = (std::filesystem::temp_directory_path() / "pith-edit-XXXXXX").string();
+  std::string pattern = (std::filesystem::temp_directory_path() / "pith-edit-XXXXXX").native();
   std::vector<char> buffer(pattern.begin(), pattern.end());
   buffer.push_back('\0');
   const int fd = ::mkstemp(buffer.data());

@@ -59,7 +59,7 @@ int run(const cli::Options& options) {
     return runtime->switch_model(pattern, provider, agent_options, selected, error);
   };
   model_control.list_models = [&runtime]() { return runtime->registry.all(); };
-  model_control.cycle_model = [&runtime](int delta, agent::AgentOptions& options,
+  model_control.cycle_model = [&runtime](int delta, agent::AgentOptions& agent_options,
                                          provider::ModelInfo& selected, std::string& error) {
     const auto& cycle = runtime->model_cycle;
     if (cycle.empty()) {
@@ -85,7 +85,8 @@ int run(const cli::Options& options) {
     if (item->provider == runtime->model.provider && item->id == runtime->model.id) {
       return false;
     }
-    return runtime->switch_model(item->provider + "/" + item->id, "", options, selected, error);
+    return runtime->switch_model(item->provider + "/" + item->id, "", agent_options, selected,
+                                 error);
   };
 
   BashControl bash_control;
@@ -106,8 +107,8 @@ int run(const cli::Options& options) {
 
   SessionControl session_control;
   session_control.seed_new = [&runtime](session::Session& session) {
-    const auto& options = runtime->agent_options;
-    const std::string level = options.thinking ? options.thinking_level : "off";
+    const auto& agent_options = runtime->agent_options;
+    const std::string level = agent_options.thinking ? agent_options.thinking_level : "off";
     context::ensure_selection(session, runtime->model.provider, runtime->model.id, level);
     context::ensure_system_prompt(session, runtime->prompt, runtime->tool_specs);
   };

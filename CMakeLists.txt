@@ -18,6 +18,7 @@ endif()
 
 option(PICPP_BUILD_TESTS "构建测试" ON)
 option(PICPP_WERROR "警告视为错误" OFF)
+option(PICPP_STATIC_RUNTIME "静态链接 libstdc++/libgcc（发布产物用）" OFF)
 
 include(cmake/Dependencies.cmake)
 
@@ -128,6 +129,10 @@ target_precompile_headers(pi_core PRIVATE
 
 add_executable(pith src/main.cpp)
 target_link_libraries(pith PRIVATE pi_core)
+
+if(PICPP_STATIC_RUNTIME AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+  target_link_options(pith PRIVATE -static-libstdc++ -static-libgcc)
+endif()
 
 if(PICPP_BUILD_TESTS)
   enable_testing()

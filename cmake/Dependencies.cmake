@@ -27,15 +27,24 @@ set(PICPP_GITHUB_MIRROR "https://cfgh.ikgy.top"
 set(PICPP_STDEXEC_DIR ""
     CACHE PATH "本地 stdexec 源码目录（优先于下载）")
 
+# stdexec 自身会通过 cmake/RAPIDS.cmake 直接下载 rapids-cmake（硬编码 github.com）。
+# 同一镜像前缀下提前指定 archive，避免 CI/受限网络卡在直连 GitHub。
+if(PICPP_GITHUB_MIRROR AND NOT rapids-cmake-url)
+  set(rapids-cmake-url
+      "${PICPP_GITHUB_MIRROR}/https://github.com/rapidsai/rapids-cmake/archive/refs/heads/branch-24.02.zip"
+      CACHE STRING "rapids-cmake 下载地址（stdexec 依赖）")
+endif()
+
 if(PICPP_STDEXEC_DIR)
   message(STATUS "stdexec: 使用本地源码 ${PICPP_STDEXEC_DIR}")
   add_subdirectory(${PICPP_STDEXEC_DIR}
                    ${CMAKE_BINARY_DIR}/_deps/stdexec-build
                    EXCLUDE_FROM_ALL)
 else()
-  set(_stdexec_url
-      "${PICPP_GITHUB_MIRROR}/https://github.com/NVIDIA/stdexec.git")
-  message(STATUS "stdexec: ${_stdexec_url} @ ${PICPP_STDEXEC_COMMIT}")
+  set(_stdexec_url "https://github.com/NVIDIA/stdexec.git")
+  if(PICPP_GITHUB_MIRROR)
+    set(_stdexec_url "${PICPP_GITHUB_MIRROR}/${_stdexec_url}")
+  endif()
   FetchContent_Declare(stdexec
     GIT_REPOSITORY ${_stdexec_url}
     GIT_TAG        ${PICPP_STDEXEC_COMMIT}

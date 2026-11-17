@@ -41,12 +41,12 @@ std::optional<FileArgsResult> expand_file_args(const std::vector<std::string>& f
       return std::nullopt;
     }
     if (!std::filesystem::is_regular_file(absolute, ec) || ec) {
-      error = "文件不存在: " + absolute.string();
+      error = "文件不存在: " + absolute.native();
       return std::nullopt;
     }
     const auto size = std::filesystem::file_size(absolute, ec);
     if (ec) {
-      error = "无法读取文件大小: " + absolute.string();
+      error = "无法读取文件大小: " + absolute.native();
       return std::nullopt;
     }
     if (size == 0) {
@@ -67,12 +67,12 @@ std::optional<FileArgsResult> expand_file_args(const std::vector<std::string>& f
 
     std::ifstream in(absolute, std::ios::binary);
     if (!in) {
-      error = "无法读取文件: " + absolute.string();
+      error = "无法读取文件: " + absolute.native();
       return std::nullopt;
     }
     std::string content{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
     if (content.find('\0') != std::string::npos) {
-      error = "不支持二进制文件（图片请使用 png/jpeg/gif/webp）: " + absolute.string();
+      error = "不支持二进制文件（图片请使用 png/jpeg/gif/webp）: " + absolute.native();
       return std::nullopt;
     }
     // 去掉 UTF-8 BOM。
@@ -82,7 +82,7 @@ std::optional<FileArgsResult> expand_file_args(const std::vector<std::string>& f
       content.erase(0, 3);
     }
 
-    out.text += "<file name=\"" + absolute.string() + "\">\n";
+    out.text += "<file name=\"" + absolute.native() + "\">\n";
     out.text += content;
     out.text += "\n</file>\n";
   }

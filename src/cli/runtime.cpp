@@ -547,7 +547,7 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
   prompt_options.tools = context::tool_infos(tool_specs);
   for (const auto& skill : runtime.resources.skills) {
     prompt_options.skills.push_back(
-        context::SkillPromptInfo{skill.name, skill.description, skill.file_path.generic_string()});
+        context::SkillPromptInfo{skill.name, skill.description, skill.file_path.native()});
   }
 
   const context::Prompt prompt = context::build_prompt(prompt_options);

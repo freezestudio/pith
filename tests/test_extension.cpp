@@ -61,12 +61,12 @@ void test_extension_load_and_tools() {
     "hooks": {
       "beforeTool": "if [ \"$PITH_TOOL_NAME\" = \"blocked\" ]; then echo DENIED; exit 2; fi",
       "afterTool": "echo \"$PITH_TOOL_NAME\" >> )json" +
-      after_file.string() + R"json("
+      after_file.native() + R"json("
     }
 })json";
   write_file(manifest, manifest_text);
 
-  const auto set = pi::extension::load({}, {}, {}, false, {manifest.string()}, true);
+  const auto set = pi::extension::load({}, {}, {}, false, {manifest.native()}, true);
   check(set.warnings.empty(), "extension: 无警告");
   check(set.tools.size() == 2, "extension: 工具数量");
   check(set.commands.size() == 1 && set.commands[0].name == "demo", "extension: 命令");

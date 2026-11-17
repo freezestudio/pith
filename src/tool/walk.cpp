@@ -44,7 +44,7 @@ bool run_walk(const std::filesystem::path& dir, const std::filesystem::path& rel
     std::error_code ec;
     const auto ignore_file = dir / ".gitignore";
     if (std::filesystem::is_regular_file(ignore_file, ec) && !ec) {
-      rules.add_file(ignore_file, relative.generic_string());
+      rules.add_file(ignore_file, relative.native());
     }
   }
 
@@ -88,7 +88,7 @@ bool run_walk(const std::filesystem::path& dir, const std::filesystem::path& rel
     const bool is_dir = std::filesystem::is_directory(status);
 
     const auto child_relative = relative / name;
-    const std::string relative_text = child_relative.generic_string();
+    const std::string relative_text = child_relative.native();
     if (options.respect_gitignore && rules.ignored(relative_text, is_dir)) {
       continue;
     }

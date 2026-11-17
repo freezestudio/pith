@@ -20,7 +20,7 @@ std::string lower(std::string_view text) {
 }
 
 std::optional<std::string> mime_from_extension(const std::filesystem::path& path) {
-  const std::string ext = lower(path.extension().string());
+  const std::string ext = lower(path.extension().native());
   if (ext == ".png") {
     return "image/png";
   }
@@ -116,32 +116,32 @@ std::optional<ImageAttachment> read_image_file(const std::filesystem::path& path
                                                std::string& error, std::size_t max_bytes) {
   std::error_code ec;
   if (!std::filesystem::is_regular_file(path, ec) || ec) {
-    error = "文件不存在: " + path.string();
+    error = "文件不存在: " + path.native();
     return std::nullopt;
   }
   const auto size = std::filesystem::file_size(path, ec);
   if (ec) {
-    error = "无法读取文件大小: " + path.string();
+    error = "无法读取文件大小: " + path.native();
     return std::nullopt;
   }
   if (size > max_bytes) {
     error = "图片过大（" + std::to_string(size) + " 字节，上限 " + std::to_string(max_bytes) +
-            "）: " + path.string();
+            "）: " + path.native();
     return std::nullopt;
   }
   const auto mime = detect_image_mime(path);
   if (!mime) {
-    error = "不支持的图片格式: " + path.string();
+    error = "不支持的图片格式: " + path.native();
     return std::nullopt;
   }
   std::ifstream in(path, std::ios::binary);
   if (!in) {
-    error = "无法读取图片: " + path.string();
+    error = "无法读取图片: " + path.native();
     return std::nullopt;
   }
   std::string data{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
   if (!in.good() && !in.eof()) {
-    error = "读取图片失败: " + path.string();
+    error = "读取图片失败: " + path.native();
     return std::nullopt;
   }
   ImageAttachment attachment;

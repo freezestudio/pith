@@ -66,17 +66,17 @@ bool read_root(const std::filesystem::path& path, Json& out, std::string& error)
   }
   std::ifstream in(path, std::ios::binary);
   if (!in) {
-    error = "无法读取 " + path.generic_string();
+    error = "无法读取 " + path.native();
     return false;
   }
   try {
     out = Json::parse(in);
   } catch (const std::exception& e) {
-    error = path.generic_string() + ": JSON 解析失败: " + e.what();
+    error = path.native() + ": JSON 解析失败: " + e.what();
     return false;
   }
   if (!out.is_object()) {
-    error = path.generic_string() + ": 根节点必须是对象";
+    error = path.native() + ": 根节点必须是对象";
     return false;
   }
   if (!out.contains("mcpServers") || !out["mcpServers"].is_object()) {
@@ -89,18 +89,18 @@ bool write_root(const std::filesystem::path& path, const Json& root, std::string
   std::error_code ec;
   std::filesystem::create_directories(path.parent_path(), ec);
   if (ec) {
-    error = "无法创建目录 " + path.parent_path().generic_string() + ": " + ec.message();
+    error = "无法创建目录 " + path.parent_path().native() + ": " + ec.message();
     return false;
   }
   std::ofstream out(path, std::ios::binary | std::ios::trunc);
   if (!out) {
-    error = "无法写入 " + path.generic_string();
+    error = "无法写入 " + path.native();
     return false;
   }
   out << root.dump(2) << '\n';
   out.flush();
   if (!out) {
-    error = "写入失败: " + path.generic_string();
+    error = "写入失败: " + path.native();
     return false;
   }
   std::filesystem::permissions(
@@ -482,7 +482,7 @@ int run_add(int argc, char** argv) {
     std::cerr << "pith: " << error << '\n';
     return 1;
   }
-  std::cout << "saved " << name << " to " << path.generic_string() << '\n';
+  std::cout << "saved " << name << " to " << path.native() << '\n';
   return 0;
 }
 

@@ -137,7 +137,7 @@ std::vector<ServerConfig> load_file(const std::filesystem::path& path,
   try {
     root = Json::parse(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
   } catch (const std::exception& e) {
-    warnings.push_back(path.generic_string() + ": JSON 解析失败: " + e.what());
+    warnings.push_back(path.native() + ": JSON 解析失败: " + e.what());
     return out;
   }
   const auto servers = root.find("mcpServers");
@@ -202,7 +202,7 @@ std::vector<ServerConfig> load_all_configs(const std::filesystem::path& agent_di
     auto configs = load_file(path, local_warnings);
     warnings.insert(warnings.end(), local_warnings.begin(), local_warnings.end());
     for (auto& config : configs) {
-      config.source = path.generic_string();
+      config.source = path.native();
       if (config.command.empty() && config.url.empty()) {
         // 项目条目可以只覆盖 enabled。
         if (project) {

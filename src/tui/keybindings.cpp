@@ -386,7 +386,7 @@ bool Keybindings::merge_file(const std::filesystem::path& path,
       static_cast<unsigned char>(body[1]) == 0xBB && static_cast<unsigned char>(body[2]) == 0xBF) {
     body.erase(0, 3);
   }
-  apply_json(body, path.generic_string(), warnings);
+  apply_json(body, path.native(), warnings);
   return true;
 }
 

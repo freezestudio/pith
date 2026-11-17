@@ -69,6 +69,22 @@ PITH_PI_SESSION_DIR=~/.pi/agent/sessions ./build/tests/test_session
 PITH_LIVE_TESTS=1 DEEPSEEK_API_KEY=... ./build/tests/test_provider
 PITH_LIVE_TESTS=1 DEEPSEEK_API_KEY=... ./build/tests/test_agent
 PITH_LIVE_TESTS=1 DEEPSEEK_API_KEY=... ./build/tests/test_tool
+
+# 完整 CI：C++26 + C++23 双标准构建、ctest 与 selftest
+./scripts/ci.sh
+PICPP_CI_STDS=23 ./scripts/ci.sh            # 只跑 C++23
+PICPP_WERROR=1 ./scripts/ci.sh              # 告警视为错误
+PICPP_STDEXEC_DIR=/path/to/stdexec ./scripts/ci.sh
+```
+
+发布产物（静态 libstdc++/libgcc，libcurl 仍动态）：
+
+```bash
+cmake -S . -B build-release -DCMAKE_BUILD_TYPE=Release \
+  -DPICPP_STATIC_RUNTIME=ON \
+  -DPICPP_STDEXEC_DIR=/path/to/stdexec
+cmake --build build-release -j
+strip build-release/pith
 ```
 
 CLI 用法详见 `docs/10-cli模块.md`：`-p`、`--mode json`、`-c`、`--session`。

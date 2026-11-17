@@ -246,7 +246,7 @@ std::vector<std::string> build_file_index(const std::filesystem::path& cwd,
       std::error_code rel_ec;
       std::filesystem::path relative = std::filesystem::relative(entry.path(), cwd, rel_ec);
       if (!rel_ec) {
-        std::string path = relative.generic_string();
+        std::string path = relative.native();
         if (!path.empty()) {
           if (is_dir) {
             path.push_back('/');

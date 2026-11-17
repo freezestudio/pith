@@ -1007,7 +1007,7 @@ void Server::cmd_get_commands(const std::string& id) {
     commands.push_back(Json{{"name", template_.name},
                             {"description", template_.description},
                             {"source", "prompt"},
-                            {"sourceInfo", Json{{"path", template_.file_path.generic_string()},
+                            {"sourceInfo", Json{{"path", template_.file_path.native()},
                                                 {"source", "local"},
                                                 {"scope", "user"},
                                                 {"origin", "top-level"}}}});
@@ -1016,7 +1016,7 @@ void Server::cmd_get_commands(const std::string& id) {
     commands.push_back(Json{{"name", "skill:" + skill.name},
                             {"description", skill.description},
                             {"source", "skill"},
-                            {"sourceInfo", Json{{"path", skill.file_path.generic_string()},
+                            {"sourceInfo", Json{{"path", skill.file_path.native()},
                                                 {"source", "local"},
                                                 {"scope", "user"},
                                                 {"origin", "top-level"}}}});
@@ -1093,7 +1093,7 @@ void Server::start_worker(std::string message) {
 }
 
 void Server::run_worker(std::string message) {
-  const auto result = loop_.run(std::move(message), [this](const agent::AgentEvent& event) {
+  auto result = loop_.run(std::move(message), [this](const agent::AgentEvent& event) {
     write(agent::agent_event_to_json(event));
   });
 

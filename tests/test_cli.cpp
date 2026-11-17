@@ -370,7 +370,8 @@ void test_arg_errors() {
   check(!parse({"--mode", "xml", "hi"}).error.empty(), "args: 非法 mode");
   check(!parse({"--api", "azure", "hi"}).error.empty(), "args: 非法 api");
   check(!parse({"--max-turns", "abc", "hi"}).error.empty(), "args: 非法 max-turns");
-  check(!parse({"--max-turns", "0", "hi"}).error.empty(), "args: 零 max-turns");
+  check(parse({"--max-turns", "0", "hi"}).options.max_turns == 0, "args: 零 max-turns 不限");
+  check(!parse({"--max-turns", "-1", "hi"}).error.empty(), "args: 负 max-turns");
   check(!parse({"-c", "--session", "/tmp/a", "hi"}).error.empty(),
         "args: continue 与 session 互斥");
 }
@@ -509,11 +510,11 @@ void test_migrate() {
     return pi::cli::run_migrate_command(static_cast<int>(argv.size()), argv.data());
   };
 
-  check(run_migrate({"--from", source.string(), "--dest", dest.string(), "--all"}) == 0,
+  check(run_migrate({"--from", source.native(), "--dest", dest.native(), "--all"}) == 0,
         "migrate: dry-run 成功");
   check(!std::filesystem::exists(dest / "settings.json"), "migrate: dry-run 不写盘");
 
-  check(run_migrate({"--from", source.string(), "--dest", dest.string(), "--all", "--apply"}) == 0,
+  check(run_migrate({"--from", source.native(), "--dest", dest.native(), "--all", "--apply"}) == 0,
         "migrate: apply 成功");
   check(std::filesystem::exists(dest / "settings.json"), "migrate: settings 复制");
   check(std::filesystem::exists(dest / "skills" / "demo" / "SKILL.md"), "migrate: skills 复制");
@@ -526,7 +527,7 @@ void test_migrate() {
   check(!std::filesystem::exists(dest / "extensions"), "migrate: extensions 跳过");
   check(!std::filesystem::exists(dest / "sessions"), "migrate: sessions 默认不复制");
 
-  check(run_migrate({"--from", source.string(), "--dest", dest.string(), "--auth", "--sessions",
+  check(run_migrate({"--from", source.native(), "--dest", dest.native(), "--auth", "--sessions",
                      "--apply"}) == 0,
         "migrate: opt-in 成功");
   check(std::filesystem::exists(dest / "auth.json"), "migrate: auth opt-in");
@@ -536,7 +537,7 @@ void test_migrate() {
         "migrate: auth 权限 0600");
   check(std::filesystem::exists(dest / "sessions" / "s.jsonl"), "migrate: sessions opt-in");
 
-  check(run_migrate({"--from", source.string(), "--dest", dest.string(), "--all"}) == 0,
+  check(run_migrate({"--from", source.native(), "--dest", dest.native(), "--all"}) == 0,
         "migrate: 重复 dry-run 成功");
 }
 

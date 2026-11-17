@@ -524,7 +524,7 @@ void test_clipboard() {
                     std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
   std::filesystem::create_directories(dir);
   const auto target = dir / "clip.txt";
-  const std::string command = "cat > '" + target.string() + "'";
+  const std::string command = "cat > '" + target.native() + "'";
   setenv("PITH_CLIPBOARD_CMD", command.c_str(), 1);
 
   std::string error;
@@ -550,7 +550,7 @@ void test_clipboard() {
     const char signature[] = "\x89PNG\r\n\x1a\n";
     out.write(signature, 8);
   }
-  setenv("PITH_CLIPBOARD_IMAGE_CMD", ("cat '" + png.string() + "'").c_str(), 1);
+  setenv("PITH_CLIPBOARD_IMAGE_CMD", ("cat '" + png.native() + "'").c_str(), 1);
   error.clear();
   const auto image = pi::tui::read_clipboard_image(error);
   check(image.has_value() && image->mime == "image/png" && image->bytes.size() == 8,
@@ -755,22 +755,22 @@ void test_file_index() {
   fs::create_directories(dir / "src" / "agent");
   fs::create_directories(dir / ".git");
   fs::create_directories(dir / "build");
-  std::FILE* file = std::fopen((dir / "README.md").string().c_str(), "w");
+  std::FILE* file = std::fopen((dir / "README.md").native().c_str(), "w");
   if (file != nullptr) {
     std::fputs("hi", file);
     std::fclose(file);
   }
-  file = std::fopen((dir / "src" / "main.cpp").string().c_str(), "w");
+  file = std::fopen((dir / "src" / "main.cpp").native().c_str(), "w");
   if (file != nullptr) {
     std::fputs("int main(){}", file);
     std::fclose(file);
   }
-  file = std::fopen((dir / ".git" / "config").string().c_str(), "w");
+  file = std::fopen((dir / ".git" / "config").native().c_str(), "w");
   if (file != nullptr) {
     std::fputs("x", file);
     std::fclose(file);
   }
-  file = std::fopen((dir / "build" / "out.o").string().c_str(), "w");
+  file = std::fopen((dir / "build" / "out.o").native().c_str(), "w");
   if (file != nullptr) {
     std::fputs("x", file);
     std::fclose(file);

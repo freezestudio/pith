@@ -264,7 +264,7 @@ void test_sandbox_policy() {
   pi::tool::WriteTool write;
   auto result = write.execute(Json{{"path", "inside.txt"}, {"content", "ok\n"}}, ctx);
   check(!result.is_error, "sandbox: 工作区内写入允许");
-  result = write.execute(Json{{"path", outside.string()}, {"content", "bad\n"}}, ctx);
+  result = write.execute(Json{{"path", outside.native()}, {"content", "bad\n"}}, ctx);
   check(result.is_error && result.text.find("不在工作区沙箱内") != std::string::npos,
         "sandbox: 工作区外写入拒绝");
   check(!std::filesystem::exists(outside), "sandbox: 外部文件未创建");
@@ -290,7 +290,7 @@ void test_sandbox_policy() {
   check(!result.is_error && read_file(root / "edit.txt") == "new\n", "sandbox: 编辑工作区内文件");
 
   pi::tool::ReadTool read;
-  const auto read_outside = read.execute(Json{{"path", outside.string()}}, ctx);
+  const auto read_outside = read.execute(Json{{"path", outside.native()}}, ctx);
   check(read_outside.is_error, "sandbox: 外部文件不存在");
 
   check(pi::tool::sandbox_backend_name(sandbox) != "none", "sandbox: backend 名称");
@@ -316,7 +316,7 @@ void test_bash_sandbox() {
   auto ctx = context_for(root);
   ctx.sandbox = sandbox;
   pi::tool::BashTool bash;
-  const std::string command = "echo inside > inside.txt; echo outside > " + outside.string() +
+  const std::string command = "echo inside > inside.txt; echo outside > " + outside.native() +
                               "; printf 'TMP=%s' \"$TMPDIR\"";
   const auto result = bash.execute(Json{{"command", command}}, ctx);
   check(result.text.find("Operation not permitted") != std::string::npos,
@@ -331,7 +331,7 @@ void test_bash_sandbox() {
   pi::tool::BashTool plain;
   auto plain_ctx = context_for(root);
   plain_ctx.sandbox = pi::tool::SandboxConfig{};
-  const auto free = plain.execute(Json{{"command", "echo free > " + outside.string()}}, plain_ctx);
+  const auto free = plain.execute(Json{{"command", "echo free > " + outside.native()}}, plain_ctx);
   check(!free.is_error && std::filesystem::exists(outside), "bash sandbox: off 模式不限制");
 #else
   (void)0;

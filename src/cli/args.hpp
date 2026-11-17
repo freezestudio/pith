@@ -98,7 +98,8 @@ struct Options {
   std::string thinking_level = "high";
   // 发送给 provider 的 effort（minimal→low，xhigh→max）。
   std::string effort = "high";
-  int max_turns = 50;
+  // 0 表示不限制轮数（与 pi 一致）。
+  int max_turns = 0;
   // 上下文压缩与 provider 重试。
   bool auto_compaction = true;
   int context_window = 1'000'000;

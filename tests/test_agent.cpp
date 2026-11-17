@@ -700,6 +700,31 @@ void test_max_turns() {
   check(result.turns == 3, "max: 轮数上限");
 }
 
+void test_unlimited_turns() {
+  TempDir dir;
+  auto session = pi::session::Session::create(dir.path / "unlimited.jsonl", "/tmp");
+  ToolRegistry tools;
+  tools.add(std::make_shared<MockTool>("echo"));
+
+  MockProvider provider;
+  int requests = 0;
+  provider.handler = [&](const ChatRequest&, const std::atomic_bool*) {
+    // 超过旧默认上限 50，验证默认不限轮数。
+    if (requests++ < 55) {
+      return tool_reply({make_call(0, "call_1", "echo", R"({"text":"loop"})")});
+    }
+    return text_reply("完成");
+  };
+
+  AgentOptions options; // max_turns 默认 0 = 不限
+  AgentLoop loop(provider, session, tools, options);
+
+  const auto result = loop.run("长任务", {});
+  check(result.completed, "unlimited: 超过 50 轮仍完成");
+  check(result.error.empty(), "unlimited: 无错误");
+  check(result.turns == 56, "unlimited: 轮数正确");
+}
+
 class WeatherTool final : public Tool {
 public:
   [[nodiscard]] std::string_view name() const noexcept override { return "get_weather"; }
@@ -1193,6 +1218,7 @@ int main() {
   test_abort();
   test_abort_during_tools();
   test_max_turns();
+  test_unlimited_turns();
   test_usage_cost();
   test_tool_updates();
   test_permission_gate();

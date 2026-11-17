@@ -636,7 +636,7 @@ std::vector<std::string> App::footer_lines(std::size_t width, std::size_t& curso
         const bool current = item.path == runtime_.session_path;
         const std::string label =
             session_picker_.show_path
-                ? item.path.string()
+                ? item.path.native()
                 : (item.name.empty() ? item.path.filename().native() : item.name);
         std::string line =
             std::string{" "} + (selected ? "\u2192 " : "  ") + (current ? "* " : "  ") + label;
@@ -1460,7 +1460,7 @@ void App::update_session_filter() {
       continue;
     }
     const std::string name = lower_copy(item.name);
-    const std::string path = lower_copy(item.path.generic_string());
+    const std::string path = lower_copy(item.path.native());
     if (name.find(query) != std::string::npos || path.find(query) != std::string::npos) {
       session_picker_.items.push_back(item);
     }
@@ -1519,8 +1519,8 @@ void App::delete_selected_session() {
     draw_footer();
     return;
   }
-  if (session_picker_.pending_delete != path.string()) {
-    session_picker_.pending_delete = path.string();
+  if (session_picker_.pending_delete != path.native()) {
+    session_picker_.pending_delete = path.native();
     emit_line(paint("\u00b7 再按一次 Ctrl-D 删除 " + path.filename().native(), c_warning()));
     draw_footer();
     return;
@@ -4204,7 +4204,7 @@ void App::submit() {
 
     std::filesystem::path output;
     if (raw.empty()) {
-      output = cwd_ / ("pith-session-" + runtime_.session_path.stem().string() + ".html");
+      output = cwd_ / ("pith-session-" + runtime_.session_path.stem().native() + ".html");
     } else {
       output = raw;
       if (output.is_relative()) {
@@ -4397,7 +4397,7 @@ void App::submit() {
     }
     std::filesystem::path destination = dir / source.filename();
     if (destination != source && std::filesystem::exists(destination, ec)) {
-      destination = dir / (source.stem().string() + "-imported-" +
+      destination = dir / (source.stem().native() + "-imported-" +
                            session::generate_session_id() + ".jsonl");
     }
     if (destination != source) {

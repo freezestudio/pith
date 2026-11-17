@@ -143,12 +143,12 @@ Theme builtin_theme(std::string_view name) {
 std::optional<Theme> load_theme_file(const std::filesystem::path& path, std::string& error) {
   Json raw;
   if (!read_theme_file(path, raw)) {
-    error = "无法读取主题 JSON: " + path.string();
+    error = "无法读取主题 JSON: " + path.native();
     return std::nullopt;
   }
   const std::string parent = raw.value("extends", "dark");
   Theme theme = builtin_theme(parent);
-  theme.name = raw.value("name", path.stem().string());
+  theme.name = raw.value("name", path.stem().native());
 
   if (const auto colors = raw.find("colors"); colors != raw.end() && colors->is_object()) {
     const auto apply = [&](const char* key, std::string& target) {

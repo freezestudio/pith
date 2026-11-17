@@ -89,7 +89,7 @@ pith --list-sessions
 | `--no-thinking` | 关闭思考模式 |
 | `--thinking <level>` | `off/minimal/low/medium/high/xhigh/max`；`minimal/low` 映射 low，`xhigh/max` 映射 max |
 | `--effort <level>` | `--thinking` 的别名，默认 `high` |
-| `--max-turns <n>` | agent 最大轮数，默认 50 |
+| `--max-turns <n>` | agent 最大轮数；0 表示不限，默认 0 |
 | `--context-window <n>` | 上下文窗口 token，默认 1000000 |
 | `--reserve-tokens <n>` | 压缩触发预留，默认 16384 |
 | `--keep-recent-tokens <n>` | 压缩保留近期 token，默认 20000 |

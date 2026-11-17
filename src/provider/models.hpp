@@ -19,8 +19,8 @@ struct ModelInfo {
   // openai-completions / anthropic-messages
   std::string api = "openai-completions";
   std::string base_url;
-  std::string api_key;
-  std::string region;
+  std::string api_key{};
+  std::string region{};
   bool reasoning = false;
   bool image_input = false;
   std::int64_t context_window = 128'000;

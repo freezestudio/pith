@@ -172,7 +172,7 @@ void apply_provider_file(std::vector<ModelInfo>& models, const std::filesystem::
   try {
     root = Json::parse(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
   } catch (const std::exception& e) {
-    warnings.push_back(path.generic_string() + ": JSON 解析失败: " + e.what());
+    warnings.push_back(path.native() + ": JSON 解析失败: " + e.what());
     return;
   }
   const auto providers = root.find("providers");

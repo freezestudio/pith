@@ -83,7 +83,8 @@ struct AgentOptions {
   // 用户选择的原始 thinking 级别（用于状态栏/RPC），effort 为 provider 映射值。
   std::string thinking_level = "high";
   std::int64_t max_tokens = 0;
-  int max_turns = 50;
+  // 0 表示不限制轮数；正数在达到上限后以 error 结束。
+  int max_turns = 0;
   // 工具批次执行方式；实际上只有整批工具都声明 Parallel 时才会并发。
   ToolExecutionMode tool_execution = ToolExecutionMode::Parallel;
   // 工具的工作目录；空表示进程当前目录。

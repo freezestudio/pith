@@ -67,8 +67,8 @@ namespace {
 
 #if defined(__APPLE__) || defined(_WIN32)
 bool path_starts_with_ci(const std::filesystem::path& root, const std::filesystem::path& path) {
-  std::string root_text = root.generic_string();
-  std::string path_text = path.generic_string();
+  std::string root_text = root.native();
+  std::string path_text = path.native();
   std::transform(root_text.begin(), root_text.end(), root_text.begin(),
                  [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
   std::transform(path_text.begin(), path_text.end(), path_text.begin(),

@@ -184,11 +184,11 @@ bool save_setting(const std::filesystem::path& agent_dir, std::string_view key_p
   }
   (*current)[parts.back()] = value;
 
-  const std::filesystem::path temp = path.string() + ".tmp";
+  const std::filesystem::path temp = path.native() + ".tmp";
   {
     std::ofstream out(temp, std::ios::binary | std::ios::trunc);
     if (!out) {
-      error = "无法写入 " + temp.string();
+      error = "无法写入 " + temp.native();
       return false;
     }
     out << root.dump(2) << '\n';
@@ -218,7 +218,7 @@ TrustDecision get_project_trust(const std::filesystem::path& agent_dir,
 
   std::filesystem::path dir = normalize_path(cwd);
   while (!dir.empty()) {
-    const std::string key = dir.generic_string();
+    const std::string key = dir.native();
     const auto it = raw.find(key);
     if (it != raw.end() && it->is_boolean()) {
       return it->get<bool>() ? TrustDecision::Trusted : TrustDecision::Untrusted;
@@ -244,7 +244,7 @@ bool save_project_trust(const std::filesystem::path& agent_dir, const std::files
   if (read_json_file(path, existing)) {
     raw = std::move(existing);
   }
-  raw[normalize_path(cwd).generic_string()] = trusted;
+  raw[normalize_path(cwd).native()] = trusted;
 
   std::error_code ec;
   std::filesystem::create_directories(agent_dir, ec);
