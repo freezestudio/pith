@@ -1,3 +1,4 @@
+#include "tui/plugin_ui.hpp"
 #include "session/store.hpp"
 #include "tui/tool_view.hpp"
 #include "tui/transcript_model.hpp"
@@ -940,6 +941,35 @@ void test_tool_view() {
   check(view.last().start_line == 5, "tool_view: sync_last");
   view.trim_prefix(3);
   check(view.blocks()[0].start_line == 2, "tool_view: trim_prefix");
+}
+
+void test_plugin_ui_model() {
+  pi::tui::PluginUiState select;
+  select.active = true;
+  select.select = true;
+  select.items = {{"a", "A"}, {"b", "B"}, {"c", "C"}};
+  auto decision = pi::tui::apply_plugin_ui_key(select, Key{Key::Kind::Up, {}});
+  check(decision.kind == pi::tui::PluginUiDecision::Kind::None && select.selected == 2,
+        "plugin ui: 向上循环");
+  decision = pi::tui::apply_plugin_ui_key(select, Key{Key::Kind::Down, {}});
+  check(select.selected == 0, "plugin ui: 向下循环");
+  decision = pi::tui::apply_plugin_ui_key(select, Key{Key::Kind::Enter, {}});
+  check(decision.kind == pi::tui::PluginUiDecision::Kind::Submit && decision.value == "a",
+        "plugin ui: 选择提交");
+  decision = pi::tui::apply_plugin_ui_key(select, Key{Key::Kind::Escape, {}});
+  check(decision.kind == pi::tui::PluginUiDecision::Kind::Cancel, "plugin ui: 选择取消");
+
+  pi::tui::PluginUiState input;
+  input.active = true;
+  pi::tui::apply_plugin_ui_key(input, Key{Key::Kind::Char, "a"});
+  pi::tui::apply_plugin_ui_key(input, Key{Key::Kind::Char, "b"});
+  pi::tui::apply_plugin_ui_key(input, Key{Key::Kind::Backspace, {}});
+  check(input.input == "a", "plugin ui: 输入/退格");
+  pi::tui::apply_plugin_ui_key(input, Key{Key::Kind::CtrlU, {}});
+  pi::tui::apply_plugin_ui_key(input, Key{Key::Kind::Char, "x"});
+  decision = pi::tui::apply_plugin_ui_key(input, Key{Key::Kind::Enter, {}});
+  check(decision.kind == pi::tui::PluginUiDecision::Kind::Submit && decision.value == "x",
+        "plugin ui: 输入提交");
 }
 
 void test_transcript_model() {

@@ -17,6 +17,7 @@
 #include "tui/terminal.hpp"
 #include "tui/theme.hpp"
 #include "tui/pickers.hpp"
+#include "tui/plugin_ui.hpp"
 #include "tui/transcript_model.hpp"
 #include "tui/tool_view.hpp"
 #include "tui/view_state.hpp"
@@ -33,20 +34,6 @@
 #include <vector>
 
 namespace pi::tui {
-
-struct PluginUiItem {
-  std::string value;
-  std::string label;
-};
-
-struct PluginUiState {
-  bool active = false;
-  bool select = false;
-  std::string title;
-  std::vector<PluginUiItem> items;
-  std::size_t selected = 0;
-  std::string input;
-};
 
 class App {
 public:

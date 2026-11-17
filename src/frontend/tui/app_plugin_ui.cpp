@@ -88,61 +88,22 @@ Result<provider::Json> App::handle_plugin_ui_request(const provider::Json& reque
 }
 
 void App::handle_plugin_ui_key(const Key& key) {
-  bool decided = false;
-  bool cancel = false;
-  std::string value;
+  PluginUiDecision decision;
   {
     std::lock_guard lock(io_);
-    if (!plugin_ui_.active) {
-      return;
-    }
-    if (plugin_ui_.select) {
-      if (key.kind == Key::Kind::Up || key.kind == Key::Kind::CtrlP) {
-        if (!plugin_ui_.items.empty()) {
-          plugin_ui_.selected = (plugin_ui_.selected + plugin_ui_.items.size() - 1) %
-                                plugin_ui_.items.size();
-        }
-      } else if (key.kind == Key::Kind::Down || key.kind == Key::Kind::CtrlN ||
-                 key.kind == Key::Kind::Tab) {
-        if (!plugin_ui_.items.empty()) {
-          plugin_ui_.selected = (plugin_ui_.selected + 1) % plugin_ui_.items.size();
-        }
-      } else if (key.kind == Key::Kind::Enter) {
-        if (plugin_ui_.selected < plugin_ui_.items.size()) {
-          value = plugin_ui_.items[plugin_ui_.selected].value;
-          decided = true;
-        }
-      } else if (key.kind == Key::Kind::Escape || key.kind == Key::Kind::CtrlC) {
-        cancel = true;
-        decided = true;
-      }
-    } else {
-      if (key.kind == Key::Kind::Char) {
-        plugin_ui_.input += key.text;
-      } else if (key.kind == Key::Kind::Backspace && !plugin_ui_.input.empty()) {
-        plugin_ui_.input.pop_back();
-      } else if (key.kind == Key::Kind::CtrlU) {
-        plugin_ui_.input.clear();
-      } else if (key.kind == Key::Kind::Enter) {
-        value = plugin_ui_.input;
-        decided = true;
-      } else if (key.kind == Key::Kind::Escape || key.kind == Key::Kind::CtrlC) {
-        cancel = true;
-        decided = true;
-      }
-    }
+    decision = apply_plugin_ui_key(plugin_ui_, key);
   }
-  if (!decided) {
+  if (decision.kind == PluginUiDecision::Kind::None) {
     draw_footer();
     return;
   }
 
   {
     std::lock_guard lock(plugin_ui_mutex_);
-    if (cancel) {
+    if (decision.kind == PluginUiDecision::Kind::Cancel) {
       plugin_ui_answer_ = fail("用户取消");
     } else {
-      plugin_ui_answer_ = provider::Json{{"value", std::move(value)}};
+      plugin_ui_answer_ = provider::Json{{"value", std::move(decision.value)}};
     }
     plugin_ui_done_ = true;
   }

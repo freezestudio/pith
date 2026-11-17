@@ -126,6 +126,8 @@ struct pith_plugin_v1 {
 - 会话生命周期事件：`session_before_new/fork/clone/switch/tree` 与
   `session_new/fork/clone/switch/tree`；RPC 通过 SessionControl.notify，
   TUI 在 `/new` `/fork` `/tree` 与 resume 路径发送。
+- 插件 UI 纯逻辑：`tui/plugin_ui.{hpp,cpp}`（select/input 按键状态机），
+  与终端解耦并由 test_tui 覆盖。
 - TUI 接入：`App` 设置 UI handler。
   - `confirm` 复用权限确认界面（y/N/Esc）；
   - `select` 支持 ↑/↓、Enter、Esc；
