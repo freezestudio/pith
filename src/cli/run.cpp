@@ -92,7 +92,10 @@ int run_cli(const Options& options) {
     return 0;
   }
   if (options.version) {
-    std::cout << "pith 0.1.0\n";
+#ifndef PITH_VERSION
+#define PITH_VERSION "0.0.0"
+#endif
+    std::cout << "pith " << PITH_VERSION << "\n";
     return 0;
   }
   if (options.selftest) {

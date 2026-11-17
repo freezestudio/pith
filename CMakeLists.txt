@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.28)
 
 project(pith
-  VERSION 0.1.0
+  VERSION 0.1.1
   DESCRIPTION "C++ port of the pi agent harness"
   LANGUAGES CXX)
 
@@ -309,6 +309,9 @@ pith_add_module(pith_frontend_tui STATIC
     pith_tool_api
     pith_tui
   STD_PCH)
+
+# --version 使用 CMake 项目版本，避免多处手写。
+add_compile_definitions(PITH_VERSION="${PROJECT_VERSION}")
 
 pith_add_module(pith_cli STATIC
   SOURCES

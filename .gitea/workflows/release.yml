@@ -7,20 +7,58 @@ on:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: linux
     steps:
       - uses: actions/checkout@v4
       - name: install deps
         run: |
-          sudo apt-get update
-          sudo apt-get install -y cmake g++-14 libcurl4-openssl-dev nlohmann-json3-dev
+          set -eux
+          SUDO=""
+          if command -v sudo >/dev/null 2>&1; then SUDO="sudo"; fi
+          $SUDO apt-get update || true
+          $SUDO apt-get install -y cmake make libcurl4-openssl-dev nlohmann-json3-dev git curl || true
+          if ! command -v g++-14 >/dev/null 2>&1 && ! command -v g++-13 >/dev/null 2>&1; then
+            $SUDO apt-get install -y g++ || true
+          fi
       - name: build release
         env:
-          CXX: g++-14
           PICPP_JOBS: "4"
-        run: ./scripts/release.sh
-      - name: upload artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: pith-release
-          path: dist/*
+        run: |
+          set -eux
+          if command -v g++-14 >/dev/null 2>&1; then
+            export CXX="$(command -v g++-14)"
+          elif command -v g++-13 >/dev/null 2>&1; then
+            export CXX="$(command -v g++-13)"
+          fi
+          ./scripts/release.sh
+          ls -lh dist
+      - name: publish release assets
+        env:
+          TOKEN: ${{ secrets.GITEA_TOKEN }}
+          TAG: ${{ github.ref_name }}
+          SERVER: ${{ github.server_url }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if [ -z "${TOKEN:-}" ]; then
+            echo "未配置 GITEA_TOKEN secret，跳过 Release 上传（产物仍在 runner 上）"
+            exit 0
+          fi
+          api="$SERVER/api/v1/repos/$REPO"
+          auth="Authorization: token $TOKEN"
+          payload=$(printf '{"tag_name":"%s","name":"%s","draft":false,"prerelease":false}' "$TAG" "$TAG")
+          code=$(curl -sS -o /tmp/release.json -w '%{http_code}' -X POST \
+            -H "$auth" -H 'Content-Type: application/json' -d "$payload" "$api/releases" || true)
+          if [ "$code" != "201" ]; then
+            # 已存在则按 tag 查询。
+            curl -sS -f -H "$auth" "$api/releases/tags/$TAG" -o /tmp/release.json
+          fi
+          release_id=$(python3 -c 'import json,sys;print(json.load(open("/tmp/release.json"))["id"])')
+          for file in dist/*.tar.gz dist/*.sha256; do
+            [ -f "$file" ] || continue
+            name=$(basename "$file")
+            echo "upload $name"
+            curl -sS -f -X POST -H "$auth" \
+              -F "attachment=@$file" "$api/releases/$release_id/assets?name=$name"
+          done
+          echo "release $TAG 已发布"

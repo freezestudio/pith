@@ -6,15 +6,28 @@ on:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: linux
     steps:
       - uses: actions/checkout@v4
       - name: install deps
         run: |
-          sudo apt-get update
-          sudo apt-get install -y cmake g++-14 libcurl4-openssl-dev nlohmann-json3-dev
+          set -eux
+          SUDO=""
+          if command -v sudo >/dev/null 2>&1; then SUDO="sudo"; fi
+          $SUDO apt-get update || true
+          $SUDO apt-get install -y cmake make libcurl4-openssl-dev nlohmann-json3-dev git curl || true
+          if ! command -v g++-14 >/dev/null 2>&1 && ! command -v g++-13 >/dev/null 2>&1; then
+            $SUDO apt-get install -y g++ || true
+          fi
       - name: C++23 build + tests
         env:
-          CXX: g++-14
           PICPP_CI_STDS: "23"
-        run: ./scripts/ci.sh
+          PICPP_CI_JOBS: "4"
+        run: |
+          set -eux
+          if command -v g++-14 >/dev/null 2>&1; then
+            export CXX="$(command -v g++-14)"
+          elif command -v g++-13 >/dev/null 2>&1; then
+            export CXX="$(command -v g++-13)"
+          fi
+          ./scripts/ci.sh
