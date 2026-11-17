@@ -187,10 +187,9 @@ int run_cli(const Options& options) {
   std::string file_text;
   std::vector<base::ImageAttachment> file_images;
   if (!options.file_args.empty()) {
-    std::string file_error;
-    auto expanded = expand_file_args(options.file_args, cwd, file_error);
+    auto expanded = expand_file_args(options.file_args, cwd);
     if (!expanded) {
-      std::cerr << "pith: " << file_error << '\n';
+      std::cerr << "pith: " << expanded.error().message << '\n';
       return 2;
     }
     file_text = std::move(expanded->text);

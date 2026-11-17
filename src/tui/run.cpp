@@ -141,10 +141,9 @@ int run(const config::Options& options) {
     std::vector<provider::Json> initial_images;
     if (first) {
       if (!current.file_args.empty()) {
-        std::string file_error;
-        auto expanded = config::expand_file_args(current.file_args, runtime->cwd, file_error);
+        auto expanded = config::expand_file_args(current.file_args, runtime->cwd);
         if (!expanded) {
-          std::fprintf(stderr, "pith: %s\n", file_error.c_str());
+          std::fprintf(stderr, "pith: %s\n", expanded.error().message.c_str());
           return 2;
         }
         initial_prompt = std::move(expanded->text);

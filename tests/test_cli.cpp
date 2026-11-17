@@ -296,8 +296,7 @@ void test_file_args_expand() {
     out.write(data, sizeof(data));
   }
 
-  std::string error;
-  auto expanded = pi::config::expand_file_args({"a.txt", "empty.txt"}, dir.path, error);
+  auto expanded = pi::config::expand_file_args({"a.txt", "empty.txt"}, dir.path);
   check(expanded.has_value(), "file: 展开成功");
   if (expanded.has_value()) {
     check(expanded->text.find("<file name=\"") != std::string::npos, "file: 带 file 标签");
@@ -306,19 +305,18 @@ void test_file_args_expand() {
     check(expanded->images.empty(), "file: 文本无图片");
   }
 
-  error.clear();
-  expanded = pi::config::expand_file_args({"pixel.png"}, dir.path, error);
+  expanded = pi::config::expand_file_args({"pixel.png"}, dir.path);
   check(expanded.has_value() && expanded->images.size() == 1 &&
             expanded->images[0].mime == "image/png" && !expanded->images[0].base64.empty(),
         "file: 图片附件");
 
-  error.clear();
-  expanded = pi::config::expand_file_args({"missing.txt"}, dir.path, error);
-  check(!expanded.has_value() && error.find("不存在") != std::string::npos, "file: 缺失文件报错");
+  expanded = pi::config::expand_file_args({"missing.txt"}, dir.path);
+  check(!expanded.has_value() && expanded.error().message.find("不存在") != std::string::npos,
+        "file: 缺失文件报错");
 
-  error.clear();
-  expanded = pi::config::expand_file_args({"binary.bin"}, dir.path, error);
-  check(!expanded.has_value() && error.find("二进制") != std::string::npos, "file: 拒绝二进制");
+  expanded = pi::config::expand_file_args({"binary.bin"}, dir.path);
+  check(!expanded.has_value() && expanded.error().message.find("二进制") != std::string::npos,
+        "file: 拒绝二进制");
 }
 
 void test_tool_filter() {

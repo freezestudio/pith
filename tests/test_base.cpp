@@ -1,4 +1,5 @@
 #include "base/cpp_features.hpp"
+#include "base/error.hpp"
 #include "base/glob.hpp"
 #include "base/json.hpp"
 #include "base/tool_spec.hpp"
@@ -40,6 +41,11 @@ int main() {
   spec.name = "read";
   spec.description = "read a file";
   check(spec.parameters.is_object(), "base: tool spec 默认 schema");
+
+  const pi::Result<int> ok = 42;
+  check(ok.has_value() && *ok == 42, "base: Result ok");
+  const pi::Result<int> bad = pi::fail("boom");
+  check(!bad.has_value() && bad.error().message == "boom", "base: Result error");
 
   if (g_failures != 0) {
     std::fprintf(stderr, "%d 项失败\n", g_failures);
