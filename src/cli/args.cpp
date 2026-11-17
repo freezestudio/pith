@@ -322,7 +322,8 @@ ParseResult parse_args(int argc, char** argv) {
       continue;
     }
     if (arg.rfind("--thinking=", 0) == 0) {
-      const std::string_view value{arg.substr(11)};
+      // 注意：不能直接持有 arg.substr() 临时对象的 view（悬垂）。
+      const std::string_view value{arg.data() + 11, arg.size() - 11};
       if (!is_thinking_level(value)) {
         result.error = "--thinking 只支持 off/minimal/low/medium/high/xhigh/max";
         return result;

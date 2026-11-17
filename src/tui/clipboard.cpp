@@ -4,6 +4,7 @@
 
 #include <sys/wait.h>
 
+#include <csignal>
 #include <cstdio>
 #include <cstdlib>
 #include <vector>
@@ -12,7 +13,33 @@ namespace pi::tui {
 
 namespace {
 
+// 子进程可能不读取 stdin 就退出（如 `false`）；忽略 SIGPIPE，
+// 让 fwrite 返回短写而不是杀死宿主进程。
+class SigpipeGuard {
+public:
+  SigpipeGuard() {
+    struct sigaction ignore {};
+    ignore.sa_handler = SIG_IGN;
+    sigemptyset(&ignore.sa_mask);
+    ignore.sa_flags = 0;
+    ::sigaction(SIGPIPE, &ignore, &previous_);
+    active_ = true;
+  }
+  ~SigpipeGuard() {
+    if (active_) {
+      ::sigaction(SIGPIPE, &previous_, nullptr);
+    }
+  }
+  SigpipeGuard(const SigpipeGuard&) = delete;
+  SigpipeGuard& operator=(const SigpipeGuard&) = delete;
+
+private:
+  struct sigaction previous_ {};
+  bool active_ = false;
+};
+
 bool run_command(const std::string& command, std::string_view text) {
+  SigpipeGuard guard;
   FILE* pipe = ::popen(command.c_str(), "w");
   if (pipe == nullptr) {
     return false;
