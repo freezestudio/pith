@@ -8,7 +8,7 @@
 //   - 摘要请求不带工具，使用独立的 system prompt。
 
 #include "context/tokens.hpp"
-#include "provider/provider.hpp"
+#include "provider/types.hpp"
 #include "session/store.hpp"
 
 #include <cstdint>

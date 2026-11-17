@@ -14,30 +14,51 @@ cd "$root"
 declare -A allowed
 allowed[base]="base"
 allowed[async]="async base"
+allowed[session]="session"
+allowed[protocol]="protocol base"
+allowed[provider]="provider protocol base"
 allowed[tool_api]="tool_api base"
-# 其余模块暂不约束（Phase 2 起逐步收紧）。
-allowed[agent]="agent base async tool_api context provider session tool"
-allowed[context]="context base provider session"
-allowed[session]="session base"
-allowed[provider]="provider base"
-allowed[tool]="tool base tool_api agent provider"
-allowed[mcp]="mcp base tool_api agent provider"
-allowed[extension]="extension base tool_api agent provider tool"
-allowed[rpc]="rpc base agent context provider session cli tool_api"
-allowed[tui]="tui base agent context provider session cli util tool_api"
-allowed[cli]="cli base async agent context extension mcp provider rpc session tool tool_api tui"
+allowed[tools]="tools tool_api base"
+allowed[context]="context base protocol session"
+allowed[agent]="agent base context protocol session tool_api"
+allowed[mcp]="mcp base protocol tool_api"
+allowed[extension]="extension base protocol tool_api tools"
+# runtime 暂时直接包含 cli/args、auth、paths、file_args、tool_filter；
+# Phase 3 会把这些配置/凭据代码迁到 config/ 与 auth/。
+allowed[runtime]="runtime base agent cli context extension mcp protocol provider session tools"
+allowed[rpc]="rpc base agent context protocol provider runtime session"
+allowed[tui]="tui base agent cli context protocol provider runtime session tool_api"
+allowed[cli]="cli async base agent context mcp protocol provider rpc runtime session tui"
 
-known="base|async|tool_api|agent|cli|context|extension|mcp|provider|rpc|session|tool|tui"
+known="base|async|session|protocol|provider|tool_api|tools|context|agent|mcp|extension|runtime|rpc|tui|cli"
+
+# 文件路径 -> 所属 target（部分文件已迁入 runtime，但目录仍是 cli）。
+module_for_file() {
+  case "$1" in
+    src/cli/args.cpp|src/cli/auth.cpp|src/cli/file_args.cpp|src/cli/oauth.cpp|src/cli/paths.cpp|src/cli/tool_filter.cpp)
+      echo runtime ;;
+    *) local m="${1#src/}"; echo "${m%%/*}" ;;
+  esac
+}
+
+# 头文件 -> 所属 target（协议类型在 provider/ 目录，但属于 protocol target）。
+target_for_include() {
+  case "$1" in
+    provider/types.hpp|provider/http.hpp|provider/retry.hpp) echo protocol ;;
+    cli/args.hpp|cli/auth.hpp|cli/oauth.hpp|cli/paths.hpp|cli/file_args.hpp|cli/tool_filter.hpp)
+      echo runtime ;;
+    *) echo "${1%%/*}" ;;
+  esac
+}
 
 fail=0
 while IFS= read -r file; do
-  mod="${file#src/}"
-  mod="${mod%%/*}"
+  mod="$(module_for_file "$file")"
   [[ "$mod" == "main.cpp" ]] && continue
   [[ -z "${allowed[$mod]:-}" ]] && continue
 
   while IFS= read -r inc; do
-    dep="${inc%%/*}"
+    dep="$(target_for_include "$inc")"
     [[ "$dep" =~ ^($known)$ ]] || continue
     case " ${allowed[$mod]} " in
       *" $dep "*) ;;

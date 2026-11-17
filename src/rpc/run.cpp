@@ -1,6 +1,6 @@
 #include "rpc/run.hpp"
 
-#include "cli/runtime.hpp"
+#include "runtime/runtime.hpp"
 #include "context/transcript.hpp"
 #include "rpc/server.hpp"
 
@@ -24,7 +24,7 @@ void on_sigint(int) {
 
 int run(const cli::Options& options) {
   int exit_code = 0;
-  auto runtime = cli::build_runtime(options, exit_code);
+  auto runtime = pi::runtime::build_runtime(options, exit_code);
   if (!runtime) {
     return exit_code;
   }

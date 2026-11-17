@@ -25,12 +25,24 @@ include(cmake/PithModule.cmake)
 include(GNUInstallDirs)
 
 # ---------------------------------------------------------------------------
-# 模块化 target（Phase 1）
+# 模块化 target（Phase 2）
 #
-# 依赖方向：
-#   pith_base <- pith_async
-#   pith_base <- pith_tool_api
-#   pith_base/pith_async/pith_tool_api <- pith_core（其余业务模块）
+# 依赖方向（单向）：
+#   base
+#    ├── async
+#    ├── protocol ── provider
+#    ├── session
+#    ├── tool_api ── tools
+#    ├── context ── session, protocol
+#    ├── agent ──── tool_api, context, protocol, session
+#    ├── mcp ────── tool_api, protocol
+#    ├── extension ─ tools, tool_api, protocol
+#    ├── runtime ── 以上业务模块 + config/auth
+#    ├── rpc ────── runtime, agent, context, protocol, session
+#    ├── tui ────── runtime, agent, context, protocol, session, tool_api
+#    └── cli ────── runtime, rpc, tui
+#
+# 规则由 scripts/check_boundaries.sh 检查。
 # ---------------------------------------------------------------------------
 pith_add_module(pith_base STATIC
   SOURCES
@@ -52,6 +64,42 @@ pith_add_module(pith_async STATIC
     Threads::Threads
   STDEXEC_PCH)
 
+pith_add_module(pith_session STATIC
+  SOURCES
+    src/session/entry.cpp
+    src/session/export_html.cpp
+    src/session/store.cpp
+  DEPS
+    nlohmann_json::nlohmann_json
+  STD_PCH)
+
+pith_add_module(pith_protocol STATIC
+  SOURCES
+    src/provider/types.cpp
+    src/provider/http.cpp
+    src/provider/retry.cpp
+  DEPS
+    pith_base
+    CURL::libcurl
+    Threads::Threads
+  STD_PCH)
+
+pith_add_module(pith_provider STATIC
+  SOURCES
+    src/provider/anthropic.cpp
+    src/provider/azure.cpp
+    src/provider/bedrock.cpp
+    src/provider/factory.cpp
+    src/provider/google.cpp
+    src/provider/models.cpp
+    src/provider/openai.cpp
+    src/provider/relay.cpp
+    src/provider/responses.cpp
+  DEPS
+    pith_base
+    pith_protocol
+  STD_PCH)
+
 pith_add_module(pith_tool_api STATIC
   SOURCES
     src/tool_api/tool.cpp
@@ -59,92 +107,174 @@ pith_add_module(pith_tool_api STATIC
     pith_base
   STD_PCH)
 
-pith_add_module(pith_core STATIC
+pith_add_module(pith_tools STATIC
   SOURCES
-  src/agent/event_json.cpp
-  src/agent/loop.cpp
-  src/agent/permission.cpp
-  src/cli/args.cpp
-  src/cli/auth.cpp
-  src/cli/file_args.cpp
-  src/cli/mcp_cli.cpp
-  src/cli/migrate.cpp
-  src/cli/oauth.cpp
-  src/cli/paths.cpp
-  src/cli/run.cpp
-  src/cli/runtime.cpp
-  src/cli/selftest.cpp
-  src/cli/tool_filter.cpp
-  src/context/cache_warmer.cpp
-  src/context/compaction.cpp
-  src/context/prompt.cpp
-  src/context/resources.cpp
-  src/context/settings.cpp
-  src/context/tokens.cpp
-  src/context/transcript.cpp
-  src/extension/extension.cpp
-  src/mcp/client.cpp
-  src/provider/anthropic.cpp
-  src/provider/azure.cpp
-  src/provider/bedrock.cpp
-  src/provider/google.cpp
-  src/provider/http.cpp
-  src/provider/models.cpp
-  src/provider/openai.cpp
-  src/provider/relay.cpp
-  src/provider/responses.cpp
-  src/provider/retry.cpp
-  src/provider/types.cpp
-  src/rpc/run.cpp
-  src/rpc/server.cpp
-  src/session/entry.cpp
-  src/session/export_html.cpp
-  src/session/store.cpp
-  src/tool/bash.cpp
-  src/tool/builtin.cpp
-  src/tool/diff.cpp
-  src/tool/edit.cpp
-  src/tool/find.cpp
-  src/tool/fs.cpp
-  src/tool/glob.cpp
-  src/tool/grep.cpp
-  src/tool/ls.cpp
-  src/tool/read.cpp
-  src/tool/sandbox.cpp
-  src/tool/tool_search.cpp
-  src/tool/walk.cpp
-  src/tool/write.cpp
-  src/tui/app.cpp
-  src/tui/clipboard.cpp
-  src/tui/completion.cpp
-  src/tui/search.cpp
-  src/tui/external_editor.cpp
-  src/tui/format.cpp
-  src/tui/key_parser.cpp
-  src/tui/keybindings.cpp
-  src/tui/line_editor.cpp
-  src/tui/markdown.cpp
-  src/tui/run.cpp
-  src/tui/terminal.cpp
-  src/tui/terminal_image.cpp
-  src/tui/theme.cpp
+    src/tool/bash.cpp
+    src/tool/builtin.cpp
+    src/tool/diff.cpp
+    src/tool/edit.cpp
+    src/tool/find.cpp
+    src/tool/fs.cpp
+    src/tool/glob.cpp
+    src/tool/grep.cpp
+    src/tool/ls.cpp
+    src/tool/read.cpp
+    src/tool/sandbox.cpp
+    src/tool/tool_search.cpp
+    src/tool/walk.cpp
+    src/tool/write.cpp
   DEPS
     pith_base
-    pith_async
     pith_tool_api
-    STDEXEC::stdexec
-    CURL::libcurl
-    nlohmann_json::nlohmann_json
-    Threads::Threads
+  STD_PCH)
+
+pith_add_module(pith_context STATIC
+  SOURCES
+    src/context/cache_warmer.cpp
+    src/context/compaction.cpp
+    src/context/prompt.cpp
+    src/context/resources.cpp
+    src/context/settings.cpp
+    src/context/tokens.cpp
+    src/context/transcript.cpp
+  DEPS
+    pith_base
+    pith_protocol
+    pith_session
+  STD_PCH)
+
+pith_add_module(pith_agent STATIC
+  SOURCES
+    src/agent/event_json.cpp
+    src/agent/loop.cpp
+    src/agent/permission.cpp
+  DEPS
+    pith_base
+    pith_context
+    pith_protocol
+    pith_session
+    pith_tool_api
+  STD_PCH)
+
+pith_add_module(pith_mcp STATIC
+  SOURCES
+    src/mcp/client.cpp
+  DEPS
+    pith_base
+    pith_protocol
+    pith_tool_api
+  STD_PCH)
+
+pith_add_module(pith_extension STATIC
+  SOURCES
+    src/extension/extension.cpp
+  DEPS
+    pith_base
+    pith_protocol
+    pith_tool_api
+    pith_tools
+  STD_PCH)
+
+pith_add_module(pith_runtime STATIC
+  SOURCES
+    src/runtime/runtime.cpp
+    src/cli/args.cpp
+    src/cli/auth.cpp
+    src/cli/file_args.cpp
+    src/cli/oauth.cpp
+    src/cli/paths.cpp
+    src/cli/tool_filter.cpp
+  DEPS
+    pith_agent
+    pith_base
+    pith_context
+    pith_extension
+    pith_mcp
+    pith_protocol
+    pith_provider
+    pith_session
+    pith_tools
+  STD_PCH)
+
+pith_add_module(pith_rpc STATIC
+  SOURCES
+    src/rpc/run.cpp
+    src/rpc/server.cpp
+  DEPS
+    pith_agent
+    pith_base
+    pith_context
+    pith_protocol
+    pith_runtime
+    pith_session
+  STD_PCH)
+
+pith_add_module(pith_tui STATIC
+  SOURCES
+    src/tui/app.cpp
+    src/tui/clipboard.cpp
+    src/tui/completion.cpp
+    src/tui/external_editor.cpp
+    src/tui/format.cpp
+    src/tui/keybindings.cpp
+    src/tui/key_parser.cpp
+    src/tui/line_editor.cpp
+    src/tui/markdown.cpp
+    src/tui/run.cpp
+    src/tui/search.cpp
+    src/tui/terminal.cpp
+    src/tui/terminal_image.cpp
+    src/tui/theme.cpp
+  DEPS
+    pith_agent
+    pith_base
+    pith_context
+    pith_protocol
+    pith_runtime
+    pith_session
+    pith_tool_api
+  STD_PCH)
+
+pith_add_module(pith_cli STATIC
+  SOURCES
+    src/cli/mcp_cli.cpp
+    src/cli/migrate.cpp
+    src/cli/run.cpp
+    src/cli/selftest.cpp
+  DEPS
+    pith_agent
+    pith_async
+    pith_base
+    pith_context
+    pith_protocol
+    pith_rpc
+    pith_runtime
+    pith_tui
   STDEXEC_PCH
   STD_PCH)
 
-# 兼容别名：旧脚本/测试仍引用 pi_core。
+# 业务模块聚合（不含前端）。
+add_library(pith_core INTERFACE)
+target_link_libraries(pith_core INTERFACE
+  pith_agent
+  pith_async
+  pith_base
+  pith_context
+  pith_extension
+  pith_mcp
+  pith_protocol
+  pith_provider
+  pith_runtime
+  pith_session
+  pith_tool_api
+  pith_tools)
+
+# 兼容别名：旧脚本/测试仍引用 pi_core（含前端，便于现有测试）。
 add_library(pi_core INTERFACE)
-target_link_libraries(pi_core INTERFACE pith_core)
+target_link_libraries(pi_core INTERFACE pith_core pith_cli pith_rpc pith_tui)
 
 add_executable(pith src/main.cpp)
-target_link_libraries(pith PRIVATE pith_core)
+target_link_libraries(pith PRIVATE pith_cli)
 
 if(PICPP_STATIC_RUNTIME AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
   target_link_options(pith PRIVATE -static-libstdc++ -static-libgcc)
@@ -152,7 +282,8 @@ endif()
 
 # ---------------------------------------------------------------------------
 # 安装/导出：为嵌入和后续插件 SDK 提供 find_package(pith)。
-# 公共头暂按现有 src 布局安装；Phase 2 会收敛到 include/pith。
+# 公共头暂按现有 src 布局安装；Phase 3 会收敛到 include/pith。
+# 当前只导出不依赖 stdexec 的 base/tool_api；其余模块等依赖打包后再导出。
 # ---------------------------------------------------------------------------
 include(CMakePackageConfigHelpers)
 

@@ -4,7 +4,7 @@
 // 不使用 alt-screen，历史输出留在终端 scrollback 中。
 
 #include "agent/loop.hpp"
-#include "cli/runtime.hpp"
+#include "runtime/runtime.hpp"
 #include "context/resources.hpp"
 #include "session/store.hpp"
 #include "tui/completion.hpp"
@@ -38,7 +38,7 @@ public:
     std::filesystem::path path;
   };
 
-  App(agent::AgentLoop& loop, session::Session& session, cli::Runtime& runtime,
+  App(agent::AgentLoop& loop, session::Session& session, runtime::Runtime& runtime,
       context::Resources resources, std::string model, std::filesystem::path cwd,
       std::string initial_prompt = {}, bool open_resume_picker = false, bool show_startup = true,
       std::string session_note = {}, bool fullscreen = false,
@@ -155,7 +155,7 @@ private:
 
   agent::AgentLoop& loop_;
   session::Session& session_;
-  cli::Runtime& runtime_;
+  runtime::Runtime& runtime_;
   context::Resources resources_;
   std::string model_;
   std::filesystem::path cwd_;

@@ -20,7 +20,9 @@
 #include <optional>
 #include <vector>
 
-namespace pi::cli {
+namespace pi::runtime {
+
+using cli::Options;
 
 struct Runtime {
   Runtime() = default;
@@ -72,4 +74,4 @@ struct Runtime {
 // 失败时打印 stderr，设置 exit_code 并返回 nullopt。
 [[nodiscard]] std::optional<Runtime> build_runtime(const Options& options, int& exit_code);
 
-} // namespace pi::cli
+} // namespace pi::runtime

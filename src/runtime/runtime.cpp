@@ -1,4 +1,4 @@
-#include "cli/runtime.hpp"
+#include "runtime/runtime.hpp"
 
 #include "cli/auth.hpp"
 #include "cli/paths.hpp"
@@ -17,7 +17,9 @@
 #include <string_view>
 #include <utility>
 
-namespace pi::cli {
+namespace pi::runtime {
+
+using namespace pi::cli;
 
 namespace {
 
@@ -733,4 +735,4 @@ bool Runtime::switch_model(const std::string& pattern, const std::string& provid
   return true;
 }
 
-} // namespace pi::cli
+} // namespace pi::runtime

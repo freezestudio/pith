@@ -16,7 +16,7 @@
 #include "tool_api/tool.hpp"
 #include "context/cache_warmer.hpp"
 #include "context/compaction.hpp"
-#include "provider/provider.hpp"
+#include "provider/types.hpp"
 #include "session/store.hpp"
 
 #include <atomic>

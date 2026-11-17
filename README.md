@@ -129,13 +129,22 @@ src/
 └── cli/       print / json / tui / rpc 装配与子命令
 ```
 
-CMake 模块（Phase 1）：
+CMake 模块（Phase 2）：
 
 ```
-pith_base -> pith_async
-          -> pith_tool_api
-          -> pith_core（其余业务模块）
-          -> pith（可执行文件）
+pith_base
+ ├── pith_async
+ ├── pith_protocol ── pith_provider
+ ├── pith_session
+ ├── pith_tool_api ── pith_tools
+ ├── pith_context
+ ├── pith_agent
+ ├── pith_mcp
+ ├── pith_extension
+ ├── pith_runtime
+ ├── pith_rpc
+ ├── pith_tui
+ └── pith_cli ── pith（可执行文件）
 ```
 
 - 低层模块由 `scripts/check_boundaries.sh` 检查，CI 会执行。

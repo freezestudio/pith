@@ -4,7 +4,7 @@
 #include "agent/loop.hpp"
 #include "cli/file_args.hpp"
 #include "cli/paths.hpp"
-#include "cli/runtime.hpp"
+#include "runtime/runtime.hpp"
 #include "context/prompt.hpp"
 #include "context/resources.hpp"
 #include "provider/models.hpp"
@@ -209,7 +209,7 @@ int run_cli(const Options& options) {
   }
 
   int exit_code = 0;
-  auto runtime = build_runtime(options, exit_code);
+  auto runtime = pi::runtime::build_runtime(options, exit_code);
   if (!runtime) {
     return exit_code;
   }

@@ -231,7 +231,7 @@ std::string provider_effort(std::string_view level) {
 
 } // namespace
 
-App::App(agent::AgentLoop& loop, session::Session& session, cli::Runtime& runtime,
+App::App(agent::AgentLoop& loop, session::Session& session, runtime::Runtime& runtime,
          context::Resources resources, std::string model, std::filesystem::path cwd,
          std::string initial_prompt, bool open_resume_picker, bool show_startup,
          std::string session_note, bool fullscreen, std::vector<provider::Json> initial_images,

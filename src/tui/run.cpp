@@ -2,7 +2,7 @@
 
 #include "cli/file_args.hpp"
 #include "cli/paths.hpp"
-#include "cli/runtime.hpp"
+#include "runtime/runtime.hpp"
 #include "tui/app.hpp"
 #include "tui/keybindings.hpp"
 #include "tui/terminal.hpp"
@@ -19,7 +19,7 @@ namespace pi::tui {
 
 namespace {
 
-Theme resolve_theme(const cli::Options& options, const cli::Runtime& runtime) {
+Theme resolve_theme(const cli::Options& options, const runtime::Runtime& runtime) {
   std::string error;
   const std::string name = !options.use_theme.empty()
                                ? options.use_theme
@@ -80,7 +80,7 @@ Theme resolve_theme(const cli::Options& options, const cli::Runtime& runtime) {
   return builtin_theme(name);
 }
 
-Keybindings resolve_keybindings(const cli::Options& options, const cli::Runtime& runtime) {
+Keybindings resolve_keybindings(const cli::Options& options, const runtime::Runtime& runtime) {
   std::vector<std::string> warnings;
   Keybindings bindings =
       Keybindings::load(runtime.agent_dir, runtime.project_dir, runtime.project_trusted,
@@ -124,7 +124,7 @@ int run(const cli::Options& options) {
   for (;;) {
     int exit_code = 0;
     const bool no_session_option = current.no_session;
-    auto runtime = cli::build_runtime(current, exit_code);
+    auto runtime = pi::runtime::build_runtime(current, exit_code);
     if (!runtime) {
       return exit_code;
     }
