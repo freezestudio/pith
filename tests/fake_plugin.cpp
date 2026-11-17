@@ -63,7 +63,7 @@ int main() {
         pi::Json request = pi::Json::object();
         request["id"] = 900;
         request["method"] = "ui/request";
-        request["params"] = pi::Json{{"kind", "confirm"}, {"text", "ok?"}};
+        request["params"] = pi::Json{{"kind", "input"}, {"title", "plugin input"}, {"value", ""}};
         std::cout << request.dump() << '\n' << std::flush;
         std::string reply;
         std::getline(std::cin, reply);

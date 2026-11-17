@@ -77,6 +77,9 @@ PICPP_CI_STDS=23 ./scripts/ci.sh            # 只跑 C++23
 PICPP_WERROR=1 ./scripts/ci.sh              # 告警视为错误
 PICPP_CI_SANITIZE=1 ./scripts/ci.sh         # ASan + UBSan（建议只跑 C++23）
 PICPP_STDEXEC_DIR=/path/to/stdexec ./scripts/ci.sh
+
+# 插件 UI 的 TUI 端到端冒烟（需要 tmux + python3）
+./scripts/smoke_plugin_ui_tmux.sh
 ```
 
 发布产物（静态 libstdc++/libgcc，libcurl 仍动态）：

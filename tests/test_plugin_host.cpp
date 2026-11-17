@@ -75,7 +75,7 @@ int main() {
         "plugin host: 参数改写");
 
   manager->set_ui_handler([](const pi::Json& request) {
-    check(request.value("kind", "") == "confirm", "plugin host: ui 请求参数");
+    check(request.value("kind", "") == "input", "plugin host: ui 请求参数");
     return pi::Result<pi::Json>{pi::Json{{"value", "yes"}}};
   });
   const auto ui = manager->tools()[2]->execute(pi::agent::Json::object(), context);

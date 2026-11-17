@@ -130,6 +130,8 @@ struct pith_plugin_v1 {
   与终端解耦并由 test_tui 覆盖。
 - RPC UI 端到端：`test_rpc` 使用阻塞输入流，验证
   `extension_ui_request` → `extension_ui_response` 的完整链路。
+- TUI UI 端到端：`scripts/smoke_plugin_ui_tmux.sh`（tmux + mock provider +
+  fake plugin），验证 input 提示、输入与最终回复。
 - TUI 接入：`App` 设置 UI handler。
   - `confirm` 复用权限确认界面（y/N/Esc）；
   - `select` 支持 ↑/↓、Enter、Esc；
