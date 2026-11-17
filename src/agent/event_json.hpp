@@ -2,7 +2,7 @@
 
 // AgentEvent → JSON 事件流（JSON / RPC 模式共用）。
 
-#include "agent/loop.hpp"
+#include "agent/types.hpp"
 
 namespace pi::agent {
 
