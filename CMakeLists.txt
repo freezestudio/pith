@@ -297,6 +297,7 @@ pith_add_module(pith_cli STATIC
     src/cli/args.cpp
     src/cli/mcp_cli.cpp
     src/cli/migrate.cpp
+    src/cli/plugin_cli.cpp
     src/cli/run.cpp
     src/cli/selftest.cpp
   DEPS
@@ -307,6 +308,7 @@ pith_add_module(pith_cli STATIC
     pith_config
     pith_context
     pith_mcp
+    pith_plugin
     pith_protocol
     pith_provider
     pith_rpc

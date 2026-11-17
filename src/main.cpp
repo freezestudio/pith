@@ -2,6 +2,7 @@
 #include "auth/auth.hpp"
 #include "cli/mcp_cli.hpp"
 #include "cli/migrate.hpp"
+#include "cli/plugin_cli.hpp"
 #include "cli/run.hpp"
 
 #include <cstdio>
@@ -16,6 +17,9 @@ int main(int argc, char** argv) {
   }
   if (argc > 1 && std::string_view{argv[1]} == "migrate") {
     return pi::cli::run_migrate_command(argc - 1, argv + 1);
+  }
+  if (argc > 1 && std::string_view{argv[1]} == "plugin") {
+    return pi::cli::run_plugin_command(argc - 1, argv + 1);
   }
   const auto parsed = pi::cli::parse_args(argc, argv);
   if (!parsed.error.empty()) {
