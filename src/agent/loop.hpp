@@ -29,6 +29,7 @@
 
 #include "agent/types.hpp"
 #include "agent/queue.hpp"
+#include "agent/tool_runtime.hpp"
 
 namespace pi::agent {
 
@@ -85,27 +86,6 @@ private:
                            const std::vector<Json>& images = {});
   void append_tool_result(const provider::ToolCall& call, const ToolResult& result,
                           const AgentEventCallback& on_event);
-  [[nodiscard]] ToolResult execute_tool(const provider::ToolCall& call, const Json& arguments,
-                                        const ToolContext& context,
-                                        const ToolUpdateCallback& on_update = {});
-  // 工具内部再调工具；记录写入父 toolResult 的 nestedCalls。
-  [[nodiscard]] ToolResult execute_nested_tool(const std::string& name, const Json& arguments,
-                                               const ToolUpdateCallback& on_update);
-
-  // 一批 tool call 的执行入口；内部按 execution_mode 选择串行/并发。
-  void execute_tool_batch(const std::vector<provider::ToolCall>& calls, const ToolContext& context,
-                          int turn, const AgentEventCallback& on_event);
-  void execute_tool_batch_sequential(const std::vector<provider::ToolCall>& calls,
-                                     const ToolContext& context, int turn,
-                                     const AgentEventCallback& on_event);
-  void execute_tool_batch_parallel(const std::vector<provider::ToolCall>& calls,
-                                   const ToolContext& context, int turn,
-                                   const AgentEventCallback& on_event);
-  void emit_tool_start(const provider::ToolCall& call, const Json& arguments, int turn,
-                       const AgentEventCallback& on_event);
-  // 批内剩余的 call 因 abort/steering 未执行，补错误结果。
-  void skip_remaining_tools(const std::vector<provider::ToolCall>& calls, std::size_t from,
-                            const std::string& reason, const AgentEventCallback& on_event);
 
   [[nodiscard]] std::vector<std::string> take_steering();
   [[nodiscard]] std::vector<std::string> take_follow_up();
@@ -116,8 +96,6 @@ private:
                                                    const AgentEventCallback& on_event);
   [[nodiscard]] bool maybe_compact_threshold(const AgentEventCallback& on_event);
   void arm_cache_warmer();
-  [[nodiscard]] bool tool_denied_by_permission(const std::string& tool, const Json& arguments,
-                                               std::string& reason);
 
   provider::Provider& provider_;
   session::Session& session_;
@@ -135,6 +113,7 @@ private:
   std::atomic_bool abort_retry_{false};
   std::atomic_bool running_{false};
   mutable std::atomic<std::int64_t> cached_context_tokens_{0};
+  ToolRuntime tool_runtime_;
 };
 
 } // namespace pi::agent
