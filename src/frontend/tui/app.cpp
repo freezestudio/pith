@@ -1210,10 +1210,9 @@ void App::submit() {
       if (path.is_relative()) {
         path = cwd_ / path;
       }
-      std::string error;
-      const auto image = base::read_image_file(path, error);
+      const auto image = base::read_image_file(path);
       if (!image) {
-        emit_line(paint("\u2717 " + error, c_error()));
+        emit_line(paint("\u2717 " + image.error().message, c_error()));
       } else {
         pending_images_.push_back(agent::Json{{"type", "image"},
                                               {"mimeType", image->mime},

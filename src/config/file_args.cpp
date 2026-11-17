@@ -52,10 +52,9 @@ Result<FileArgsResult> expand_file_args(const std::vector<std::string>& files,
       if (out.images.size() >= 8) {
         return fail("一次最多附加 8 张图片");
       }
-      std::string image_error;
-      auto image = base::read_image_file(absolute, image_error);
+      auto image = base::read_image_file(absolute);
       if (!image) {
-        return fail(std::move(image_error));
+        return fail(image.error().message);
       }
       out.images.push_back(std::move(*image));
       continue;

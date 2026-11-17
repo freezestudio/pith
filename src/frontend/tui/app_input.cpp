@@ -672,10 +672,9 @@ bool App::handle_dropped_paths(std::string_view text) {
     return true;
   }
   for (const auto& path : paths) {
-    std::string error;
-    const auto image = base::read_image_file(path, error);
+    const auto image = base::read_image_file(path);
     if (!image) {
-      emit_line(paint("\u2717 " + error, c_error()));
+      emit_line(paint("\u2717 " + image.error().message, c_error()));
       ensure_blank_line();
       draw_footer();
       return true;

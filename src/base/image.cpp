@@ -112,37 +112,31 @@ std::optional<std::string> detect_image_mime(const std::filesystem::path& path) 
   return mime_from_magic(std::string_view{buffer, n});
 }
 
-std::optional<ImageAttachment> read_image_file(const std::filesystem::path& path,
-                                               std::string& error, std::size_t max_bytes) {
+Result<ImageAttachment> read_image_file(const std::filesystem::path& path,
+                                        std::size_t max_bytes) {
   std::error_code ec;
   if (!std::filesystem::is_regular_file(path, ec) || ec) {
-    error = "文件不存在: " + path.native();
-    return std::nullopt;
+    return fail("文件不存在: " + path.native());
   }
   const auto size = std::filesystem::file_size(path, ec);
   if (ec) {
-    error = "无法读取文件大小: " + path.native();
-    return std::nullopt;
+    return fail("无法读取文件大小: " + path.native());
   }
   if (size > max_bytes) {
-    error = "图片过大（" + std::to_string(size) + " 字节，上限 " + std::to_string(max_bytes) +
-            "）: " + path.native();
-    return std::nullopt;
+    return fail("图片过大（" + std::to_string(size) + " 字节，上限 " +
+                std::to_string(max_bytes) + "）: " + path.native());
   }
   const auto mime = detect_image_mime(path);
   if (!mime) {
-    error = "不支持的图片格式: " + path.native();
-    return std::nullopt;
+    return fail("不支持的图片格式: " + path.native());
   }
   std::ifstream in(path, std::ios::binary);
   if (!in) {
-    error = "无法读取图片: " + path.native();
-    return std::nullopt;
+    return fail("无法读取图片: " + path.native());
   }
   std::string data{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
   if (!in.good() && !in.eof()) {
-    error = "读取图片失败: " + path.native();
-    return std::nullopt;
+    return fail("读取图片失败: " + path.native());
   }
   ImageAttachment attachment;
   attachment.mime = *mime;

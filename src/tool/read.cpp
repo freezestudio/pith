@@ -40,10 +40,9 @@ agent::ToolResult ReadTool::execute(const agent::Json& arguments,
   const auto path = resolve_path(raw_path, context.cwd);
 
   if (base::detect_image_mime(path).has_value()) {
-    std::string image_error;
-    const auto image = base::read_image_file(path, image_error);
-    if (!image.has_value()) {
-      return agent::ToolResult{image_error, true, agent::Json::object()};
+    const auto image = base::read_image_file(path);
+    if (!image) {
+      return agent::ToolResult{image.error().message, true, agent::Json::object()};
     }
     const std::string preview =
         "[image: " + image->mime + ", " + std::to_string(image->bytes) + " bytes]";

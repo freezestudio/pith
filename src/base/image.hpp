@@ -2,6 +2,8 @@
 
 // 图片附件：MIME 探测、base64 编码与大小限制。
 
+#include "base/error.hpp"
+
 #include <cstddef>
 #include <filesystem>
 #include <optional>
@@ -37,9 +39,8 @@ detect_image_mime_bytes(std::span<const std::byte> bytes) {
       std::string_view{reinterpret_cast<const char*>(bytes.data()), bytes.size()});
 }
 
-// 读取图片并编码；失败时写 error。默认上限 8 MiB。
-[[nodiscard]] std::optional<ImageAttachment>
-read_image_file(const std::filesystem::path& path, std::string& error,
-                std::size_t max_bytes = 8 * 1024 * 1024);
+// 读取图片并编码；默认上限 8 MiB。
+[[nodiscard]] Result<ImageAttachment>
+read_image_file(const std::filesystem::path& path, std::size_t max_bytes = 8 * 1024 * 1024);
 
 } // namespace pi::base
