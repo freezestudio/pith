@@ -10,6 +10,7 @@
 // stdout 只写协议记录；诊断信息走 stderr。
 
 #include "agent/loop.hpp"
+#include "base/error.hpp"
 #include "context/resources.hpp"
 #include "provider/models.hpp"
 #include "session/store.hpp"
@@ -77,6 +78,9 @@ public:
   // 读到 stdin EOF 后中止在跑的任务并等待收尾。
   int serve();
 
+  // 插件 UI 请求：发送 extension_ui_request 并等待 extension_ui_response。
+  [[nodiscard]] Result<agent::Json> handle_ui_request(const agent::Json& request);
+
 private:
   void handle_line(const std::string& line);
   void handle_command(const agent::Json& command, const std::string& id, const std::string& type);
@@ -106,6 +110,7 @@ private:
   void cmd_set_follow_up_mode(const agent::Json& command, const std::string& id);
   void cmd_get_commands(const std::string& id);
   void cmd_permission_response(const agent::Json& command, const std::string& id);
+  void cmd_extension_ui_response(const agent::Json& command, const std::string& id);
   [[nodiscard]] bool request_permission(const std::string& tool, const agent::Json& args,
                                         const std::string& reason, const std::atomic_bool* abort);
   [[nodiscard]] std::vector<std::string> available_thinking_levels() const;
@@ -149,6 +154,12 @@ private:
   bool permission_pending_ = false;
   bool permission_answer_ = false;
   std::uint64_t next_permission_id_ = 0;
+  std::mutex ui_mutex_;
+  std::condition_variable ui_cv_;
+  std::string ui_id_;
+  bool ui_pending_ = false;
+  Result<agent::Json> ui_answer_ = agent::Json::object();
+  std::uint64_t next_ui_id_ = 0;
   std::condition_variable idle_cv_;
   std::atomic_bool busy_{false};
   std::thread worker_;

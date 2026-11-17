@@ -233,6 +233,8 @@ void Server::handle_command(const Json& command, const std::string& id, const st
     cmd_get_commands(id);
   } else if (type == "permission_response") {
     cmd_permission_response(command, id);
+  } else if (type == "extension_ui_response") {
+    cmd_extension_ui_response(command, id);
   } else if (type == "set_session_name") {
     cmd_set_session_name(command, id);
   } else if (type == "bash") {
@@ -1094,6 +1096,61 @@ void Server::cmd_permission_response(const agent::Json& command, const std::stri
   }
   permission_cv_.notify_all();
   respond(id, "permission_response", agent::Json{{"requestId", request_id}});
+}
+
+Result<Json> Server::handle_ui_request(const Json& request) {
+  const std::string request_id = "ui-" + std::to_string(++next_ui_id_);
+  {
+    std::lock_guard lock(ui_mutex_);
+    ui_id_ = request_id;
+    ui_pending_ = true;
+    ui_answer_ = agent::Json::object();
+  }
+  Json event = agent::Json::object();
+  event["type"] = "extension_ui_request";
+  event["id"] = request_id;
+  event["kind"] = request.value("kind", "");
+  for (const auto* key : {"title", "text", "items", "value"}) {
+    if (request.contains(key)) {
+      event[key] = request[key];
+    }
+  }
+  write(std::move(event));
+
+  std::unique_lock lock(ui_mutex_);
+  while (ui_pending_) {
+    ui_cv_.wait_for(lock, std::chrono::milliseconds(50));
+  }
+  Result<Json> answer = std::move(ui_answer_);
+  ui_answer_ = Json::object();
+  ui_id_.clear();
+  return answer;
+}
+
+void Server::cmd_extension_ui_response(const Json& command, const std::string& id) {
+  const std::string request_id = command.value("requestId", "");
+  if (request_id.empty()) {
+    respond_error(id, "extension_ui_response", "缺少 requestId");
+    return;
+  }
+  {
+    std::lock_guard lock(ui_mutex_);
+    if (!ui_pending_ || ui_id_ != request_id) {
+      respond_error(id, "extension_ui_response", "没有匹配的 UI 请求: " + request_id);
+      return;
+    }
+    const bool cancelled = command.value("cancelled", false);
+    if (cancelled) {
+      ui_answer_ = fail("用户取消");
+    } else if (command.contains("value")) {
+      ui_answer_ = command["value"];
+    } else {
+      ui_answer_ = Json::object();
+    }
+    ui_pending_ = false;
+  }
+  ui_cv_.notify_all();
+  respond(id, "extension_ui_response", Json{{"requestId", request_id}});
 }
 
 void Server::start_worker(std::string message) {

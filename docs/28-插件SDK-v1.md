@@ -120,7 +120,8 @@ struct pith_plugin_v1 {
   - `confirm` 复用权限确认界面（y/N/Esc）；
   - `select` 支持 ↑/↓、Enter、Esc；
   - `input` 支持字符输入、Backspace、Ctrl-U、Enter、Esc。
-  RPC 端仍为“UI 不可用”。
+  RPC 端通过 `extension_ui_request` / `extension_ui_response` 事件转发
+  （`Server::handle_ui_request`）。
 - CMake target：`pith_plugin`（依赖 `pith_base`、`pith_tool_api`）。
 - Runtime 集成：`--plugin <path>` / `--no-plugins`，插件工具注册到
   `ToolRegistry`，与内置/MCP 工具共用过滤与权限。

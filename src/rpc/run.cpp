@@ -130,7 +130,15 @@ int run(const config::Options& options) {
   Server server(loop, *runtime->session, runtime->resources, std::move(model_control),
                 std::move(bash_control), std::move(session_control), std::move(meta), std::cin,
                 std::cout);
+  if (runtime->plugins) {
+    runtime->plugins->set_ui_handler([&server](const agent::Json& request) {
+      return server.handle_ui_request(request);
+    });
+  }
   const int result = server.serve();
+  if (runtime->plugins) {
+    runtime->plugins->set_ui_handler({});
+  }
 
   g_active_loop.store(nullptr, std::memory_order_relaxed);
   std::signal(SIGINT, SIG_DFL);

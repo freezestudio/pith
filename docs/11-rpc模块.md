@@ -107,6 +107,21 @@ pith --mode rpc --session /tmp/demo.jsonl --cwd ./repo
   `aborted=true` 表示本轮被中止。
 - 会话中断/恢复以 JSONL 为准，`get_messages` 可随时拉取已落盘消息。
 
+### 插件 UI
+
+```json
+{"type":"extension_ui_request","id":"ui-1","kind":"confirm","title":"...","text":"..."}
+{"type":"extension_ui_request","id":"ui-2","kind":"select","items":["a","b"]}
+{"type":"extension_ui_request","id":"ui-3","kind":"input","title":"..."}
+```
+
+客户端回复：
+
+```json
+{"id":"r1","type":"extension_ui_response","requestId":"ui-1","value":true}
+{"id":"r2","type":"extension_ui_response","requestId":"ui-2","cancelled":true}
+```
+
 ## 五、并发与生命周期
 
 - 主线程读 stdin；agent 在独立工作线程运行，事件与响应通过同一把写锁按行输出。
