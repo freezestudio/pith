@@ -1,0 +1,145 @@
+#include "plugin/manifest.hpp"
+
+#include <algorithm>
+#include <fstream>
+#include <iterator>
+
+namespace pi::plugin {
+
+namespace {
+
+Result<Json> read_json(const std::filesystem::path& path) {
+  std::ifstream in(path, std::ios::binary);
+  if (!in) {
+    return fail("无法读取插件清单: " + path.native());
+  }
+  try {
+    return Json::parse(in);
+  } catch (const std::exception& e) {
+    return fail(path.native() + ": 插件清单 JSON 解析失败: " + e.what());
+  }
+}
+
+} // namespace
+
+Result<PluginManifest> load_manifest(const std::filesystem::path& path) {
+  auto root = read_json(path);
+  if (!root) {
+    return fail(root.error().message);
+  }
+  if (!root->is_object()) {
+    return fail(path.native() + ": 插件清单根节点必须是对象");
+  }
+  PluginManifest manifest;
+  manifest.source = path;
+  manifest.name = root->value("name", "");
+  manifest.version = root->value("version", "0.0.0");
+  manifest.api_version = root->value("apiVersion", 1);
+  manifest.command = root->value("command", "");
+  if (!root->contains("args") || !(*root)["args"].is_array()) {
+    manifest.args.clear();
+  } else {
+    for (const auto& arg : (*root)["args"]) {
+      if (arg.is_string()) {
+        manifest.args.push_back(arg.get<std::string>());
+      }
+    }
+  }
+  if (root->contains("capabilities") && (*root)["capabilities"].is_array()) {
+    for (const auto& capability : (*root)["capabilities"]) {
+      if (capability.is_string()) {
+        manifest.capabilities.push_back(capability.get<std::string>());
+      }
+    }
+  }
+  if (root->contains("tools") && (*root)["tools"].is_array()) {
+    for (const auto& tool : (*root)["tools"]) {
+      if (!tool.is_object()) {
+        continue;
+      }
+      PluginToolSpec spec;
+      spec.name = tool.value("name", "");
+      spec.description = tool.value("description", "");
+      if (tool.contains("parameters") && tool["parameters"].is_object()) {
+        spec.parameters = tool["parameters"];
+      }
+      manifest.tools.push_back(std::move(spec));
+    }
+  }
+
+  if (manifest.name.empty()) {
+    return fail(path.native() + ": 插件缺少 name");
+  }
+  if (manifest.api_version != 1) {
+    return fail(path.native() + ": 不支持的插件 apiVersion " +
+                std::to_string(manifest.api_version));
+  }
+  if (manifest.command.empty() && manifest.tools.empty()) {
+    return fail(path.native() + ": 插件必须提供 command 或 tools");
+  }
+  for (const auto& tool : manifest.tools) {
+    if (tool.name.empty()) {
+      return fail(path.native() + ": 插件工具缺少 name");
+    }
+  }
+  return manifest;
+}
+
+PluginDiscovery discover_plugins(const std::filesystem::path& agent_dir,
+                                 const std::filesystem::path& project_dir, bool load_project,
+                                 const std::vector<std::filesystem::path>& explicit_paths,
+                                 bool enabled) {
+  PluginDiscovery out;
+  if (!enabled) {
+    return out;
+  }
+
+  std::vector<std::filesystem::path> roots;
+  if (!agent_dir.empty()) {
+    roots.push_back(agent_dir / "plugins");
+  }
+  if (load_project && !project_dir.empty()) {
+    roots.push_back(project_dir / "plugins");
+  }
+  for (const auto& root : roots) {
+    std::error_code ec;
+    if (!std::filesystem::is_directory(root, ec)) {
+      continue;
+    }
+    std::vector<std::filesystem::path> manifests;
+    for (const auto& entry : std::filesystem::directory_iterator(
+             root, std::filesystem::directory_options::skip_permission_denied, ec)) {
+      const auto manifest = entry.is_directory() ? entry.path() / "pith-plugin.json"
+                                                 : entry.path();
+      if (manifest.filename() == "pith-plugin.json") {
+        manifests.push_back(manifest);
+      }
+    }
+    std::sort(manifests.begin(), manifests.end());
+    for (const auto& manifest_path : manifests) {
+      auto manifest = load_manifest(manifest_path);
+      if (!manifest) {
+        out.warnings.push_back(manifest.error().message);
+        continue;
+      }
+      out.plugins.push_back(std::move(*manifest));
+    }
+  }
+
+  for (const auto& path : explicit_paths) {
+    std::error_code ec;
+    const auto manifest_path = std::filesystem::is_directory(path, ec)
+                                   ? path / "pith-plugin.json"
+                                   : path;
+    auto manifest = load_manifest(manifest_path);
+    if (!manifest) {
+      out.warnings.push_back(manifest.error().message);
+      continue;
+    }
+    out.plugins.push_back(std::move(*manifest));
+  }
+
+  return out;
+}
+
+} // namespace pi::plugin

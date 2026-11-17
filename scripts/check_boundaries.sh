@@ -20,6 +20,7 @@ allowed[protocol]="protocol base"
 allowed[auth]="auth base config protocol"
 allowed[provider]="provider protocol base"
 allowed[tool_api]="tool_api base"
+allowed[plugin]="plugin base"
 allowed[tools]="tools tool_api base"
 allowed[context]="context base config protocol session"
 allowed[agent]="agent base context protocol session tool_api"
@@ -31,7 +32,7 @@ allowed[tui]="tui base config context protocol provider session"
 allowed[frontend_tui]="frontend_tui tui base config auth agent context protocol provider runtime session tool_api"
 allowed[cli]="cli async auth base config agent context mcp protocol provider rpc runtime session tui frontend_tui"
 
-known="base|async|session|config|protocol|auth|provider|tool_api|tools|context|agent|mcp|extension|runtime|rpc|tui|frontend_tui|cli"
+known="base|async|session|config|protocol|auth|provider|plugin|tool_api|tools|context|agent|mcp|extension|runtime|rpc|tui|frontend_tui|cli"
 
 # 文件路径 -> 所属 target。
 module_for_file() {

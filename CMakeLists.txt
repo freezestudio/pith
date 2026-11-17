@@ -127,6 +127,15 @@ pith_add_module(pith_tool_api STATIC
     pith_base
   STD_PCH)
 
+pith_add_module(pith_plugin STATIC
+  SOURCES
+    src/plugin/manifest.cpp
+  DEPS
+    pith_base
+  STD_PCH)
+target_include_directories(pith_plugin PUBLIC
+  $<BUILD_INTERFACE:${CMAKE_SOURCE_DIR}/include>)
+
 pith_add_module(pith_tools STATIC
   SOURCES
     src/tool/bash.cpp
@@ -341,7 +350,7 @@ endif()
 # ---------------------------------------------------------------------------
 include(CMakePackageConfigHelpers)
 
-install(TARGETS pith_base pith_tool_api
+install(TARGETS pith_base pith_plugin pith_tool_api
   EXPORT pithTargets
   ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
   LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
@@ -352,6 +361,10 @@ install(TARGETS pith RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(DIRECTORY src/
   DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/pith
   FILES_MATCHING PATTERN "*.hpp")
+
+install(DIRECTORY include/pith/
+  DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/pith
+  FILES_MATCHING PATTERN "*.h")
 
 install(EXPORT pithTargets
   NAMESPACE pith::

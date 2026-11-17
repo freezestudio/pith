@@ -1,0 +1,48 @@
+#pragma once
+
+// 插件清单：pith-plugin.json 的解析与发现。
+//
+// 进程外插件通过 command/args 启动；进程内插件为动态库（plugin_v1.h）。
+
+#include "base/error.hpp"
+#include "base/json.hpp"
+
+#include <filesystem>
+#include <string>
+#include <vector>
+
+namespace pi::plugin {
+
+struct PluginToolSpec {
+  std::string name;
+  std::string description;
+  Json parameters = Json::object();
+};
+
+struct PluginManifest {
+  std::string name;
+  std::string version;
+  int api_version = 1;
+  std::string command;
+  std::vector<std::string> args;
+  std::vector<std::string> capabilities;
+  std::vector<PluginToolSpec> tools;
+  std::filesystem::path source;
+};
+
+struct PluginDiscovery {
+  std::vector<PluginManifest> plugins;
+  std::vector<std::string> warnings;
+};
+
+// 解析单个 pith-plugin.json。
+[[nodiscard]] Result<PluginManifest> load_manifest(const std::filesystem::path& path);
+
+// 扫描 <agent>/plugins/*、<project>/plugins/* 与显式路径。
+[[nodiscard]] PluginDiscovery discover_plugins(const std::filesystem::path& agent_dir,
+                                               const std::filesystem::path& project_dir,
+                                               bool load_project,
+                                               const std::vector<std::filesystem::path>& explicit_paths,
+                                               bool enabled);
+
+} // namespace pi::plugin

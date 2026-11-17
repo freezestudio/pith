@@ -1,0 +1,114 @@
+# 插件 SDK v1
+
+> 状态：M14 起步（2026-11-17）。已落地稳定 C ABI 头与 `pith-plugin.json`
+> 清单解析/发现；进程外 JSON-RPC 宿主与运行时集成在后续阶段。
+
+## 一、双层插件模型
+
+| 层 | 形态 | 适用 | 稳定性 |
+|---|---|---|---|
+| 进程外 | 子进程 + JSONL/JSON-RPC | 第三方、任意语言、崩溃隔离 | 协议 v1 |
+| 进程内 | 动态库 + C ABI | 可信、高性能插件 | ABI v1 |
+| 内置 | 编译进主程序 | 官方工具/前端 | 无 ABI 承诺 |
+
+第三方边界只使用 C 字符串与不透明句柄；不跨边界传 `std::string`、
+`nlohmann::json`、异常或 STL 容器。
+
+## 二、C ABI
+
+头文件：`include/pith/plugin/plugin_v1.h`
+
+```c
+#define PITH_PLUGIN_API_VERSION 1u
+#define PITH_PLUGIN_ENTRY_SYMBOL "pith_plugin_entry_v1"
+
+struct pith_host_api_v1 {
+  uint32_t abi_version;
+  void* user;
+  pith_log_fn log;
+  pith_register_tool_fn register_tool;
+  pith_ui_request_fn ui_request;
+};
+
+struct pith_plugin_v1 {
+  uint32_t abi_version;
+  const char* name;
+  const char* version;
+  void* (*create)(const pith_host_api_v1* host);
+  void (*destroy)(void* instance);
+  int (*on_event)(void* instance, const char* event, const char* payload_json);
+  char* (*call_tool)(void* instance, const char* name, const char* arguments_json);
+  void (*free_string)(char* text);
+};
+```
+
+约定：
+
+- 所有字符串 UTF-8；返回字符串由插件分配，宿主调用 `free_string`；
+- 跨边界不抛异常；错误用返回码 / 错误 JSON；
+- 宿主与插件通过 `abi_version` 握手，不兼容拒绝加载；
+- 动态库导出 `pith_plugin_entry_v1`，返回 `const pith_plugin_v1*`。
+
+## 三、清单 `pith-plugin.json`
+
+```json
+{
+  "name": "demo",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "command": "demo-plugin",
+  "args": ["--stdio"],
+  "capabilities": ["tool", "event", "ui"],
+  "tools": [
+    {
+      "name": "demo_echo",
+      "description": "Echo text",
+      "parameters": {"type": "object", "properties": {"text": {"type": "string"}}}
+    }
+  ]
+}
+```
+
+发现路径：
+
+- `~/.pith/plugins/*/pith-plugin.json`
+- `<cwd>/.pith/plugins/*/pith-plugin.json`（需要项目 trust）
+- `--plugin <path>` 显式路径
+
+当前校验：
+
+- `name` 非空；
+- `apiVersion` 必须为 1；
+- 至少提供 `command` 或 `tools`；
+- 每个工具必须有 `name`。
+
+## 四、进程外协议（v1 规划）
+
+- 传输：stdin/stdout，逐行 JSON；
+- 握手：`initialize`（name/version/apiVersion/capabilities）→ `initialized`；
+- 工具：`tool/execute` 请求 → `{output, isError, details}`；
+- 事件：`event` 通知（`tool_call` / `tool_result` / `turn_end` / `session_start` …）；
+- UI：`ui/request` ↔ `ui/response`；
+- 超时、stderr 转发、崩溃隔离、重启策略。
+
+## 五、安全
+
+- 项目插件走 trust 门控；默认不授予网络/文件写权限；
+- capability 显式声明，宿主按能力放行；
+- 进程外插件支持超时、输出上限、崩溃隔离；
+- C ABI 插件加载前校验版本/哈希；
+- 后续评估 WASM/WASI 沙箱。
+
+## 六、当前实现
+
+- `include/pith/plugin/plugin_v1.h`：稳定 C ABI。
+- `src/plugin/manifest.{hpp,cpp}`：清单解析、发现、校验。
+- `tests/test_plugin.cpp`：ABI 常量、清单解析、发现、非法 JSON。
+- CMake target：`pith_plugin`（依赖 `pith_base`）。
+
+后续：
+
+1. `PluginHost`：进程启动、JSONL 请求/响应、工具适配到 `ToolRegistry`。
+2. 事件总线接入 agent/turn/tool 事件。
+3. `extension_ui_request/response` 接入 RPC/TUI。
+4. `pith plugin list/add/remove` 子命令。

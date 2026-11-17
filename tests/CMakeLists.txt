@@ -86,3 +86,7 @@ add_test(NAME oauth COMMAND test_oauth)
 add_executable(test_mcp_cli test_mcp_cli.cpp)
 target_link_libraries(test_mcp_cli PRIVATE pi_core)
 add_test(NAME mcp_cli COMMAND test_mcp_cli)
+
+add_executable(test_plugin test_plugin.cpp)
+target_link_libraries(test_plugin PRIVATE pith_plugin)
+add_test(NAME plugin COMMAND test_plugin)
