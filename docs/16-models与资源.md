@@ -7,7 +7,8 @@
 
 ### 来源与优先级
 
-1. 内置默认模型（deepseek-flash、deepseek-v4-pro、claude-sonnet-4-5）
+1. 内置默认模型（DeepSeek、Claude、Gemini 及 Groq/Mistral/xAI/Ollama/Together
+   的精选目录；可在 models.json 覆盖）
 2. `~/.pith/models.json`（或 `PITH_AGENT_DIR`）
 3. `<cwd>/.pith/models.json`（同名 provider 覆盖前者；需要项目 trust）
 

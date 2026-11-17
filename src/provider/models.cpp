@@ -79,6 +79,17 @@ const std::unordered_map<std::string, ProviderDefaults>& provider_defaults() {
       {"amazon-bedrock", {"", "bedrock-converse-stream", "AWS_ACCESS_KEY_ID"}},
       {"github-copilot",
        {"https://api.individual.githubcopilot.com", "openai-completions", "COPILOT_GITHUB_TOKEN"}},
+      {"openrouter",
+       {"https://openrouter.ai/api/v1", "openai-completions", "OPENROUTER_API_KEY"}},
+      {"groq", {"https://api.groq.com/openai/v1", "openai-completions", "GROQ_API_KEY"}},
+      {"mistral", {"https://api.mistral.ai/v1", "openai-completions", "MISTRAL_API_KEY"}},
+      {"xai", {"https://api.x.ai/v1", "openai-completions", "XAI_API_KEY"}},
+      {"together", {"https://api.together.xyz/v1", "openai-completions", "TOGETHER_API_KEY"}},
+      {"fireworks",
+       {"https://api.fireworks.ai/inference/v1", "openai-completions", "FIREWORKS_API_KEY"}},
+      {"cerebras", {"https://api.cerebras.ai/v1", "openai-completions", "CEREBRAS_API_KEY"}},
+      {"ollama", {"http://localhost:11434/v1", "openai-completions", "OLLAMA_API_KEY"}},
+      {"lmstudio", {"http://localhost:1234/v1", "openai-completions", "LMSTUDIO_API_KEY"}},
   };
   return defaults;
 }
@@ -120,6 +131,56 @@ void add_builtin_defaults(std::vector<ModelInfo>& models) {
                              .image_input = true,
                              .context_window = 200'000,
                              .max_tokens = 64'000});
+  // 常用 OpenAI 兼容 provider 的精选目录（可在 models.json 覆盖/扩展）。
+  models.push_back(ModelInfo{.id = "llama-3.3-70b-versatile",
+                             .name = "Llama 3.3 70B (Groq)",
+                             .provider = "groq",
+                             .api = "openai-completions",
+                             .base_url = "https://api.groq.com/openai/v1",
+                             .reasoning = false,
+                             .context_window = 128'000,
+                             .max_tokens = 32'768});
+  models.push_back(ModelInfo{.id = "mistral-large-latest",
+                             .name = "Mistral Large",
+                             .provider = "mistral",
+                             .api = "openai-completions",
+                             .base_url = "https://api.mistral.ai/v1",
+                             .reasoning = false,
+                             .context_window = 128'000,
+                             .max_tokens = 32'768});
+  models.push_back(ModelInfo{.id = "grok-4",
+                             .name = "Grok 4",
+                             .provider = "xai",
+                             .api = "openai-completions",
+                             .base_url = "https://api.x.ai/v1",
+                             .reasoning = true,
+                             .image_input = true,
+                             .context_window = 256'000,
+                             .max_tokens = 64'000});
+  models.push_back(ModelInfo{.id = "qwen2.5-coder:7b",
+                             .name = "Qwen2.5 Coder 7B (Ollama)",
+                             .provider = "ollama",
+                             .api = "openai-completions",
+                             .base_url = "http://localhost:11434/v1",
+                             .reasoning = false,
+                             .context_window = 32'768,
+                             .max_tokens = 8'192});
+  models.push_back(ModelInfo{.id = "llama3.1:8b",
+                             .name = "Llama 3.1 8B (Ollama)",
+                             .provider = "ollama",
+                             .api = "openai-completions",
+                             .base_url = "http://localhost:11434/v1",
+                             .reasoning = false,
+                             .context_window = 128'000,
+                             .max_tokens = 8'192});
+  models.push_back(ModelInfo{.id = "meta-llama/Llama-3.3-70B-Instruct-Turbo",
+                             .name = "Llama 3.3 70B Turbo (Together)",
+                             .provider = "together",
+                             .api = "openai-completions",
+                             .base_url = "https://api.together.xyz/v1",
+                             .reasoning = false,
+                             .context_window = 128'000,
+                             .max_tokens = 8'192});
 }
 
 ModelInfo model_from_json(const Json& value, const std::string& provider,

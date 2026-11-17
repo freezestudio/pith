@@ -72,6 +72,12 @@ void test_models() {
   const auto registry = pi::provider::ModelRegistry::load(agent, dir.path / ".pi", warnings);
   check(warnings.empty(), "models: 无警告");
 
+  const auto groq = registry.resolve("groq/llama-3.3-70b-versatile", "");
+  check(groq.model != nullptr && groq.model->context_window == 128'000,
+        "models: 内置 Groq 模型");
+  const auto builtin_ollama = registry.resolve("ollama/llama3.1:8b", "");
+  check(builtin_ollama.model != nullptr, "models: 内置 Ollama 模型");
+
   const auto ollama = registry.resolve("ollama/qwen2.5-coder:7b", "");
   check(ollama.model != nullptr, "models: 解析 provider/id");
   if (ollama.model != nullptr) {
