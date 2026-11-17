@@ -7,6 +7,7 @@
 #include "context/settings.hpp"
 #include "context/transcript.hpp"
 #include "extension/extension.hpp"
+#include "tool/tool_search.hpp"
 
 #include <cstdio>
 #include <cstdlib>
@@ -473,6 +474,9 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
                                     warnings, runtime.project_trusted);
   for (const auto& tool : runtime.mcp->tools()) {
     runtime.tools->add(tool);
+    if (!options.defer_mcp_tools) {
+      runtime.tools->activate(tool->name());
+    }
   }
   for (const auto& info : runtime.mcp->prompts()) {
     context::McpPrompt prompt;
@@ -527,9 +531,25 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
     runtime.resources.templates.push_back(std::move(tmpl));
   }
 
+  // 所有工具注册完成后再决定是否需要 tool_search。
+  if (runtime.tools->has_deferred() && runtime.tools->find("tool_search") == nullptr) {
+    runtime.tools->add(tool::make_tool_search(*runtime.tools));
+  }
+
   const ToolFilter tool_filter{options.no_tools, options.no_builtin_tools, options.tool_allow,
                                options.tool_exclude};
   runtime.tools->retain([&](const agent::Tool& tool) { return tool_filter.allowed(tool.name()); });
+  // 显式 --tools mcp__x 直接激活，避免“选了但还要再搜索”。
+  for (const agent::Tool* tool : runtime.tools->all_tools()) {
+    if (tool_filter.explicitly_allowed(tool->name())) {
+      runtime.tools->activate(tool->name());
+    }
+  }
+  if (runtime.tools->has_deferred() && runtime.tools->find("tool_search") == nullptr) {
+    std::fprintf(stderr,
+                 "pith: 警告: 仍有未加载的延迟工具，但 tool_search 被过滤；"
+                 "请用 --tools 显式选择或移除对应过滤\n");
+  }
   if (runtime.tools->size() == 0 &&
       (!options.tool_allow.empty() || options.no_tools || options.no_builtin_tools)) {
     std::fprintf(stderr, "pith: 警告: 当前没有可用工具\n");

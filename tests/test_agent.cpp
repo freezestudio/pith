@@ -3,6 +3,7 @@
 #include "agent/tool.hpp"
 #include "provider/types.hpp"
 #include "session/store.hpp"
+#include "tool/tool_search.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -725,6 +726,70 @@ void test_unlimited_turns() {
   check(result.turns == 56, "unlimited: 轮数正确");
 }
 
+class DeferredEchoTool final : public Tool {
+public:
+  explicit DeferredEchoTool(std::string name) : name_(std::move(name)) {}
+  [[nodiscard]] std::string_view name() const noexcept override { return name_; }
+  [[nodiscard]] std::string_view description() const noexcept override {
+    return "Create a widget in the widget tracker";
+  }
+  [[nodiscard]] Json parameters() const override {
+    return Json::parse(R"({"type":"object","properties":{}})");
+  }
+  [[nodiscard]] pi::agent::ToolExposure exposure() const noexcept override {
+    return pi::agent::ToolExposure::Deferred;
+  }
+  [[nodiscard]] std::string_view namespace_name() const noexcept override { return "demo"; }
+  ToolResult execute(const Json&, const ToolContext&) override {
+    return ToolResult{"widget created", false, Json::object()};
+  }
+
+private:
+  std::string name_;
+};
+
+void test_tool_search_activation() {
+  TempDir dir;
+  auto session = pi::session::Session::create(dir.path / "search.jsonl", "/tmp");
+  ToolRegistry tools;
+  tools.add(std::make_shared<MockTool>("echo"));
+  tools.add(std::make_shared<DeferredEchoTool>("mcp__demo__create_widget"));
+  tools.add(pi::tool::make_tool_search(tools));
+
+  MockProvider provider;
+  int requests = 0;
+  provider.handler = [&](const ChatRequest&, const std::atomic_bool*) {
+    if (requests++ == 0) {
+      return tool_reply({make_call(0, "call_1", "tool_search", R"({"query":"widget"})")});
+    }
+    return text_reply("完成");
+  };
+
+  AgentOptions options;
+  AgentLoop loop(provider, session, tools, options);
+  const auto result = loop.run("找一个工具", {});
+  check(result.completed, "search: 完成");
+  check(provider.requests.size() == 2, "search: 两次请求");
+
+  auto names = [](const ChatRequest& request) {
+    std::vector<std::string> out;
+    for (const auto& spec : request.tools) {
+      out.push_back(spec.name);
+    }
+    return out;
+  };
+  const auto before = names(provider.requests[0]);
+  check(std::find(before.begin(), before.end(), "tool_search") != before.end(),
+        "search: 首轮声明 tool_search");
+  check(std::find(before.begin(), before.end(), "mcp__demo__create_widget") == before.end(),
+        "search: 首轮不声明 deferred 工具");
+  const auto after = names(provider.requests[1]);
+  check(std::find(after.begin(), after.end(), "mcp__demo__create_widget") != after.end(),
+        "search: 次轮声明已激活工具");
+  check(std::find(after.begin(), after.end(), "tool_search") == after.end(),
+        "search: 全部加载后隐藏 tool_search");
+}
+
 class WeatherTool final : public Tool {
 public:
   [[nodiscard]] std::string_view name() const noexcept override { return "get_weather"; }
@@ -1219,6 +1284,7 @@ int main() {
   test_abort_during_tools();
   test_max_turns();
   test_unlimited_turns();
+  test_tool_search_activation();
   test_usage_cost();
   test_tool_updates();
   test_permission_gate();

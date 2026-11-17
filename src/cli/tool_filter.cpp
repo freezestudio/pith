@@ -18,7 +18,9 @@ std::string_view strip_sign(std::string_view entry) {
 }
 
 bool builtin_tool(std::string_view name) {
-  return name.rfind("mcp__", 0) != 0;
+  // tool_search 是 MCP/deferred 生态的一部分：--no-builtin-tools 时仍保留，
+  // 否则延迟工具会不可达。
+  return name.rfind("mcp__", 0) != 0 && name != "tool_search";
 }
 
 } // namespace
@@ -85,6 +87,24 @@ bool ToolFilter::allowed(std::string_view name) const {
     }
   }
   return enabled;
+}
+
+bool ToolFilter::explicitly_allowed(std::string_view name) const {
+  bool matched = false;
+  for (const auto& entry : allow) {
+    if (entry.empty()) {
+      continue;
+    }
+    const std::string_view pattern = strip_sign(entry);
+    if (!pi::util::glob_match(pattern, name)) {
+      continue;
+    }
+    if (signed_entry(entry) && entry.front() == '-') {
+      return false;
+    }
+    matched = true;
+  }
+  return matched;
 }
 
 } // namespace pi::cli

@@ -255,6 +255,14 @@ ParseResult parse_args(int argc, char** argv) {
       options.mcp_enabled = false;
       continue;
     }
+    if (arg == "--no-defer-mcp-tools") {
+      options.defer_mcp_tools = false;
+      continue;
+    }
+    if (arg == "--defer-mcp-tools") {
+      options.defer_mcp_tools = true;
+      continue;
+    }
     if (arg == "--approve" || arg == "-a") {
       options.project_trust_set = true;
       options.project_trusted = true;
@@ -758,6 +766,7 @@ std::string help_text() {
   --no-inherit-pi-resources
                           关闭 settings.inheritPiResources
   --no-mcp                不启动 MCP servers
+  --no-defer-mcp-tools    MCP 工具直接声明（默认由 tool_search 按需加载）
   --approve, -a           信任本次运行的项目 .pith / AGENTS 资源（继承时含 .pi）
   --no-approve, -na       忽略项目本地资源
   --no-tools, -nt         禁用所有工具

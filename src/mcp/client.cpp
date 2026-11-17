@@ -830,14 +830,21 @@ void Client::stop() {
 class McpTool final : public agent::Tool {
 public:
   McpTool(std::shared_ptr<Client> client, std::string exposed_name, std::string remote_name,
-          std::string description, Json parameters)
+          std::string namespace_name, std::string description, Json parameters)
       : client_(std::move(client)), exposed_name_(std::move(exposed_name)),
-        remote_name_(std::move(remote_name)), description_(std::move(description)),
-        parameters_(std::move(parameters)) {}
+        remote_name_(std::move(remote_name)), namespace_name_(std::move(namespace_name)),
+        description_(std::move(description)), parameters_(std::move(parameters)) {}
 
   [[nodiscard]] std::string_view name() const noexcept override { return exposed_name_; }
   [[nodiscard]] std::string_view description() const noexcept override { return description_; }
   [[nodiscard]] agent::Json parameters() const override { return parameters_; }
+  // MCP 工具默认不声明；由 tool_search 按需加载，避免 server 一多就撑爆请求。
+  [[nodiscard]] agent::ToolExposure exposure() const noexcept override {
+    return agent::ToolExposure::Deferred;
+  }
+  [[nodiscard]] std::string_view namespace_name() const noexcept override {
+    return namespace_name_;
+  }
 
   agent::ToolResult execute(const agent::Json& arguments,
                             const agent::ToolContext& context) override {
@@ -854,6 +861,7 @@ private:
   std::shared_ptr<Client> client_;
   std::string exposed_name_;
   std::string remote_name_;
+  std::string namespace_name_;
   std::string description_;
   Json parameters_;
 };
@@ -1089,8 +1097,8 @@ std::shared_ptr<Manager> Manager::start(const std::filesystem::path& agent_dir,
       }
       const std::string description =
           tool.value("description", "MCP tool " + remote + " from " + config.name);
-      manager->tools_.push_back(
-          std::make_shared<McpTool>(client, exposed, remote, description, std::move(parameters)));
+      manager->tools_.push_back(std::make_shared<McpTool>(
+          client, exposed, remote, "mcp__" + config.name, description, std::move(parameters)));
     }
   }
 

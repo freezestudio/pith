@@ -256,6 +256,11 @@ std::vector<ToolInfo> tool_infos(const std::vector<provider::ToolSpec>& tools) {
       info.snippet = "Find files by glob pattern (respects .gitignore)";
     } else if (tool.name == "ls") {
       info.snippet = "List directory contents";
+    } else if (tool.name == "tool_search") {
+      info.snippet = "Discover and load additional tools (for example MCP tools) on demand";
+      info.guidelines.push_back(
+          "Some tools are not listed until loaded. Use tool_search when the task needs an MCP or "
+          "external tool, then call the returned tools in the next turn.");
     } else {
       info.snippet = first_line(tool.description);
     }

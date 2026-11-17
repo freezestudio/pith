@@ -2,6 +2,9 @@
 
 > 从 `mcp.json` 启动 stdio / streamable HTTP server，把 MCP tools 暴露给 agent，
 > 并把 MCP prompts 暴露为斜杠命令。OAuth 尚未实现。
+>
+> 工具暴露：MCP 工具默认 `deferred`，不进入每次请求；模型通过内置 `tool_search`
+> 按需加载。`--no-defer-mcp-tools` 可恢复全量声明（工具很多时会显著增加 token）。
 
 ## 一、配置
 
@@ -140,6 +143,8 @@ pith -p "用 mcp__filesystem__read_file 读取 README.md"
 
 - print / json / rpc / tui 共用同一套 MCP 工具。
 - RPC `get_state` 不单独列 MCP；工具通过 system prompt 与模型请求声明。
+- MCP 工具默认 deferred：`tool_search` 激活后才进入下一轮请求；`/tools` 会标记
+  `(deferred)`。resource 工具保持直接声明。
 - TUI 中 MCP 工具与内置工具一样出现在 `⏺` 工具调用行。
 
 ### `pith mcp` 子命令

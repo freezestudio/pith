@@ -13,6 +13,7 @@
 #include "tool/ls.hpp"
 #include "tool/read.hpp"
 #include "tool/sandbox.hpp"
+#include "tool/tool_search.hpp"
 #include "tool/write.hpp"
 
 #include <chrono>
@@ -20,8 +21,10 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <memory>
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace {
 
@@ -106,6 +109,75 @@ void test_registry() {
         "registry: retain 保留指定工具");
   check(registry.find("edit") == nullptr, "registry: retain 移除其余工具");
   check(registry.specs().size() == 2, "registry: retain 后 specs");
+}
+
+class SearchMockTool final : public pi::agent::Tool {
+public:
+  SearchMockTool(std::string name, std::string description,
+                 pi::agent::ToolExposure exposure = pi::agent::ToolExposure::Deferred,
+                 std::string ns = "mcp__demo")
+      : name_(std::move(name)), description_(std::move(description)), exposure_(exposure),
+        namespace_(std::move(ns)) {}
+
+  [[nodiscard]] std::string_view name() const noexcept override { return name_; }
+  [[nodiscard]] std::string_view description() const noexcept override { return description_; }
+  [[nodiscard]] pi::agent::ToolExposure exposure() const noexcept override { return exposure_; }
+  [[nodiscard]] std::string_view namespace_name() const noexcept override { return namespace_; }
+  [[nodiscard]] Json parameters() const override {
+    return Json::parse(
+        R"({"type":"object","properties":{"title":{"type":"string","description":"issue title"}}})");
+  }
+  ToolResult execute(const Json&, const ToolContext&) override {
+    return ToolResult{"ok", false, Json::object()};
+  }
+
+private:
+  std::string name_;
+  std::string description_;
+  pi::agent::ToolExposure exposure_;
+  std::string namespace_;
+};
+
+void test_tool_exposure_and_search() {
+  ToolRegistry registry;
+  registry.add(std::make_shared<SearchMockTool>("read", "Read a file",
+                                                pi::agent::ToolExposure::Direct, ""));
+  auto create = std::make_shared<SearchMockTool>("mcp__demo__create_issue",
+                                                 "Create an issue in the tracker");
+  registry.add(create);
+  registry.add(std::make_shared<SearchMockTool>("mcp__demo__search_issues",
+                                                "按文本搜索问题（issues）"));
+
+  check(registry.specs().size() == 1, "exposure: 只有 direct 工具进入请求");
+  check(registry.deferred_tools().size() == 2, "exposure: deferred 数量");
+  check(registry.has_deferred(), "exposure: has_deferred");
+  check(!registry.is_active("mcp__demo__create_issue"), "exposure: 默认未激活");
+
+  auto search = pi::tool::make_tool_search(registry);
+  check(search->available(), "tool_search: 有 deferred 时可见");
+
+  ToolContext ctx;
+  ctx.registry = &registry;
+  auto result = search->execute(Json::parse(R"({"query":"create issue","limit":1})"), ctx);
+  check(!result.is_error, "tool_search: 成功");
+  check(result.text.find("mcp__demo__create_issue") != std::string::npos,
+        "tool_search: 命中 create_issue");
+  check(result.text.find("search_issues") == std::string::npos, "tool_search: limit 生效");
+  check(registry.is_active("mcp__demo__create_issue"), "tool_search: 已激活");
+  check(registry.specs().size() == 2, "tool_search: 下一轮请求包含新工具");
+
+  result = search->execute(Json::parse(R"({"query":"搜索 问题"})"), ctx);
+  check(result.text.find("mcp__demo__search_issues") != std::string::npos,
+        "tool_search: 中文/描述匹配");
+
+  registry.activate("mcp__demo__search_issues");
+  check(!search->available(), "tool_search: 全部加载后隐藏");
+
+  registry.retain([](const pi::agent::Tool& tool) {
+    return tool.name() == "read" || tool.name() == "mcp__demo__create_issue";
+  });
+  check(registry.is_active("mcp__demo__create_issue"), "exposure: retain 保留显式激活");
+  check(registry.specs().size() == 2, "exposure: retain 后 specs");
 }
 
 void test_read() {
@@ -743,6 +815,7 @@ void test_live_agent() {
 
 int main() {
   test_registry();
+  test_tool_exposure_and_search();
   test_read();
   test_read_image();
   test_write();

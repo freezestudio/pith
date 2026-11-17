@@ -94,6 +94,10 @@ void test_basic_args() {
   check(result.options.effort == "low", "args: effort");
   check(result.options.max_turns == 7, "args: max-turns");
 
+  check(parse({"hi"}).options.defer_mcp_tools, "args: MCP 工具默认延迟加载");
+  check(!parse({"--no-defer-mcp-tools", "hi"}).options.defer_mcp_tools,
+        "args: --no-defer-mcp-tools");
+
   result = parse({"--system-prompt", "base", "--append-system-prompt", "one",
                   "--append-system-prompt", "two"});
   check(result.options.system_prompt == "base", "args: system-prompt");
@@ -339,6 +343,7 @@ void test_tool_filter() {
   filter = ToolFilter{};
   filter.no_builtin_tools = true;
   check(!filter.allowed("read") && filter.allowed("mcp__x__y"), "filter: no-builtin-tools");
+  check(filter.allowed("tool_search"), "filter: no-builtin 保留 tool_search");
 
   filter = ToolFilter{};
   filter.allow = {"read", "grep"};
@@ -348,6 +353,11 @@ void test_tool_filter() {
 
   filter.allow = {"mcp__fake__*"};
   check(!filter.allowed("read") && filter.allowed("mcp__fake__echo"), "filter: 显式 MCP 白名单");
+  check(filter.explicitly_allowed("mcp__fake__echo") && !filter.explicitly_allowed("read"),
+        "filter: 显式选择 MCP");
+
+  filter.allow = {"-bash"};
+  check(!filter.explicitly_allowed("bash"), "filter: 负条目不算显式选择");
 
   filter = ToolFilter{};
   filter.allow = {"+read", "-bash"};

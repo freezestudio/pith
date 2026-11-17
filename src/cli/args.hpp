@@ -59,6 +59,8 @@ struct Options {
   bool load_skills = true;
   bool load_prompt_templates = true;
   bool mcp_enabled = true;
+  // MCP 工具默认延迟声明，由 tool_search 加载；--no-defer-mcp-tools 恢复全量声明。
+  bool defer_mcp_tools = true;
   // 项目 trust：未指定时读取 trust.json；-a/-na 强制覆盖本次运行。
   bool project_trust_set = false;
   bool project_trusted = false;

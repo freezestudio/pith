@@ -385,18 +385,25 @@ void App::print_resources() {
   print_wrapped("[Prompts]", prompts);
 
   if (runtime_.tools != nullptr) {
-    const auto specs = runtime_.tools->specs();
+    const auto specs = runtime_.tools->all_specs();
     std::size_t mcp = 0;
+    std::size_t deferred = 0;
     for (const auto& spec : specs) {
       if (spec.name.rfind("mcp__", 0) == 0) {
         ++mcp;
+        if (!runtime_.tools->is_active(spec.name)) {
+          ++deferred;
+        }
       }
     }
     if (mcp > 0) {
       emit_line(paint("[Tools]", c_accent()));
-      emit_line(paint("  " + std::to_string(specs.size() - mcp) + " built-in, " +
-                          std::to_string(mcp) + " MCP",
-                      c_dim()));
+      std::string line = "  " + std::to_string(specs.size() - mcp) + " built-in, " +
+                         std::to_string(mcp) + " MCP";
+      if (deferred > 0) {
+        line += " (" + std::to_string(deferred) + " deferred)";
+      }
+      emit_line(paint(line, c_dim()));
     }
   }
   emit_line("");
@@ -4460,12 +4467,13 @@ void App::submit() {
   }
 
   if (command == "/tools") {
-    emit_line(paint("Enabled tools:", c_accent()));
+    emit_line(paint("Tools:", c_accent()));
     if (runtime_.tools == nullptr || runtime_.tools->size() == 0) {
       emit_line(paint("  (none)", c_dim()));
     } else {
-      for (const auto& spec : runtime_.tools->specs()) {
-        emit_line(paint("  " + spec.name, c_dim()));
+      for (const auto& spec : runtime_.tools->all_specs()) {
+        const bool active = runtime_.tools->is_active(spec.name);
+        emit_line(paint("  " + spec.name + (active ? "" : "  (deferred)"), c_dim()));
       }
     }
     command_handled = true;

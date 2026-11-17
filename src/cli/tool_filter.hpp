@@ -16,6 +16,9 @@ struct ToolFilter {
   std::vector<std::string> exclude;
 
   [[nodiscard]] bool allowed(std::string_view name) const;
+  // 名称是否被 allow 列表显式选中（含 + 前缀）；用于把显式指定的
+  // deferred 工具（如 --tools mcp__x）直接激活。
+  [[nodiscard]] bool explicitly_allowed(std::string_view name) const;
 };
 
 // 拆分逗号列表并 trim；忽略空项。

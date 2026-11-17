@@ -86,6 +86,7 @@ pith --list-sessions
 | `--cache-warming <mode>` | 空闲缓存预热：`off` / `idle`（默认 `idle`） |
 | `--permission-mode <mode>` | 工具权限默认模式：`allow` / `ask` / `deny`（默认 `allow`） |
 | `--sandbox <mode>` | 工作区沙箱：`off` / `workspace`（默认 `off`） |
+| `--no-defer-mcp-tools` | MCP 工具直接声明；默认由 `tool_search` 按需加载 |
 | `--no-thinking` | 关闭思考模式 |
 | `--thinking <level>` | `off/minimal/low/medium/high/xhigh/max`；`minimal/low` 映射 low，`xhigh/max` 映射 max |
 | `--effort <level>` | `--thinking` 的别名，默认 `high` |

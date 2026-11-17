@@ -193,6 +193,12 @@ void test_mcp_stdio() {
   check(echo != nullptr, "mcp: echo 工具");
   check(fail != nullptr, "mcp: fail 工具");
   check(env != nullptr, "mcp: env 工具");
+  check(echo != nullptr && echo->exposure() == pi::agent::ToolExposure::Deferred,
+        "mcp: 工具默认 deferred");
+  check(echo != nullptr && echo->namespace_name() == "mcp__fake", "mcp: 工具命名空间");
+  check(list_resources != nullptr &&
+            list_resources->exposure() == pi::agent::ToolExposure::Direct,
+        "mcp: resource 工具直接声明");
   check(list_resources != nullptr, "mcp: list resources 工具");
   check(list_templates != nullptr, "mcp: resource templates 工具");
   check(read_resource != nullptr, "mcp: read resource 工具");
