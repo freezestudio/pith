@@ -92,7 +92,7 @@ PICPP_STDEXEC_DIR=/path/to/stdexec ./scripts/release.sh
 ./scripts/install.sh --uninstall
 ```
 
-变更记录见 `CHANGELOG.md`。打 tag 触发 Gitea Actions 发布
+变更记录见 `CHANGELOG.md`（当前 `0.1.2`）。打 tag 触发 Gitea Actions 发布
 （`.gitea/workflows/release.yml`，使用 annotated tag 说明作为 Release notes）：
 
 ```bash
