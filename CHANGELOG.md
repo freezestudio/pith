@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `pith doctor [--json] [--strict]`：环境、设置、信任、凭据、模型、MCP、插件、
+  资源的一站式只读体检。
 - `pith plugin doctor [--json] [--strict]`：检查插件签名、哈希、能力与清单问题。
 
 ## 0.1.3 — 2026-11-18

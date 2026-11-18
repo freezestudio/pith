@@ -1,4 +1,5 @@
 #include "cli/args.hpp"
+#include "cli/doctor_cli.hpp"
 #include "auth/auth.hpp"
 #include "cli/mcp_cli.hpp"
 #include "cli/migrate.hpp"
@@ -24,6 +25,9 @@ int main(int argc, char** argv) {
   }
   if (argc > 1 && std::string_view{argv[1]} == "plugin") {
     return pi::cli::run_plugin_command(argc - 1, argv + 1);
+  }
+  if (argc > 1 && std::string_view{argv[1]} == "doctor") {
+    return pi::cli::run_doctor_command(argc - 1, argv + 1);
   }
   if (argc > 1 && (std::string_view{argv[1]} == "sign" ||
                    std::string_view{argv[1]} == "verify")) {

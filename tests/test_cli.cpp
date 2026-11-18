@@ -1,4 +1,5 @@
 #include "cli/args.hpp"
+#include "cli/doctor_cli.hpp"
 #include "cli/sign_cli.hpp"
 #include "config/file_args.hpp"
 #include "cli/migrate.hpp"
@@ -549,6 +550,46 @@ void test_sign_cli() {
         "sign: 缺少可信公钥拒绝");
 }
 
+void test_doctor() {
+  TempDir dir;
+  const auto agent = dir.path / "agent";
+  std::filesystem::create_directories(agent / "sessions");
+  auto report = pi::cli::collect_doctor(dir.path, agent);
+  check(report.errors == 0, "doctor: 空环境无 error");
+  check(report.text.find("[models]") != std::string::npos, "doctor: 模型段");
+  check(report.text.find("summary:") != std::string::npos, "doctor: 汇总");
+  check(report.json["sections"].size() >= 6, "doctor: json 段");
+
+  const auto native = agent / "plugins" / "native-demo" / "pith-plugin.json";
+  std::filesystem::create_directories(native.parent_path());
+  {
+    std::ofstream out(native, std::ios::binary);
+    out << R"({"name":"native-demo","version":"1.0.0","apiVersion":1,"library":"/tmp/libdemo.so","sha256":")"
+        << std::string(64, '0') << "\"}";
+  }
+  report = pi::cli::collect_doctor(dir.path, agent);
+  check(report.errors >= 1, "doctor: native 未签名报错");
+  check(report.text.find("native 插件未通过验签") != std::string::npos,
+        "doctor: native 错误文本");
+
+  const char* old = std::getenv("PITH_AGENT_DIR");
+  std::string saved = old == nullptr ? "" : old;
+  ::setenv("PITH_AGENT_DIR", agent.native().c_str(), 1);
+  std::vector<std::string> doctor_args{"doctor", "--strict"};
+  std::vector<char*> doctor_argv;
+  for (auto& arg : doctor_args) {
+    doctor_argv.push_back(arg.data());
+  }
+  check(pi::cli::run_doctor_command(static_cast<int>(doctor_argv.size()),
+                                    doctor_argv.data()) == 1,
+        "doctor: strict 退出码");
+  if (saved.empty()) {
+    ::unsetenv("PITH_AGENT_DIR");
+  } else {
+    ::setenv("PITH_AGENT_DIR", saved.c_str(), 1);
+  }
+}
+
 void test_migrate() {
   TempDir dir;
   const auto source = dir.path / "pi";
@@ -624,6 +665,7 @@ int main() {
   test_help();
   test_migrate();
   test_sign_cli();
+  test_doctor();
 
   if (g_failures != 0) {
     std::fprintf(stderr, "%d 项失败\n", g_failures);

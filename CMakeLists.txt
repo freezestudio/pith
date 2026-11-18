@@ -318,6 +318,7 @@ add_compile_definitions(PITH_VERSION="${PROJECT_VERSION}")
 pith_add_module(pith_cli STATIC
   SOURCES
     src/cli/args.cpp
+    src/cli/doctor_cli.cpp
     src/cli/mcp_cli.cpp
     src/cli/migrate.cpp
     src/cli/plugin_cli.cpp

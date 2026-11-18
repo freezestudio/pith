@@ -44,6 +44,20 @@ pith --session /tmp/existing.jsonl "继续刚才的任务"
 pith --list-sessions
 ```
 
+### 子命令
+
+```bash
+pith doctor [--json] [--strict]   # 环境/配置/凭据/模型/MCP/插件/资源体检
+pith plugin doctor [--json] [--strict]
+pith plugin keygen/sign/trust
+pith sign <file> --key <key.json> # 发布产物 Ed25519 签名
+pith verify <file> --sig <sig.json> --key <key.json|pub>
+pith auth / mcp / migrate / plugin
+```
+
+`pith doctor` 只做本地检查，不发起网络请求、不修改文件；`--strict` 在有 error
+时退出码为 1，适合 CI/启动前自检。
+
 ## 二、选项
 
 | 选项 | 说明 |
