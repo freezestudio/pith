@@ -60,10 +60,9 @@ jobs:
           fi
           api="$SERVER/api/v1/repos/$REPO"
           auth="Authorization: token $TOKEN"
-          # 用 annotated tag 的说明作为 Release notes。
-          git tag -l --format='%(contents)' "$TAG" > /tmp/release-notes.txt
-          python3 -c 'import json,sys; body=open(sys.argv[2], encoding="utf-8").read(); print(json.dumps({"tag_name": sys.argv[1], "name": sys.argv[1], "body": body, "draft": False, "prerelease": False}, ensure_ascii=False))' \
-            "$TAG" /tmp/release-notes.txt > /tmp/release-payload.json
+          # Release notes 取 CHANGELOG 的对应版本小节（checkout 的 tag 可能不是 annotated）。
+          python3 -c 'import re,sys; tag=sys.argv[1]; ver=tag.lstrip("v"); text=open("CHANGELOG.md", encoding="utf-8").read(); m=re.search(r"^## "+re.escape(ver)+r".*?$(.*?)(?=^## |\Z)", text, re.M|re.S); body=(m.group(1).strip() if m else ""); print(__import__("json").dumps({"tag_name": tag, "name": tag, "body": body, "draft": False, "prerelease": False}, ensure_ascii=False))' \
+            "$TAG" > /tmp/release-payload.json
           code=$(curl -sS -o /tmp/release.json -w '%{http_code}' -X POST \
             -H "$auth" -H 'Content-Type: application/json' --data @/tmp/release-payload.json \
             "$api/releases" || true)

@@ -82,7 +82,13 @@ std::string first_line(std::string_view text) {
     const std::string line =
         trim(text.substr(start, end == std::string_view::npos ? text.size() - start : end - start));
     if (!line.empty()) {
-      return line.size() > 80 ? line.substr(0, 80) + "..." : line;
+      if (line.size() <= 80) {
+        return line;
+      }
+      // 避免 operator+ 在 GCC 14 -O3 下触发 -Warray-bounds 误报。
+      std::string truncated = line.substr(0, 80);
+      truncated += "...";
+      return truncated;
     }
     if (end == std::string_view::npos) {
       break;
