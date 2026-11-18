@@ -17,7 +17,7 @@ jobs:
         run: |
           df -h /tmp || true
           rm -rf "$GITHUB_WORKSPACE/.ci" || true
-          find /tmp -maxdepth 1 \( -name 'pith-ci-*' -o -name 'pith-release-*' -o -name 'pith-dist-*' \) -mmin +10 -exec rm -rf {} + 2>/dev/null || true
+          find /tmp -maxdepth 1 \( -name 'pith-ci-*' -o -name 'pith-release-*' -o -name 'pith-dist-*' \) -mmin +180 -exec rm -rf {} + 2>/dev/null || true
           df -h /tmp || true
       - name: install deps
         run: |
