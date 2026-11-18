@@ -182,6 +182,18 @@ std::optional<std::string> resolve_trusted_key(const std::filesystem::path& key_
                                                const std::string& key_id,
                                                std::string& error) {
   if (!key_file.empty()) {
+    // 支持两种文件：plugin keygen 的 key.json，或仅含 base64 公钥的 .pub。
+    if (auto raw = read_file(key_file)) {
+      std::string text = *raw;
+      while (!text.empty() && (text.back() == '\n' || text.back() == '\r' ||
+                               text.back() == ' ')) {
+        text.pop_back();
+      }
+      if (const auto decoded = base::base64_decode(text);
+          decoded && decoded->size() == 32) {
+        return text;
+      }
+    }
     auto key = plugin::read_key_file(key_file);
     if (!key) {
       error = key.error().message;

@@ -9,6 +9,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <iostream>
 #include <string>
 #include <string_view>
@@ -315,13 +317,25 @@ int run_trust(int argc, char** argv) {
   std::error_code ec;
   if (std::filesystem::is_regular_file(raw, ec)) {
     auto key = plugin::read_key_file(raw);
-    if (!key) {
-      std::fprintf(stderr, "pith: %s\n", key.error().message.c_str());
-      return 1;
-    }
-    public_key = key->public_key;
-    if (key_id.empty()) {
-      key_id = key->key_id;
+    if (key) {
+      public_key = key->public_key;
+      if (key_id.empty()) {
+        key_id = key->key_id;
+      }
+    } else {
+      // 兼容只含 base64 公钥的 .pub 文件。
+      std::ifstream in(raw, std::ios::binary);
+      std::string text{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+      while (!text.empty() && (text.back() == '\n' || text.back() == '\r' ||
+                               text.back() == ' ')) {
+        text.pop_back();
+      }
+      const auto decoded = base::base64_decode(text);
+      if (!decoded || decoded->size() != 32) {
+        std::fprintf(stderr, "pith: %s\n", key.error().message.c_str());
+        return 1;
+      }
+      public_key = text;
     }
   } else {
     public_key = raw;

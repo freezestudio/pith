@@ -527,6 +527,16 @@ void test_sign_cli() {
                        key_path.native()}) == 0,
         "sign: 验签");
 
+  // .pub 文件（仅 base64 公钥）也应可作为可信密钥。
+  const auto pub_path = dir.path / "release.pub";
+  {
+    std::ofstream out(pub_path, std::ios::binary);
+    out << key->public_key << "\n";
+  }
+  check(run_sign_args({"verify", artifact.native(), "--sig", sig.native(), "--key",
+                       pub_path.native()}) == 0,
+        "sign: .pub 公钥验签");
+
   {
     std::ofstream out(artifact, std::ios::binary | std::ios::app);
     out << "tampered";
