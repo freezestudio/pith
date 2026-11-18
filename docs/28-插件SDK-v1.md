@@ -180,6 +180,22 @@ pith: plugin demo: session_before_switch cancel 0.2ms  原因
 - `Manager::recent_hooks()` 保留最近 200 条，供测试/未来 `/plugins` 面板使用。
 - 诊断在 Manager 内无锁外调用：观察者异常不会影响主流程。
 
+### 插件体检
+
+```bash
+pith plugin doctor            # 人读
+pith plugin doctor --json     # 机器可读
+pith plugin doctor --strict   # 有 error 时退出码 1
+```
+
+检查项：
+
+- 清单可解析、插件名不重复（`discover_plugins` 的警告计为 error）。
+- 签名状态（valid/unsigned/unknown-key/invalid/malformed）与 keyId。
+- native 插件必须验签通过且提供 `sha256`。
+- 进程外未签名仅告警；未知密钥/签名无效计为 error。
+- 输出能力、工具列表、库路径与哈希。
+
 ## 六、当前实现
 
 - `include/pith/plugin/plugin_v1.h`：稳定 C ABI。

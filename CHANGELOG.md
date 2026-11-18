@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `pith plugin doctor [--json] [--strict]`：检查插件签名、哈希、能力与清单问题。
+
 ## 0.1.3 — 2026-11-18
 
 ### provider 与可靠性

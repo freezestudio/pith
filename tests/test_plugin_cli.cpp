@@ -88,6 +88,39 @@ int main() {
             pi::plugin::SignatureState::Valid,
         "plugin cli: 签名有效");
 
+  {
+    pi::plugin::PluginDiscovery doc;
+    doc.plugins.push_back(*signed_manifest);
+    int warnings = 0;
+    int errors = 0;
+    const std::string text =
+        pi::cli::format_plugin_doctor(doc, trust, false, warnings, errors);
+    check(warnings == 0 && errors == 0, "plugin cli: doctor 已签名无问题");
+    check(text.find("signature: valid") != std::string::npos, "plugin cli: doctor 签名状态");
+
+    auto plain = *signed_manifest;
+    plain.name = "plain";
+    plain.signature = {};
+    doc.plugins.push_back(plain);
+    const std::string mixed =
+        pi::cli::format_plugin_doctor(doc, trust, false, warnings, errors);
+    check(warnings == 1 && errors == 0, "plugin cli: doctor 未签名进程外仅告警");
+    check(mixed.find("WARN: 进程外插件未签名") != std::string::npos,
+          "plugin cli: doctor 告警文本");
+
+    auto native = plain;
+    native.name = "native";
+    native.command.clear();
+    native.library = "/tmp/native.so";
+    native.sha256 = std::string(64, '0');
+    doc.plugins.push_back(native);
+    const std::string json_text =
+        pi::cli::format_plugin_doctor(doc, trust, true, warnings, errors);
+    check(errors >= 1, "plugin cli: doctor native 未签名报错");
+    check(json_text.find("\"native\": true") != std::string::npos,
+          "plugin cli: doctor json native");
+  }
+
   if (std::system("git --version >/dev/null 2>&1") == 0) {
     const auto repo = root / "repo";
     std::filesystem::create_directories(repo);

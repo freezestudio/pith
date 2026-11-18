@@ -11,6 +11,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <map>
 #include <iostream>
 #include <string>
 #include <string_view>
@@ -366,6 +367,8 @@ void print_usage() {
                "                                     签名插件清单\n"
                "  pith plugin trust <key.json|base64> [--key-id <id>]\n"
                "                                     信任签名公钥\n"
+               "  pith plugin doctor [--json] [--strict]\n"
+               "                                     插件体检（签名/哈希/清单）\n"
                "  pith plugin --help                 显示帮助\n";
 }
 
@@ -445,6 +448,175 @@ std::string format_plugin_list(const plugin::PluginDiscovery& discovery, bool js
   return out;
 }
 
+namespace {
+
+struct DoctorProblem {
+  bool error = false;
+  std::string message;
+};
+
+} // namespace
+
+std::string format_plugin_doctor(const plugin::PluginDiscovery& discovery,
+                                 const plugin::TrustStore& trust, bool json, int& warnings,
+                                 int& errors) {
+  warnings = 0;
+  errors = 0;
+  std::vector<std::vector<DoctorProblem>> problems;
+  problems.reserve(discovery.plugins.size());
+  std::size_t native_count = 0;
+  std::map<std::string, std::size_t> names;
+
+  for (const auto& manifest : discovery.plugins) {
+    ++names[manifest.name];
+    std::vector<DoctorProblem> issues;
+    const bool native = !manifest.library.empty();
+    if (native) {
+      ++native_count;
+    }
+    const auto check = plugin::check_signature(manifest, trust);
+    if (native && manifest.sha256.empty()) {
+      issues.push_back(DoctorProblem{true, "native 插件缺少 sha256"});
+    }
+    if (native && check.state != plugin::SignatureState::Valid) {
+      issues.push_back(DoctorProblem{true, "native 插件未通过签名校验: " + check.message});
+    } else if (!native && check.state == plugin::SignatureState::Unsigned) {
+      issues.push_back(DoctorProblem{false, "进程外插件未签名"});
+    } else if (check.state == plugin::SignatureState::UnknownKey ||
+               check.state == plugin::SignatureState::Invalid ||
+               check.state == plugin::SignatureState::Malformed) {
+      issues.push_back(DoctorProblem{true, check.message});
+    }
+    for (const auto& issue : issues) {
+      if (issue.error) {
+        ++errors;
+      } else {
+        ++warnings;
+      }
+    }
+    problems.push_back(std::move(issues));
+  }
+  for (const auto& [name, count] : names) {
+    if (count > 1) {
+      ++errors;
+      for (std::size_t i = 0; i < discovery.plugins.size(); ++i) {
+        if (discovery.plugins[i].name == name) {
+          problems[i].push_back(DoctorProblem{true, "插件名重复: " + name});
+        }
+      }
+    }
+  }
+
+  if (json) {
+    Json plugins = Json::array();
+    for (std::size_t i = 0; i < discovery.plugins.size(); ++i) {
+      const auto& manifest = discovery.plugins[i];
+      const auto check = plugin::check_signature(manifest, trust);
+      Json issues = Json::array();
+      for (const auto& issue : problems[i]) {
+        issues.push_back(Json{{"level", issue.error ? "error" : "warning"},
+                              {"message", issue.message}});
+      }
+      Json tools = Json::array();
+      for (const auto& tool : manifest.tools) {
+        tools.push_back(tool.name);
+      }
+      plugins.push_back(Json{
+          {"name", manifest.name},
+          {"version", manifest.version},
+          {"native", !manifest.library.empty()},
+          {"source", manifest.source.native()},
+          {"library", manifest.library.native()},
+          {"command", manifest.command},
+          {"sha256", manifest.sha256},
+          {"capabilities", manifest.capabilities},
+          {"tools", std::move(tools)},
+          {"signature", Json{{"state", plugin::to_string(check.state)},
+                             {"keyId", check.key_id},
+                             {"message", check.message}}},
+          {"problems", std::move(issues)}});
+    }
+    Json out{{"plugins", std::move(plugins)},
+             {"nativeCount", native_count},
+             {"trustKeys", trust.keys().size()},
+             {"warnings", warnings},
+             {"errors", errors}};
+    if (!discovery.warnings.empty()) {
+      out["discoveryWarnings"] = discovery.warnings;
+    }
+    return out.dump(2) + "\n";
+  }
+
+  std::string out;
+  out += "plugins: " + std::to_string(discovery.plugins.size()) + "（native " +
+         std::to_string(native_count) + " / process " +
+         std::to_string(discovery.plugins.size() - native_count) + "）\n";
+  out += "trust keys: " + std::to_string(trust.keys().size()) + "\n";
+  for (const auto& warning : discovery.warnings) {
+    out += "error: " + warning + "\n";
+  }
+  for (std::size_t i = 0; i < discovery.plugins.size(); ++i) {
+    const auto& manifest = discovery.plugins[i];
+    const auto check = plugin::check_signature(manifest, trust);
+    out += "\n" + manifest.name + " " + manifest.version +
+           (manifest.library.empty() ? " [process]" : " [native]") + "\n";
+    out += "  source: " + manifest.source.native() + "\n";
+    if (!manifest.command.empty()) {
+      out += "  command: " + manifest.command + "\n";
+    }
+    if (!manifest.library.empty()) {
+      out += "  library: " + manifest.library.native() + "\n";
+    }
+    if (!manifest.sha256.empty()) {
+      out += "  sha256: " + manifest.sha256 + "\n";
+    }
+    if (!manifest.capabilities.empty()) {
+      std::string capabilities;
+      for (const auto& capability : manifest.capabilities) {
+        if (!capabilities.empty()) {
+          capabilities += ",";
+        }
+        capabilities += capability;
+      }
+      out += "  capabilities: " + capabilities + "\n";
+    }
+    if (!manifest.tools.empty()) {
+      out += "  tools: ";
+      for (std::size_t t = 0; t < manifest.tools.size(); ++t) {
+        if (t != 0) {
+          out += ", ";
+        }
+        out += manifest.tools[t].name;
+      }
+      out += "\n";
+    }
+    out += "  signature: ";
+    out += plugin::to_string(check.state);
+    if (!check.key_id.empty()) {
+      out += " (" + check.key_id + ")";
+    }
+    out += "\n";
+    for (const auto& issue : problems[i]) {
+      out += std::string{"  "} + (issue.error ? "ERROR" : "WARN") + ": " + issue.message + "\n";
+    }
+  }
+  out += "\nsummary: " + std::to_string(errors) + " error(s), " + std::to_string(warnings) +
+         " warning(s)\n";
+  return out;
+}
+
+int run_doctor(bool json, bool strict) {
+  const auto agent_dir = config::default_agent_dir();
+  const auto project_dir = std::filesystem::current_path() / ".pith";
+  const auto discovery = plugin::discover_plugins(agent_dir, project_dir, true, {}, true);
+  std::vector<std::string> warnings;
+  const auto trust = plugin::TrustStore::load(agent_dir, project_dir, true, warnings);
+  int doctor_warnings = 0;
+  int doctor_errors = 0;
+  std::cout << format_plugin_doctor(discovery, trust, json, doctor_warnings, doctor_errors);
+  return strict && doctor_errors > 0 ? 1 : 0;
+}
+
 int run_plugin_command(int argc, char** argv) {
   if (argc < 2) {
     print_usage();
@@ -482,6 +654,22 @@ int run_plugin_command(int argc, char** argv) {
   }
   if (command == "trust") {
     return run_trust(argc, argv);
+  }
+  if (command == "doctor") {
+    bool json = false;
+    bool strict = false;
+    for (int i = 2; i < argc; ++i) {
+      const std::string arg = argv[i];
+      if (arg == "--json") {
+        json = true;
+      } else if (arg == "--strict") {
+        strict = true;
+      } else {
+        std::fprintf(stderr, "pith: 未知参数: %s\n", arg.c_str());
+        return 2;
+      }
+    }
+    return run_doctor(json, strict);
   }
   std::fprintf(stderr, "pith: 未知 plugin 子命令: %s\n", command.c_str());
   print_usage();
