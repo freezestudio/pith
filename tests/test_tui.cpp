@@ -4,6 +4,9 @@
 #include "tui/transcript_model.hpp"
 #include "tui/pickers.hpp"
 #include "tui/app_helpers.hpp"
+#include "frontend/tui/plugin_panel.hpp"
+#include "plugin/manifest.hpp"
+#include "plugin/signature.hpp"
 #include "tui/clipboard.hpp"
 #include "tui/completion.hpp"
 #include "tui/component.hpp"
@@ -1151,7 +1154,64 @@ void test_app_helpers() {
   check(pi::tui::detail::provider_effort("xhigh") == "max", "helpers: effort 映射");
 }
 
+void test_plugin_panel() {
+  pi::plugin::PluginDiscovery discovery;
+  pi::plugin::PluginManifest manifest;
+  manifest.name = "demo";
+  manifest.version = "1.0.0";
+  manifest.command = "demo";
+  manifest.capabilities = {"tool"};
+  manifest.tools.push_back(pi::plugin::PluginToolSpec{"echo", "Echo", pi::Json::object()});
+  discovery.plugins.push_back(manifest);
+
+  pi::plugin::TrustStore trust;
+  std::vector<pi::plugin::PluginHookRecord> hooks;
+  hooks.push_back(pi::plugin::PluginHookRecord{"tool_call", "demo", "rewrite",
+                                               {"arguments"}, "echo", 4200});
+  auto lines = pi::tui::build_plugin_panel(discovery, trust, hooks);
+  bool header = false;
+  bool unsigned_warn = false;
+  bool meta = false;
+  bool hook_line = false;
+  for (const auto& line : lines) {
+    if (line.text.find("插件（1）") != std::string::npos) {
+      header = line.tone == pi::tui::PanelTone::Accent;
+    }
+    if (line.text.find("signature=unsigned") != std::string::npos) {
+      unsigned_warn = line.tone == pi::tui::PanelTone::Warning;
+    }
+    if (line.text.find("capabilities=tool") != std::string::npos &&
+        line.text.find("tools=echo") != std::string::npos) {
+      meta = line.tone == pi::tui::PanelTone::Dim;
+    }
+    if (line.text.find("tool_call demo rewrite [arguments]") != std::string::npos &&
+        line.text.find("4ms") != std::string::npos) {
+      hook_line = true;
+    }
+  }
+  check(header && unsigned_warn && meta && hook_line, "panel: 基础渲染");
+
+  discovery.plugins.front().command.clear();
+  discovery.plugins.front().library = "/tmp/demo.so";
+  discovery.plugins.front().sha256 = std::string(64, '0');
+  discovery.warnings.push_back("bad manifest");
+  lines = pi::tui::build_plugin_panel(discovery, trust, {});
+  bool native_error = false;
+  bool warning_error = false;
+  for (const auto& line : lines) {
+    if (line.text.find("[native]") != std::string::npos &&
+        line.text.find("signature=unsigned") != std::string::npos) {
+      native_error = line.tone == pi::tui::PanelTone::Error;
+    }
+    if (line.text.find("error: bad manifest") != std::string::npos) {
+      warning_error = line.tone == pi::tui::PanelTone::Error;
+    }
+  }
+  check(native_error && warning_error, "panel: native 未签名与清单错误");
+}
+
 int main() {
+  test_plugin_panel();
   test_picker_manager();
   test_tool_view();
   test_transcript_model();

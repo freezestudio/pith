@@ -29,7 +29,7 @@ allowed[extension]="extension base protocol tool_api tools"
 allowed[runtime]="runtime auth base config agent context extension mcp plugin protocol provider session tools"
 allowed[rpc]="rpc base config agent context protocol provider runtime session"
 allowed[tui]="tui base config context protocol provider session"
-allowed[frontend_tui]="frontend_tui tui base config auth agent context protocol provider runtime session tool_api"
+allowed[frontend_tui]="frontend_tui tui base config auth agent context plugin protocol provider runtime session tool_api"
 allowed[cli]="cli async auth base config agent context mcp plugin protocol provider rpc runtime session tui frontend_tui"
 
 known="base|async|session|config|protocol|auth|provider|plugin|tool_api|tools|context|agent|mcp|extension|runtime|rpc|tui|frontend_tui|cli"

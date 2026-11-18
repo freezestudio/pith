@@ -206,6 +206,7 @@ std::vector<CompletionItem> builtin_commands() {
       {"/tools", "/tools", "List enabled tools", false},
       {"/image", "/image", "<path> — Attach an image", false},
       {"/settings", "/settings", "Open settings menu", false},
+      {"/plugins", "/plugins", "Show plugins, signatures and recent hooks", false},
       {"/scoped-models", "/scoped-models", "Enable/disable models for Ctrl+P cycling", false},
       {"/reload", "/reload", "Reload keybindings, theme, models and resources", false},
       {"/trust", "/trust", "Trust project-local .pith/AGENTS resources", false},

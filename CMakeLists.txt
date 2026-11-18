@@ -298,6 +298,7 @@ pith_add_module(pith_frontend_tui STATIC
     src/frontend/tui/app_mouse.cpp
     src/frontend/tui/app_pickers.cpp
     src/frontend/tui/app_plugin_ui.cpp
+    src/frontend/tui/plugin_panel.cpp
     src/frontend/tui/run.cpp
   DEPS
     pith_agent
@@ -305,6 +306,7 @@ pith_add_module(pith_frontend_tui STATIC
     pith_base
     pith_config
     pith_context
+    pith_plugin
     pith_protocol
     pith_runtime
     pith_session

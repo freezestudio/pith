@@ -203,6 +203,7 @@ private:
   void move_scoped_models(int delta);
   void toggle_scoped_model();
   void save_scoped_models();
+  void show_plugins();
   void open_login();
   void move_login(int delta);
   void begin_login_key();

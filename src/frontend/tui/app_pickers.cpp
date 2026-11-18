@@ -1,4 +1,7 @@
 #include "frontend/tui/app.hpp"
+#include "frontend/tui/plugin_panel.hpp"
+#include "plugin/manifest.hpp"
+#include "plugin/signature.hpp"
 #include "tui/app_helpers.hpp"
 
 #include "tui/app_helpers.hpp"
@@ -666,6 +669,45 @@ void App::save_scoped_models() {
                     c_success()));
   }
   pickers_.scoped_models.active = false;
+  ensure_blank_line();
+  draw_footer();
+}
+
+void App::show_plugins() {
+  std::vector<std::string> warnings;
+  const auto discovery = plugin::discover_plugins(runtime_.agent_dir, runtime_.project_dir,
+                                                  runtime_.project_trusted, {}, true);
+  const auto trust = plugin::TrustStore::load(runtime_.agent_dir, runtime_.project_dir,
+                                              runtime_.project_trusted, warnings);
+  std::vector<plugin::PluginHookRecord> hooks;
+  if (runtime_.plugins) {
+    hooks = runtime_.plugins->recent_hooks();
+  }
+  const auto lines = build_plugin_panel(discovery, trust, hooks);
+  for (const auto& line : lines) {
+    const char* color = nullptr;
+    switch (line.tone) {
+      case PanelTone::Accent:
+        color = c_accent();
+        break;
+      case PanelTone::Dim:
+        color = c_dim();
+        break;
+      case PanelTone::Success:
+        color = c_success();
+        break;
+      case PanelTone::Warning:
+        color = c_warning();
+        break;
+      case PanelTone::Error:
+        color = c_error();
+        break;
+      case PanelTone::Normal:
+        break;
+    }
+    emit_line(color == nullptr ? line.text : paint(line.text, color));
+  }
+  emit_line(paint("提示: --plugin-debug 可在 stderr 查看钩子诊断", c_dim()));
   ensure_blank_line();
   draw_footer();
 }

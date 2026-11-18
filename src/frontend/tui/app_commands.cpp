@@ -350,6 +350,11 @@ bool App::handle_slash_command(const std::string& command) {
     return true;
   }
 
+  if (command == "/plugins") {
+    show_plugins();
+    return true;
+  }
+
   if (command == "/login" || command.rfind("/login ", 0) == 0) {
     const std::string provider = command.size() > 6 ? trim_copy(command.substr(6)) : std::string{};
     if (provider.empty()) {

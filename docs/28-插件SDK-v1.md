@@ -188,6 +188,9 @@ pith plugin doctor --json     # 机器可读
 pith plugin doctor --strict   # 有 error 时退出码 1
 ```
 
+TUI 里可用 `/plugins` 查看同一套状态（签名、能力、工具与最近钩子记录）；
+需要逐条诊断信息时用 `--plugin-debug`。
+
 检查项：
 
 - 清单可解析、插件名不重复（`discover_plugins` 的警告计为 error）。
