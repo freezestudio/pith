@@ -1,10 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.1.4 — 2026-11-18
 
 - `pith doctor [--json] [--strict]`：环境、设置、信任、凭据、模型、MCP、插件、
   资源的一站式只读体检。
 - `pith plugin doctor [--json] [--strict]`：检查插件签名、哈希、能力与清单问题。
+- `pith sign/verify` 与 `pith plugin trust` 支持只含 base64 公钥的 `.pub` 文件。
+- 发布 workflow 增加“下载资产 → sha256 → 验签 → 解压运行”自检。
 
 ## 0.1.3 — 2026-11-18
 

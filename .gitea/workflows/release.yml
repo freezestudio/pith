@@ -47,6 +47,9 @@ jobs:
             export CXX="$(command -v g++-13)"
           fi
           ./scripts/release.sh
+          # 保留一份二进制给发布后自检使用（构建目录随后清理）。
+          mkdir -p "${PITH_DIST}-bin"
+          cp "$PICPP_RELEASE_BUILD_DIR/pith" "${PITH_DIST}-bin/pith"
           ls -lh "$PICPP_DIST_DIR"
       - name: publish release assets
         env:
@@ -82,3 +85,33 @@ jobs:
           done
           rm -rf "$PITH_DIST"
           echo "release $TAG 已发布"
+      - name: verify release assets
+        env:
+          TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          TAG: ${{ github.ref_name }}
+          SERVER: ${{ github.server_url }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if [ -z "${TOKEN:-}" ]; then
+            echo "未配置 RELEASE_TOKEN，跳过发布后自检"
+            exit 0
+          fi
+          version="${TAG#v}"
+          name="pith-${version}-linux-x86_64.tar.gz"
+          work=/tmp/pith-verify-${version}
+          rm -rf "$work"
+          mkdir -p "$work"
+          cd "$work"
+          base="$SERVER/$REPO/releases/download/$TAG"
+          for file in "$name" "$name.sha256" "$name.sig.json"; do
+            curl -fsSL -H "Authorization: token $TOKEN" -o "$file" "$base/$file"
+          done
+          sha256sum -c "$name.sha256"
+          "${PITH_DIST}-bin/pith" verify "$name" --sig "$name.sig.json" \
+            --key "$GITHUB_WORKSPACE/release/pith-release.pub"
+          tar -xzf "$name"
+          "./pith-${version}-linux-x86_64/pith" --version
+          "./pith-${version}-linux-x86_64/pith" --selftest >/dev/null
+          echo "release $TAG 自检通过"
+          rm -rf "$work" "${PITH_DIST}-bin"
