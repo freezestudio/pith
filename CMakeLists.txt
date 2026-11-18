@@ -124,6 +124,7 @@ pith_add_module(pith_provider STATIC
     src/provider/models.cpp
     src/provider/openai.cpp
     src/provider/relay.cpp
+    src/provider/request_json.cpp
     src/provider/responses.cpp
   DEPS
     pith_base

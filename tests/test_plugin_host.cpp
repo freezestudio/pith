@@ -1,8 +1,11 @@
 #include "plugin/host.hpp"
 
+#include "runtime/runtime.hpp"
+
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <string>
 #include <vector>
 
@@ -67,6 +70,11 @@ int main() {
   const auto event = manager->tools()[1]->execute(pi::agent::Json::object(), context);
   check(!event.is_error && event.text.find("tool_call") != std::string::npos,
         "plugin host: 事件转发");
+  manager->notify("session_shutdown", pi::agent::Json{{"session", "s.jsonl"}});
+  const auto shutdown_event = manager->tools()[1]->execute(pi::agent::Json::object(), context);
+  check(!shutdown_event.is_error &&
+            shutdown_event.text.find("session_shutdown") != std::string::npos,
+        "plugin host: session_shutdown 转发");
   const auto blocked = manager->intercept_tool("blocked", pi::agent::Json::object());
   check(!blocked && blocked.error().message.find("blocked") != std::string::npos,
         "plugin host: 拦截拒绝");
@@ -84,6 +92,16 @@ int main() {
   check(rewritten_session.allow &&
             rewritten_session.payload.value("seed", "") == "from-plugin",
         "plugin host: 会话事件载荷改写");
+
+  const auto provider_payload = manager->intercept_provider_request(
+      pi::agent::Json{{"system", "REWRITE me"}, {"model", "m"}});
+  check(provider_payload.value("system", "") == "rewritten by fake plugin",
+        "plugin host: provider 请求改写");
+  check(provider_payload.value("model", "") == "m",
+        "plugin host: provider 请求保留其他字段");
+  const auto untouched = manager->intercept_provider_request(
+      pi::agent::Json{{"system", "keep"}});
+  check(untouched.value("system", "") == "keep", "plugin host: provider 请求默认不改");
   const auto rewritten =
       manager->intercept_tool("echo", pi::agent::Json{{"text", "rewrite"}});
   check(rewritten && rewritten->value("text", "") == "rewritten",
@@ -101,6 +119,29 @@ int main() {
   auto disabled = pi::plugin::Manager::start(dir.path, {}, false, {}, false, warnings);
   check(disabled->tools().empty(), "plugin host: 禁用");
   disabled->stop();
+
+  // Runtime 析构应发送 session_shutdown。
+  {
+    const auto log = dir.path / "lifecycle.log";
+    ::setenv("PITH_FAKE_EVENT_LOG", log.native().c_str(), 1);
+    {
+      pi::runtime::Runtime runtime;
+      runtime.cwd = dir.path;
+      runtime.session_path = dir.path / "s.jsonl";
+      std::vector<std::string> runtime_warnings;
+      // cwd 作为 workspace 沙箱根，允许插件写 lifecycle.log。
+      runtime.plugins =
+          pi::plugin::Manager::start(dir.path, {}, false, {}, true, runtime_warnings, dir.path);
+      check(runtime.plugins != nullptr && !runtime.plugins->tools().empty(),
+            "plugin host: runtime 加载插件");
+    }
+    ::unsetenv("PITH_FAKE_EVENT_LOG");
+    std::ifstream in(log);
+    const std::string events{std::istreambuf_iterator<char>(in),
+                             std::istreambuf_iterator<char>()};
+    check(events.find("session_shutdown") != std::string::npos,
+          "plugin host: runtime 发送 session_shutdown");
+  }
 
   if (g_failures != 0) {
     std::fprintf(stderr, "%d 项失败\n", g_failures);

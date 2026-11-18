@@ -4,6 +4,7 @@
 #include "provider/google.hpp"
 #include "provider/openai.hpp"
 #include "provider/relay.hpp"
+#include "provider/request_json.hpp"
 #include "provider/responses.hpp"
 #include "provider/types.hpp"
 
@@ -1093,6 +1094,52 @@ void test_live() {
 
 } // namespace
 
+void test_request_json() {
+  pi::provider::ChatRequest request;
+  request.provider = "deepseek";
+  request.model = "deepseek-flash";
+  request.system = "sys";
+  request.messages.push_back(pi::Json{{"role", "user"}, {"content", "hi"}});
+  request.tools.push_back(pi::ToolSpec{"probe", "desc", pi::Json{{"type", "object"}}});
+  request.thinking = true;
+  request.effort = "max";
+  request.max_tokens = 2048;
+  request.temperature = 0.5;
+  request.cache_retention = pi::provider::CacheRetention::Long;
+
+  const pi::Json payload = pi::provider::chat_request_to_json(request);
+  check(payload.value("provider", "") == "deepseek", "request_json: provider");
+  check(payload.value("model", "") == "deepseek-flash", "request_json: model");
+  check(payload.value("system", "") == "sys", "request_json: system");
+  check(payload["messages"].size() == 1, "request_json: messages");
+  check(payload["tools"].size() == 1 &&
+            payload["tools"][0].value("name", "") == "probe",
+        "request_json: tools");
+  check(payload.value("maxTokens", 0) == 2048, "request_json: maxTokens");
+  check(payload.value("cacheRetention", "") == "long", "request_json: cache");
+
+  pi::provider::ChatRequest roundtrip;
+  pi::provider::apply_chat_request_json(payload, roundtrip);
+  check(roundtrip.system == "sys" && roundtrip.messages.size() == 1 &&
+            roundtrip.tools.size() == 1,
+        "request_json: 往返文本");
+  check(roundtrip.thinking && roundtrip.effort == "max", "request_json: 往返 thinking");
+  check(roundtrip.max_tokens == 2048, "request_json: 往返 maxTokens");
+  check(roundtrip.temperature.has_value() && *roundtrip.temperature == 0.5,
+        "request_json: 往返 temperature");
+  check(roundtrip.cache_retention == pi::provider::CacheRetention::Long,
+        "request_json: 往返 cache");
+
+  pi::Json patch{{"system", "patched"},
+                 {"thinking", false},
+                 {"temperature", nullptr},
+                 {"maxTokens", "bad"}};
+  pi::provider::apply_chat_request_json(patch, roundtrip);
+  check(roundtrip.system == "patched" && !roundtrip.thinking, "request_json: 局部修改");
+  check(!roundtrip.temperature.has_value(), "request_json: 清除 temperature");
+  check(roundtrip.max_tokens == 2048, "request_json: 非法字段保持原值");
+}
+
 int main() {
   test_openai_parser();
   test_cost_helpers();
@@ -1109,6 +1156,7 @@ int main() {
   test_tool_result_images();
   test_new_providers_http();
   test_relay_provider();
+  test_request_json();
   test_azure_http();
   test_bedrock_http();
   test_retry_helpers();

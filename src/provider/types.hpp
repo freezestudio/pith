@@ -86,6 +86,9 @@ struct StreamEvent {
 using EventCallback = std::function<void(const StreamEvent&)>;
 
 struct ChatRequest {
+  // 元数据：不参与协议编码，仅供事件钩子/日志识别当前模型。
+  std::string provider;
+  std::string model;
   std::string system;
   // pi 会话里的 message 对象（role/content/toolCallId/...）。
   std::vector<Json> messages;

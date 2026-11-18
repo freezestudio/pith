@@ -103,6 +103,8 @@ public:
   // 拦截会话前置事件；allow=false 时调用方应取消操作。
   [[nodiscard]] SessionEventResult intercept_session_event(std::string_view event,
                                                            const Json& payload);
+  // provider 请求前置钩子：插件返回的 payload 会合并回请求。
+  [[nodiscard]] Json intercept_provider_request(const Json& payload);
   // 设置所有插件的 UI handler。
   void set_ui_handler(UiHandler handler);
   // 询问插件是否允许/修改工具参数；无插件返回原参数。

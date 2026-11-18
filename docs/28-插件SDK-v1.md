@@ -130,6 +130,8 @@ pith plugin list                                       # 显示 signature: valid
 - 工具：`tool/execute` 请求 → `{output, isError, details}`；
 - 事件：`event` 通知（`tool_call` / `tool_result` / `turn_end` / `session_start` …）；
 - 会话前置拦截：`session_before` 请求 → `{allow|cancel, reason, payload}`；
+- provider 请求改写：`before_provider_request` 请求 → `{payload}`；
+- 生命周期结束：`session_shutdown` 通知（会话文件、cwd）；
 - UI：`ui/request` ↔ `ui/response`；
 - 超时、stderr 转发、崩溃隔离、重启策略。
 
@@ -174,6 +176,13 @@ pith plugin list                                       # 显示 signature: valid
 - 会话生命周期事件：`session_before_new/fork/clone/switch/tree/compact` 与
   `session_new/fork/clone/switch/tree`；RPC 通过 SessionControl.notify，
   TUI 在 `/new` `/fork` `/tree` `/compact` 与 resume 路径发送。
+- provider 请求钩子：`AgentOptions::before_provider_request` +
+  `Manager::intercept_provider_request`。载荷字段：`provider`/`model`/`system`/
+  `messages`/`tools`/`thinking`/`effort`/`maxTokens`/`temperature`/
+  `cacheRetention`；插件返回 `{payload}` 整体替换，未实现/超时保持原请求。
+  仅进程外插件可改写；native 插件通过 `on_event` 观察。
+- 会话结束：`Runtime` 析构时发送 `session_shutdown`；停止插件时先等待
+  子进程自行退出（200ms），超时才 SIGTERM，避免丢失最后的通知。
 - 会话拦截：`Manager::intercept_session_event`；进程外插件通过 `session_before`
   请求返回 `{allow:false, reason}` 取消，或返回 `{payload}` 改写（如
   `switch` 的 `path`、`tree` 的 `targetId`、`compact` 的 `instructions`）。

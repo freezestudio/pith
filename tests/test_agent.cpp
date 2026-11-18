@@ -217,6 +217,39 @@ void test_single_turn() {
   check(reloaded.size() == 2, "single: 持久化");
 }
 
+void test_before_provider_request() {
+  TempDir dir;
+  auto session = pi::session::Session::create(dir.path / "hook.jsonl", "/tmp");
+  ToolRegistry tools;
+  tools.add(std::make_shared<MockTool>("probe"));
+  MockProvider provider;
+  provider.handler = [](const ChatRequest&, const std::atomic_bool*) { return text_reply("ok"); };
+
+  AgentOptions options;
+  options.system = "原始提示";
+  options.provider = "deepseek";
+  options.model = "deepseek-flash";
+  std::string seen_provider;
+  std::string seen_model;
+  options.before_provider_request = [&](pi::provider::ChatRequest& request) {
+    seen_provider = request.provider;
+    seen_model = request.model;
+    request.system += " [plugin]";
+    request.max_tokens = 1234;
+    request.tools.clear();
+  };
+  AgentLoop loop(provider, session, tools, options);
+  const auto result = loop.run("hi", {});
+  check(result.completed, "before_provider_request: 完成");
+  check(seen_provider == "deepseek" && seen_model == "deepseek-flash",
+        "before_provider_request: 元数据");
+  check(provider.requests.size() == 1, "before_provider_request: 一次请求");
+  check(provider.requests[0].system == "原始提示 [plugin]",
+        "before_provider_request: 修改 system");
+  check(provider.requests[0].max_tokens == 1234, "before_provider_request: 修改 maxTokens");
+  check(provider.requests[0].tools.empty(), "before_provider_request: 修改 tools");
+}
+
 void test_intercept_tool() {
   TempDir dir;
   auto session = pi::session::Session::create(dir.path / "intercept.jsonl", "/tmp");
@@ -1465,6 +1498,7 @@ void test_live_agent() {
 
 int main() {
   test_single_turn();
+  test_before_provider_request();
   test_event_observer();
   test_intercept_tool();
   test_tool_round_trip();

@@ -313,9 +313,24 @@ void PluginProcess::stop() {
     to_child_ = -1;
   }
   if (pid_ > 0) {
-    ::kill(pid_, SIGTERM);
+    // 先给插件时间处理 shutdown 与之前的通知（如 session_shutdown），再强制终止。
     int status = 0;
-    ::waitpid(pid_, &status, 0);
+    bool exited = false;
+    for (int i = 0; i < 20; ++i) {
+      const pid_t reaped = ::waitpid(pid_, &status, WNOHANG);
+      if (reaped == pid_) {
+        exited = true;
+        break;
+      }
+      if (reaped < 0) {
+        break;
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    if (!exited) {
+      ::kill(pid_, SIGTERM);
+      ::waitpid(pid_, &status, 0);
+    }
     pid_ = -1;
   }
   if (from_child_ >= 0) {
@@ -452,6 +467,29 @@ SessionEventResult Manager::intercept_session_event(std::string_view event, cons
     }
   }
   return result;
+}
+
+Json Manager::intercept_provider_request(const Json& payload) {
+  Json current = payload;
+  for (auto& process : processes_) {
+    if (!has_capability(process->manifest(), "event")) {
+      continue;
+    }
+    auto response =
+        process->request("before_provider_request", Json{{"payload", current}}, 2000);
+    // 未实现/超时/报错：保持原请求，避免坏插件阻断对话。
+    if (!response) {
+      continue;
+    }
+    if (const auto it = response->find("payload");
+        it != response->end() && it->is_object()) {
+      current = *it;
+    }
+  }
+  for (auto& native : natives_) {
+    native->dispatch_event("before_provider_request", current);
+  }
+  return current;
 }
 
 Result<Json> Manager::intercept_tool(std::string_view tool, const Json& arguments) {

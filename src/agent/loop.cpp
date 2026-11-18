@@ -250,6 +250,8 @@ bool AgentLoop::maybe_compact_threshold(const AgentEventCallback& on_event) {
 
 provider::ChatRequest AgentLoop::build_request() const {
   provider::ChatRequest request;
+  request.provider = options_.provider;
+  request.model = options_.model;
   request.system = options_.system;
   request.thinking = options_.thinking;
   request.effort = options_.effort;
@@ -425,7 +427,10 @@ RunResult AgentLoop::run_loop(const AgentEventCallback& on_event) {
       emit(on_event, event);
     }
 
-    const provider::ChatRequest request = build_request();
+    provider::ChatRequest request = build_request();
+    if (options_.before_provider_request) {
+      options_.before_provider_request(request);
+    }
     cached_context_tokens_.store(
         context::estimate_context_tokens(request.messages, request.system, request.tools).tokens,
         std::memory_order_relaxed);

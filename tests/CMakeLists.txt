@@ -99,7 +99,7 @@ add_executable(fake_plugin fake_plugin.cpp)
 target_link_libraries(fake_plugin PRIVATE pith_base)
 
 add_executable(test_plugin_host test_plugin_host.cpp)
-target_link_libraries(test_plugin_host PRIVATE pith_plugin)
+target_link_libraries(test_plugin_host PRIVATE pith_plugin pith_runtime)
 target_compile_definitions(test_plugin_host PRIVATE FAKE_PLUGIN_PATH="$<TARGET_FILE:fake_plugin>")
 add_dependencies(test_plugin_host fake_plugin)
 add_test(NAME plugin_host COMMAND test_plugin_host)

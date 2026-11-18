@@ -84,6 +84,9 @@ struct AgentOptions {
   tool::SandboxConfig sandbox;
   // 当前模型是否支持图片输入。
   bool supports_images = false;
+  // 元数据：当前 provider/model，供 before_provider_request 等钩子使用。
+  std::string provider;
+  std::string model;
   // 当前模型单价（USD / 百万 token）；用于写入 assistant usage.cost。
   provider::CostRates cost_rates;
   // prompt cache：请求级保留档位、TTL 与空闲预热策略。
@@ -110,6 +113,8 @@ struct AgentOptions {
       after_tool;
   // 工具集合（active set）变化后回调；由 CLI 用于写入会话 system 补丁。
   std::function<void()> on_tools_changed;
+  // 发送 provider 请求前的可修改钩子（插件 before_provider_request）。
+  std::function<void(provider::ChatRequest&)> before_provider_request;
   // 全局事件观察者（插件/遥测）；不替代调用方传入的事件回调。
   std::function<void(const AgentEvent&)> on_event;
 };

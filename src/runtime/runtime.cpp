@@ -8,6 +8,7 @@
 #include "context/transcript.hpp"
 #include "extension/extension.hpp"
 #include "plugin/host.hpp"
+#include "provider/request_json.hpp"
 #include "tool/tool_search.hpp"
 
 #include <cstdio>
@@ -700,6 +701,8 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
                                      : agent::ToolExecutionMode::Parallel;
   agent_options.cwd = runtime.cwd;
   agent_options.supports_images = runtime.model.image_input;
+  agent_options.provider = runtime.model.provider;
+  agent_options.model = runtime.model.id;
   agent_options.cost_rates =
       provider::CostRates{runtime.model.cost_input, runtime.model.cost_output,
                           runtime.model.cost_cache_read, runtime.model.cost_cache_write};
@@ -814,6 +817,14 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
   }
   runtime.agent_options = std::move(agent_options);
   if (runtime.plugins) {
+    auto plugins = runtime.plugins;
+    runtime.agent_options.before_provider_request = [plugins](provider::ChatRequest& request) {
+      const provider::Json payload = provider::chat_request_to_json(request);
+      const provider::Json updated = plugins->intercept_provider_request(payload);
+      provider::apply_chat_request_json(updated, request);
+    };
+  }
+  if (runtime.plugins) {
     runtime.plugins->notify(
         "session_start", provider::Json{{"session", runtime.session_path.native()},
                                         {"cwd", runtime.cwd.native()}});
@@ -823,6 +834,10 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
 }
 
 Runtime::~Runtime() {
+  if (plugins) {
+    plugins->notify("session_shutdown", provider::Json{{"session", session_path.native()},
+                                                       {"cwd", cwd.native()}});
+  }
   if (cleanup_session) {
     session.reset();
     std::error_code ec;
@@ -871,6 +886,8 @@ Result<provider::ModelInfo> Runtime::switch_model(const std::string& pattern,
   loop_options.effort = effort;
   loop_options.thinking_level = thinking_level;
   loop_options.supports_images = model.image_input;
+  loop_options.provider = model.provider;
+  loop_options.model = model.id;
   loop_options.cost_rates = provider::CostRates{model.cost_input, model.cost_output,
                                                 model.cost_cache_read, model.cost_cache_write};
   loop_options.compaction.cost_rates = loop_options.cost_rates;

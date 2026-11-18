@@ -1,5 +1,7 @@
 #include "base/json.hpp"
 
+#include <cstdlib>
+#include <fstream>
 #include <iostream>
 #include <string>
 
@@ -25,6 +27,12 @@ int main() {
       const auto params = message.value("params", pi::Json::object());
       last_event = params.value("event", "");
       last_payload = params.value("payload", pi::Json::object());
+      // 测试钩子：把生命周期事件追加到文件，供宿主断言。
+      if (const char* log = std::getenv("PITH_FAKE_EVENT_LOG");
+          log != nullptr && *log != '\0') {
+        std::ofstream out(log, std::ios::app);
+        out << last_event << '\n';
+      }
       continue;
     }
     if (!message.contains("id")) {
@@ -60,6 +68,16 @@ int main() {
         result["payload"] = std::move(rewritten);
       }
       response["result"] = std::move(result);
+    } else if (method == "before_provider_request") {
+      const auto params = message.value("params", pi::Json::object());
+      const auto payload = params.value("payload", pi::Json::object());
+      if (payload.value("system", "").find("REWRITE") != std::string::npos) {
+        pi::Json rewritten = payload;
+        rewritten["system"] = "rewritten by fake plugin";
+        response["result"] = pi::Json{{"payload", std::move(rewritten)}};
+      } else {
+        response["result"] = pi::Json::object();
+      }
     } else if (method == "tool/execute") {
       const auto params = message.value("params", pi::Json::object());
       const std::string name = params.value("name", "");
