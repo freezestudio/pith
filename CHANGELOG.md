@@ -1,15 +1,27 @@
 # Changelog
 
-## Unreleased
+## 0.1.3 — 2026-11-18
+
+### provider 与可靠性
 
 - `provider_stream_event`：插件观察归一化的流式 chunk（文本/思考/工具增量/
   stop/usage），含 provider/api/model 元数据；仅通知，不影响结果。
 - `after_provider_response` 覆盖 4xx/5xx；provider `on_response` 在响应头结束时回调。
-- 修复 GCC 14 `-O3` 下的 `-Warray-bounds` 误报。
 - 重试/fallback 协同：错误分类 `ProviderError`、前置 provider 快速失败、
   失败 provider 30s 冷却、`aborted` 不触发切换。
+- 全部 provider 冷却时探测最早恢复项，避免直接失败。
+
+### 可观测性与诊断
+
 - 插件诊断：`--plugin-debug` / `PITH_PLUGIN_DEBUG=1` 输出取消、改写、拒绝、
   错误与耗时；`Manager::recent_hooks()` 保留最近 200 条。
+
+### 发布与签名
+
+- `pith sign` / `pith verify`：发布产物 Ed25519 签名（`.sig.json`）。
+- `release.sh` 在配置 `PITH_SIGNING_SEED` 时自动签名 tar.gz。
+- Release 资产附带 `.sig.json`；可用 `pith verify <file> --key-id pith-release-2026`。
+- 修复 GCC 14 `-O3` 下的 `-Warray-bounds` 误报。
 
 ## 0.1.2 — 2026-11-18
 

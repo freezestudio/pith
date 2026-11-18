@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.28)
 
 project(pith
-  VERSION 0.1.2
+  VERSION 0.1.3
   DESCRIPTION "C++ port of the pi agent harness"
   LANGUAGES CXX)
 
@@ -323,6 +323,7 @@ pith_add_module(pith_cli STATIC
     src/cli/plugin_cli.cpp
     src/cli/run.cpp
     src/cli/selftest.cpp
+    src/cli/sign_cli.cpp
   DEPS
     pith_agent
     pith_async

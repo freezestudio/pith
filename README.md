@@ -100,9 +100,18 @@ git tag -a v0.1.1 -m "pith 0.1.1"
 git push origin v0.1.1
 ```
 
-工作流在标签 runner 上构建，创建 Gitea Release 并上传 tar.gz + sha256；
-需要仓库 secret `RELEASE_TOKEN`（`write:repository` 权限）。版本只在
+工作流在标签 runner 上构建，创建 Gitea Release 并上传 tar.gz + sha256 +
+`.sig.json`；需要 secret `RELEASE_TOKEN`（`write:repository`）与
+`RELEASE_SIGNING_SEED`（base64 32 字节 Ed25519 种子）。版本只在
 `CMakeLists.txt` 的 `project(VERSION)` 维护，`--version` 由 CMake 注入。
+
+验证发布产物：
+
+```bash
+pith plugin trust release/pith-release.pub --key-id pith-release-2026
+pith verify pith-0.1.3-linux-x86_64.tar.gz \
+  --sig pith-0.1.3-linux-x86_64.tar.gz.sig.json --key-id pith-release-2026
+```
 
 CLI 用法详见 `docs/10-cli模块.md`：`-p`、`--mode json`、`-c`、`--session`。
 RPC 协议详见 `docs/11-rpc模块.md`：`--mode rpc`。

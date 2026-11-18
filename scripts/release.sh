@@ -57,6 +57,13 @@ if command -v sha256sum >/dev/null 2>&1; then
   (cd "$dist_dir" && sha256sum "$package.tar.gz" > "$package.tar.gz.sha256")
 fi
 
+# 可选：Ed25519 签名（PITH_SIGNING_SEED 为 base64 32 字节种子）。
+if [[ -n "${PITH_SIGNING_SEED:-}" ]]; then
+  key_id="${PITH_SIGNING_KEY_ID:-pith-release}"
+  "$binary" sign "$dist_dir/$package.tar.gz" --seed "$PITH_SIGNING_SEED" --key-id "$key_id" \
+    --out "$dist_dir/$package.tar.gz.sig.json"
+fi
+
 size="$(ls -lh "$dist_dir/$package.tar.gz" | awk '{print $5}')"
 echo "release: $dist_dir/$package.tar.gz ($size)"
 "$stage/pith" --version

@@ -1,6 +1,8 @@
 #include "cli/args.hpp"
+#include "cli/sign_cli.hpp"
 #include "config/file_args.hpp"
 #include "cli/migrate.hpp"
+#include "plugin/signature.hpp"
 #include "config/paths.hpp"
 #include "config/tool_filter.hpp"
 #include "context/prompt.hpp"
@@ -496,6 +498,47 @@ void write_text(const std::filesystem::path& path, std::string_view text) {
   out << text;
 }
 
+int run_sign_args(std::vector<std::string> args) {
+  std::vector<char*> argv;
+  for (auto& arg : args) {
+    argv.push_back(arg.data());
+  }
+  return pi::cli::run_sign_command(static_cast<int>(argv.size()), argv.data());
+}
+
+void test_sign_cli() {
+  TempDir dir;
+  const auto artifact = dir.path / "artifact.tar.gz";
+  {
+    std::ofstream out(artifact, std::ios::binary);
+    out << "release bytes";
+  }
+  const auto key_path = dir.path / "key.json";
+  auto key = pi::plugin::generate_key_file(key_path, "release-test");
+  check(static_cast<bool>(key), "sign: 生成密钥");
+
+  const auto sig = dir.path / "artifact.sig.json";
+  check(run_sign_args({"sign", artifact.native(), "--key", key_path.native(), "--out",
+                       sig.native()}) == 0,
+        "sign: 签名");
+  check(std::filesystem::exists(sig), "sign: 签名文件");
+
+  check(run_sign_args({"verify", artifact.native(), "--sig", sig.native(), "--key",
+                       key_path.native()}) == 0,
+        "sign: 验签");
+
+  {
+    std::ofstream out(artifact, std::ios::binary | std::ios::app);
+    out << "tampered";
+  }
+  check(run_sign_args({"verify", artifact.native(), "--sig", sig.native(), "--key",
+                       key_path.native()}) != 0,
+        "sign: 篡改检测");
+
+  check(run_sign_args({"verify", artifact.native(), "--sig", sig.native()}) != 0,
+        "sign: 缺少可信公钥拒绝");
+}
+
 void test_migrate() {
   TempDir dir;
   const auto source = dir.path / "pi";
@@ -570,6 +613,7 @@ int main() {
   test_tool_filter();
   test_help();
   test_migrate();
+  test_sign_cli();
 
   if (g_failures != 0) {
     std::fprintf(stderr, "%d 项失败\n", g_failures);

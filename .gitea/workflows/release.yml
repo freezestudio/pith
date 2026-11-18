@@ -34,6 +34,8 @@ jobs:
       - name: build release
         env:
           PICPP_JOBS: "4"
+          PITH_SIGNING_SEED: ${{ secrets.RELEASE_SIGNING_SEED }}
+          PITH_SIGNING_KEY_ID: pith-release-2026
         run: |
           set -eux
           export PICPP_RELEASE_BUILD_DIR="$(mktemp -d "${TMPDIR:-/tmp}/pith-release-XXXXXX")"
@@ -71,7 +73,7 @@ jobs:
             curl -sS -f -H "$auth" "$api/releases/tags/$TAG" -o /tmp/release.json
           fi
           release_id=$(python3 -c 'import json,sys;print(json.load(open("/tmp/release.json"))["id"])')
-          for file in "$PITH_DIST"/*.tar.gz "$PITH_DIST"/*.sha256; do
+          for file in "$PITH_DIST"/*.tar.gz "$PITH_DIST"/*.sha256 "$PITH_DIST"/*.sig.json; do
             [ -f "$file" ] || continue
             name=$(basename "$file")
             echo "upload $name"

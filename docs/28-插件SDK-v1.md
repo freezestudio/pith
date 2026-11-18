@@ -147,6 +147,23 @@ pith plugin list                                       # 显示 signature: valid
 - `sandbox: workspace` 为进程外插件启用 landlock 写路径限制；
 - 后续：证书链/发布者身份、WASM/WASI 沙箱。
 
+### 发布产物签名
+
+`pith sign` / `pith verify` 使用同一套 Ed25519 原语：
+
+```bash
+pith sign pith-0.1.3-linux-x86_64.tar.gz --key release-key.json
+# -> <artifact>.sig.json {algorithm,keyId,publicKey,value}
+
+pith plugin trust release/pith-release.pub --key-id pith-release-2026
+pith verify pith-0.1.3-linux-x86_64.tar.gz \
+  --sig pith-0.1.3-linux-x86_64.tar.gz.sig.json --key-id pith-release-2026
+```
+
+- 签名覆盖文件全部字节；`verify` 要求显式可信公钥（`--key` 或信任库 `--key-id`），
+  并校验 sidecar 内嵌公钥与可信公钥一致。
+- `release.sh` 在 `PITH_SIGNING_SEED` 存在时自动签名，CI 发布附带 `.sig.json`。
+
 ### 诊断
 
 `--plugin-debug` 或 `PITH_PLUGIN_DEBUG=1` 输出插件钩子动作到 stderr：
