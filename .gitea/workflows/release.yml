@@ -15,6 +15,12 @@ jobs:
       PITH_DIST: /tmp/pith-dist-${{ github.run_id }}
     steps:
       - uses: actions/checkout@v4
+      - name: clean stale build dirs
+        run: |
+          df -h /tmp || true
+          rm -rf "$GITHUB_WORKSPACE/.ci" || true
+          find /tmp -maxdepth 1 \( -name 'pith-ci-*' -o -name 'pith-release-*' -o -name 'pith-dist-*' \) -mmin +10 -exec rm -rf {} + 2>/dev/null || true
+          df -h /tmp || true
       - name: install deps
         run: |
           set -eux
@@ -31,6 +37,7 @@ jobs:
         run: |
           set -eux
           export PICPP_RELEASE_BUILD_DIR="$(mktemp -d "${TMPDIR:-/tmp}/pith-release-XXXXXX")"
+          trap 'rm -rf "$PICPP_RELEASE_BUILD_DIR"' EXIT
           export PICPP_DIST_DIR="$PITH_DIST"
           if command -v g++-14 >/dev/null 2>&1; then
             export CXX="$(command -v g++-14)"
@@ -68,4 +75,5 @@ jobs:
             curl -sS -f -X POST -H "$auth" \
               -F "attachment=@$file" "$api/releases/$release_id/assets?name=$name"
           done
+          rm -rf "$PITH_DIST"
           echo "release $TAG 已发布"

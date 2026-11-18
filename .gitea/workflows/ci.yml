@@ -13,6 +13,12 @@ jobs:
     runs-on: linux
     steps:
       - uses: actions/checkout@v4
+      - name: clean stale build dirs
+        run: |
+          df -h /tmp || true
+          rm -rf "$GITHUB_WORKSPACE/.ci" || true
+          find /tmp -maxdepth 1 \( -name 'pith-ci-*' -o -name 'pith-release-*' -o -name 'pith-dist-*' \) -mmin +10 -exec rm -rf {} + 2>/dev/null || true
+          df -h /tmp || true
       - name: install deps
         run: |
           set -eux
@@ -31,6 +37,7 @@ jobs:
           set -eux
           # 独立构建目录：runner 工作区可能复用，避免陈旧对象/二进制。
           export PICPP_CI_BUILD_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/pith-ci-XXXXXX")"
+          trap 'rm -rf "$PICPP_CI_BUILD_ROOT"' EXIT
           if command -v g++-14 >/dev/null 2>&1; then
             export CXX="$(command -v g++-14)"
           elif command -v g++-13 >/dev/null 2>&1; then
