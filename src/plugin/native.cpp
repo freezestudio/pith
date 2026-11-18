@@ -166,6 +166,7 @@ NativePlugin::load(const PluginManifest& manifest, std::vector<std::string>& war
     return fail("插件 ABI 不兼容: " + library.native());
   }
   auto plugin = std::shared_ptr<NativePlugin>(new NativePlugin());
+  plugin->name_ = manifest.name;
   plugin->tool_capable_ = has_capability(manifest, "tool");
   plugin->ui_capable_ = has_capability(manifest, "ui");
   plugin->event_capable_ = has_capability(manifest, "event");

@@ -102,6 +102,34 @@ int main() {
   const auto untouched = manager->intercept_provider_request(
       pi::agent::Json{{"system", "keep"}});
   check(untouched.value("system", "") == "keep", "plugin host: provider 请求默认不改");
+
+  int observed_hooks = 0;
+  manager->set_hook_observer(
+      [&](const pi::plugin::PluginHookRecord&) { ++observed_hooks; });
+  (void)manager->intercept_tool("blocked", pi::agent::Json::object());
+  (void)manager->intercept_tool("echo", pi::agent::Json{{"text", "rewrite"}});
+  (void)manager->intercept_provider_request(pi::agent::Json{{"system", "REWRITE"}});
+  const auto hooks = manager->recent_hooks();
+  bool saw_deny = false;
+  bool saw_tool_rewrite = false;
+  bool saw_provider_rewrite = false;
+  for (const auto& hook : hooks) {
+    if (hook.hook == "tool_call" && hook.action == "deny" && hook.plugin == "demo") {
+      saw_deny = true;
+    }
+    if (hook.hook == "tool_call" && hook.action == "rewrite" && hook.fields.size() == 1 &&
+        hook.fields[0] == "arguments") {
+      saw_tool_rewrite = true;
+    }
+    if (hook.hook == "before_provider_request" && hook.action == "rewrite" &&
+        !hook.fields.empty()) {
+      saw_provider_rewrite = true;
+    }
+  }
+  check(observed_hooks >= 3, "plugin host: 诊断观察者回调");
+  check(saw_deny, "plugin host: 诊断记录拒绝");
+  check(saw_tool_rewrite, "plugin host: 诊断记录参数改写");
+  check(saw_provider_rewrite, "plugin host: 诊断记录请求改写");
   const auto rewritten =
       manager->intercept_tool("echo", pi::agent::Json{{"text", "rewrite"}});
   check(rewritten && rewritten->value("text", "") == "rewritten",

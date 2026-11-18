@@ -147,6 +147,22 @@ pith plugin list                                       # 显示 signature: valid
 - `sandbox: workspace` 为进程外插件启用 landlock 写路径限制；
 - 后续：证书链/发布者身份、WASM/WASI 沙箱。
 
+### 诊断
+
+`--plugin-debug` 或 `PITH_PLUGIN_DEBUG=1` 输出插件钩子动作到 stderr：
+
+```text
+pith: plugin demo: tool_call deny 0.3ms  拒绝原因
+pith: plugin demo: tool_call rewrite [arguments] 0.4ms  echo
+pith: plugin demo: before_provider_request rewrite [system] 0.2ms
+pith: plugin demo: session_before_switch cancel 0.2ms  原因
+```
+
+- 只记录**有效动作**（cancel/rewrite/deny/error），放行不记录，避免噪声。
+- 每条记录含插件名、钩子、动作、改动字段、耗时与简短说明。
+- `Manager::recent_hooks()` 保留最近 200 条，供测试/未来 `/plugins` 面板使用。
+- 诊断在 Manager 内无锁外调用：观察者异常不会影响主流程。
+
 ## 六、当前实现
 
 - `include/pith/plugin/plugin_v1.h`：稳定 C ABI。
@@ -190,6 +206,8 @@ pith plugin list                                       # 显示 signature: valid
   `data.kind` 为 `textDelta`/`thinkingDelta`/`toolCallDelta`/`stop`/`error`；
   附文本、工具增量、stopReason 与 usage。暴露的是归一化事件，不是原始 SSE 帧；
   慢处理器会拖慢流消费（仅通知，不影响结果）。
+- 诊断：`PluginHookRecord` + 环形缓冲；`--plugin-debug`/`PITH_PLUGIN_DEBUG`
+  输出取消/改写/拒绝/错误及耗时。
 - 会话结束：`Runtime` 析构时发送 `session_shutdown`；停止插件时先等待
   子进程自行退出（200ms），超时才 SIGTERM，避免丢失最后的通知。
 - 会话拦截：`Manager::intercept_session_event`；进程外插件通过 `session_before`

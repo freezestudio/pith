@@ -30,6 +30,16 @@ namespace pi::plugin {
 // 插件 UI 请求：输入 request JSON，返回 result JSON。
 using UiHandler = std::function<Result<Json>(const Json& request)>;
 
+// 插件钩子诊断记录（仅记录取消/改写/错误等有效动作）。
+struct PluginHookRecord {
+  std::string hook;
+  std::string plugin;
+  std::string action; // cancel / rewrite / deny / error
+  std::vector<std::string> fields;
+  std::string detail;
+  std::int64_t duration_us = 0;
+};
+
 // 会话前置事件（session_before_*）的拦截结果。
 struct SessionEventResult {
   bool allow = true;
@@ -111,6 +121,9 @@ public:
   void set_ui_handler(UiHandler handler);
   // 询问插件是否允许/修改工具参数；无插件返回原参数。
   [[nodiscard]] Result<Json> intercept_tool(std::string_view tool, const Json& arguments);
+  // 诊断：设置/清空钩子记录观察者，并读取最近记录（最多 200 条）。
+  void set_hook_observer(std::function<void(const PluginHookRecord&)> observer);
+  [[nodiscard]] std::vector<PluginHookRecord> recent_hooks() const;
   void stop();
 
 private:
@@ -118,6 +131,11 @@ private:
   std::vector<std::shared_ptr<PluginProcess>> processes_;
   std::vector<std::shared_ptr<NativePlugin>> natives_;
   std::vector<std::shared_ptr<agent::Tool>> tools_;
+  void record_hook(PluginHookRecord record);
+
+  mutable std::mutex hooks_mutex_;
+  std::vector<PluginHookRecord> hooks_;
+  std::function<void(const PluginHookRecord&)> hook_observer_;
 };
 
 } // namespace pi::plugin

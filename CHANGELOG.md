@@ -8,6 +8,8 @@
 - 修复 GCC 14 `-O3` 下的 `-Warray-bounds` 误报。
 - 重试/fallback 协同：错误分类 `ProviderError`、前置 provider 快速失败、
   失败 provider 30s 冷却、`aborted` 不触发切换。
+- 插件诊断：`--plugin-debug` / `PITH_PLUGIN_DEBUG=1` 输出取消、改写、拒绝、
+  错误与耗时；`Manager::recent_hooks()` 保留最近 200 条。
 
 ## 0.1.2 — 2026-11-18
 

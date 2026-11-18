@@ -17,6 +17,31 @@ namespace pi::plugin {
 
 namespace {
 
+std::int64_t elapsed_us(std::chrono::steady_clock::time_point start) {
+  return std::chrono::duration_cast<std::chrono::microseconds>(
+             std::chrono::steady_clock::now() - start)
+      .count();
+}
+
+std::vector<std::string> changed_fields(const Json& before, const Json& after) {
+  std::vector<std::string> fields;
+  if (!before.is_object() || !after.is_object()) {
+    return fields;
+  }
+  for (auto it = before.begin(); it != before.end(); ++it) {
+    const auto other = after.find(it.key());
+    if (other == after.end() || *other != it.value()) {
+      fields.push_back(it.key());
+    }
+  }
+  for (auto it = after.begin(); it != after.end(); ++it) {
+    if (!before.contains(it.key())) {
+      fields.push_back(it.key());
+    }
+  }
+  return fields;
+}
+
 Result<Json> parse_response(const std::string& line) {
   Json message;
   try {
@@ -440,11 +465,15 @@ SessionEventResult Manager::intercept_session_event(std::string_view event, cons
     if (!has_capability(process->manifest(), "event")) {
       continue;
     }
+    const Json before = result.payload;
+    const auto started = std::chrono::steady_clock::now();
     auto response = process->request(
         "session_before",
         Json{{"event", std::string{event}}, {"payload", result.payload}}, 2000);
     // 插件未实现该协议或超时：按放行处理，避免会话被坏插件卡死。
     if (!response) {
+      record_hook(PluginHookRecord{std::string{event}, process->manifest().name, "error", {},
+                                   "请求失败/超时", elapsed_us(started)});
       continue;
     }
     const bool allow = response->value("allow", true) && !response->value("cancel", false);
@@ -452,17 +481,27 @@ SessionEventResult Manager::intercept_session_event(std::string_view event, cons
       result.allow = false;
       result.reason =
           response->value("reason", "插件取消了 " + std::string{event});
+      record_hook(PluginHookRecord{std::string{event}, process->manifest().name, "cancel", {},
+                                   result.reason, elapsed_us(started)});
       return result;
     }
     if (const auto it = response->find("payload");
         it != response->end() && it->is_object()) {
       result.payload = *it;
+      const auto fields = changed_fields(before, result.payload);
+      if (!fields.empty()) {
+        record_hook(PluginHookRecord{std::string{event}, process->manifest().name, "rewrite",
+                                     fields, {}, elapsed_us(started)});
+      }
     }
   }
   for (auto& native : natives_) {
+    const auto started = std::chrono::steady_clock::now();
     if (native->dispatch_event(event, result.payload) > 0) {
       result.allow = false;
       result.reason = "插件取消了 " + std::string{event};
+      record_hook(PluginHookRecord{std::string{event}, native->name(), "cancel", {}, result.reason,
+                                   elapsed_us(started)});
       return result;
     }
   }
@@ -489,15 +528,24 @@ Json Manager::intercept_provider_request(const Json& payload) {
     if (!has_capability(process->manifest(), "event")) {
       continue;
     }
+    const Json before = current;
+    const auto started = std::chrono::steady_clock::now();
     auto response =
         process->request("before_provider_request", Json{{"payload", current}}, 2000);
     // 未实现/超时/报错：保持原请求，避免坏插件阻断对话。
     if (!response) {
+      record_hook(PluginHookRecord{"before_provider_request", process->manifest().name, "error", {},
+                                   "请求失败/超时", elapsed_us(started)});
       continue;
     }
     if (const auto it = response->find("payload");
         it != response->end() && it->is_object()) {
       current = *it;
+      const auto fields = changed_fields(before, current);
+      if (!fields.empty()) {
+        record_hook(PluginHookRecord{"before_provider_request", process->manifest().name,
+                                     "rewrite", fields, {}, elapsed_us(started)});
+      }
     }
   }
   for (auto& native : natives_) {
@@ -512,20 +560,54 @@ Result<Json> Manager::intercept_tool(std::string_view tool, const Json& argument
     if (!has_capability(process->manifest(), "tool")) {
       continue;
     }
+    const auto started = std::chrono::steady_clock::now();
     auto response = process->request(
         "tool_call", Json{{"tool", tool}, {"arguments", current}}, 2000);
+    const auto elapsed = elapsed_us(started);
     if (!response) {
+      record_hook(PluginHookRecord{"tool_call", process->manifest().name, "error", {},
+                                   "请求失败/超时", elapsed});
       continue;
     }
     if (!response->value("allow", true)) {
-      return fail(response->value("reason", "插件拒绝了工具调用"));
+      const std::string reason = response->value("reason", "插件拒绝了工具调用");
+      record_hook(PluginHookRecord{"tool_call", process->manifest().name, "deny", {}, reason,
+                                   elapsed});
+      return fail(reason);
     }
     if (const auto it = response->find("arguments");
-        it != response->end() && it->is_object()) {
+        it != response->end() && it->is_object() && *it != current) {
       current = *it;
+      record_hook(PluginHookRecord{"tool_call", process->manifest().name, "rewrite",
+                                   {"arguments"}, std::string{tool}, elapsed});
     }
   }
   return current;
+}
+
+void Manager::set_hook_observer(std::function<void(const PluginHookRecord&)> observer) {
+  std::lock_guard lock(hooks_mutex_);
+  hook_observer_ = std::move(observer);
+}
+
+std::vector<PluginHookRecord> Manager::recent_hooks() const {
+  std::lock_guard lock(hooks_mutex_);
+  return hooks_;
+}
+
+void Manager::record_hook(PluginHookRecord record) {
+  std::function<void(const PluginHookRecord&)> observer;
+  {
+    std::lock_guard lock(hooks_mutex_);
+    hooks_.push_back(record);
+    if (hooks_.size() > 200) {
+      hooks_.erase(hooks_.begin());
+    }
+    observer = hook_observer_;
+  }
+  if (observer) {
+    observer(record);
+  }
 }
 
 void Manager::set_ui_handler(UiHandler handler) {

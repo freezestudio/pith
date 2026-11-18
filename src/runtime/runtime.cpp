@@ -555,6 +555,35 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
                                           runtime.project_trusted, plugin_paths,
                                           options.load_plugins, warnings, runtime.cwd,
                                           options.allow_unsigned_plugins);
+  const bool plugin_debug =
+      options.plugin_debug ||
+      (std::getenv("PITH_PLUGIN_DEBUG") != nullptr && *std::getenv("PITH_PLUGIN_DEBUG") != '\0');
+  if (plugin_debug && runtime.plugins) {
+    runtime.plugins->set_hook_observer([](const plugin::PluginHookRecord& record) {
+      std::string fields;
+      for (const auto& field : record.fields) {
+        if (!fields.empty()) {
+          fields += ",";
+        }
+        fields += field;
+      }
+      std::string detail = record.detail;
+      for (char& ch : detail) {
+        if (ch == '\n' || ch == '\r') {
+          ch = ' ';
+        }
+      }
+      if (detail.size() > 120) {
+        detail.resize(120);
+        detail += "...";
+      }
+      std::fprintf(stderr, "pith: plugin %s: %s %s%s%.1fms%s%s\n", record.plugin.c_str(),
+                   record.hook.c_str(), record.action.c_str(),
+                   fields.empty() ? "" : (" [" + fields + "]").c_str(),
+                   static_cast<double>(record.duration_us) / 1000.0,
+                   detail.empty() ? "" : "  ", detail.c_str());
+    });
+  }
 
   auto provider_chain =
       build_provider_chain(options, resolved, runtime.agent_dir, runtime.plugins,

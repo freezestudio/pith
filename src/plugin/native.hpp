@@ -29,6 +29,7 @@ public:
     return tools_;
   }
   [[nodiscard]] bool event_capable() const noexcept { return event_capable_; }
+  [[nodiscard]] const std::string& name() const noexcept { return name_; }
   void set_ui_handler(UiHandler handler);
   [[nodiscard]] Result<Json> handle_ui(const Json& request) const;
   // 转发事件；返回 0 表示继续，>0 表示对可拦截事件的否决。
@@ -49,6 +50,7 @@ private:
   void* instance_ = nullptr;
   pith_host_api_v1 host_{};
   UiHandler ui_handler_;
+  std::string name_;
   bool tool_capable_ = false;
   bool ui_capable_ = false;
   bool event_capable_ = false;
