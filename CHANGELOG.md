@@ -1,0 +1,39 @@
+# Changelog
+
+## 0.1.2 — 2026-11-18
+
+### 插件 SDK
+
+- Ed25519 签名与信任库：`pith plugin keygen/sign/trust`；native 插件默认拒绝
+  未签名，`--allow-unsigned-plugin` 仅放行未签名/未知密钥；签名清单含 `sha256`。
+- `session_before_new/fork/clone/switch/tree/compact` 拦截：可取消或改写
+  `path`/`targetId`/`instructions`；TUI 提示原因，RPC 返回错误。
+- `before_provider_request`：可改写 `system`/`messages`/`tools`/`thinking`/
+  `effort`/`maxTokens`/`temperature`/`cacheRetention`。
+- `after_provider_response`：响应头结束时通知 `status`/`headers`，含 4xx/5xx。
+- `session_shutdown`：Runtime 析构通知；停止插件先等待退出再 `SIGTERM`。
+- 修复 native 插件收不到事件；忽略 `SIGPIPE`，管道断开不再杀进程。
+
+### 模型与 provider
+
+- `data/models.json` 单一数据源（12 模型 / 10 provider），构建时嵌入。
+- 虚拟模型别名 + `fallbacks` 链，失败且未输出增量时自动切换。
+- 新增 OpenRouter/Groq/Mistral/xAI/Together/Fireworks/Cerebras/Ollama/
+  LM Studio provider 默认。
+
+### 工程与发布
+
+- Gitea Actions：`runs-on: linux`、独立构建目录、磁盘清理、tag 自动发布。
+- stdexec 改用 archive 下载 + SHA256 校验，避免镜像 git clone 卡顿。
+- 版本统一由 `project(VERSION)` 注入；`scripts/release.sh`/`install.sh` 全链路验证。
+- 修复 `--thinking=` 悬垂 `string_view`（GCC 13 下生效）与剪贴板 `SIGPIPE`。
+
+### 验证
+
+- C++26 `PICPP_WERROR=ON`：0 warning，27/27 测试。
+- C++23 完整 CI：27/27，模块边界检查通过。
+
+## 0.1.1 — 2026-11-17
+
+首个可发布基线：模块化重构、TUI、MCP、RPC、会话/压缩、工具生态、插件 C ABI
+与进程外宿主、模型目录、静态运行时发布产物。
