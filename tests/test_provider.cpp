@@ -863,6 +863,34 @@ std::string bedrock_frame(const std::string& event_type, const std::string& payl
   return frame;
 }
 
+void test_openai_response_callback() {
+  LocalHttpServer server({HttpReply{200, kOpenAiStream, "X-RateLimit-Remaining: 9\r\n"}});
+  Config config;
+  config.base_url = "http://127.0.0.1:" + std::to_string(server.port()) + "/v1";
+  config.api_key = "key";
+  config.model = "test-model";
+  config.provider = "test";
+  config.timeout_ms = 5000;
+  config.max_retries = 0;
+  long status = 0;
+  std::string remaining;
+  config.on_response = [&](long code,
+                           const std::vector<std::pair<std::string, std::string>>& headers) {
+    status = code;
+    for (const auto& [name, value] : headers) {
+      if (name == "x-ratelimit-remaining") {
+        remaining = value;
+      }
+    }
+  };
+  auto provider = pi::provider::make_openai_provider(config);
+  ChatRequest request;
+  request.messages.push_back(user_text("hi"));
+  const auto result = provider->chat(request);
+  check(result.text == "你好", "openai callback: 文本");
+  check(status == 200 && remaining == "9", "openai callback: 状态与响应头");
+}
+
 void test_azure_http() {
   Config config;
   config.api_key = "azkey";
@@ -1190,6 +1218,7 @@ int main() {
   test_relay_provider();
   test_request_json();
   test_response_callback();
+  test_openai_response_callback();
   test_azure_http();
   test_bedrock_http();
   test_retry_helpers();
