@@ -90,17 +90,25 @@ ChatResult RelayProvider::chat(const ChatRequest& request, const EventCallback& 
   };
 
   const auto now = std::chrono::steady_clock::now();
-  std::size_t start = 0;
+  std::size_t start = chain.size();
+  std::size_t earliest = 0;
   for (std::size_t i = 0; i < chain.size(); ++i) {
     if (unhealthy[i] <= now) {
       start = i;
       break;
     }
+    if (unhealthy[i] < unhealthy[earliest]) {
+      earliest = i;
+    }
+  }
+  // 全部处于冷却：探测最早恢复的一个，避免直接失败。
+  if (start == chain.size()) {
+    start = earliest;
   }
 
   std::exception_ptr last_error;
   for (std::size_t i = start; i < chain.size(); ++i) {
-    if (unhealthy[i] > now) {
+    if (i != start && unhealthy[i] > now) {
       continue;
     }
     bool streamed = false;

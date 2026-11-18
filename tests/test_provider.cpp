@@ -858,6 +858,21 @@ void test_relay_provider() {
   check(cooled.chat(request).text == "四", "relay: 关闭冷却后重试");
   check(cooling->calls == 2, "relay: 关闭冷却后重新尝试");
 
+  // 全部冷却时探测最早恢复的 provider（不能直接失败）。
+  auto only = std::make_shared<FailingProvider>();
+  pi::provider::RelayProvider probe(only);
+  probe.set_cooldown_ms(60000);
+  probe.set_chain({only});
+  int probe_failures = 0;
+  for (int attempt = 0; attempt < 2; ++attempt) {
+    try {
+      probe.chat(request);
+    } catch (const pi::provider::ProviderError&) {
+      ++probe_failures;
+    }
+  }
+  check(probe_failures == 2 && only->calls == 2, "relay: 全部冷却时探测最小恢复项");
+
   // Aborted 不触发 fallback。
   auto aborted = std::make_shared<FailingProvider>(pi::provider::ErrorKind::Aborted);
   pi::provider::RelayProvider aborted_relay(aborted);
