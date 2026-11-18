@@ -6,6 +6,8 @@
   stop/usage），含 provider/api/model 元数据；仅通知，不影响结果。
 - `after_provider_response` 覆盖 4xx/5xx；provider `on_response` 在响应头结束时回调。
 - 修复 GCC 14 `-O3` 下的 `-Warray-bounds` 误报。
+- 重试/fallback 协同：错误分类 `ProviderError`、前置 provider 快速失败、
+  失败 provider 30s 冷却、`aborted` 不触发切换。
 
 ## 0.1.2 — 2026-11-18
 

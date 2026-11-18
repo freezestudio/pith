@@ -1,5 +1,7 @@
 #include "provider/http.hpp"
 
+#include "provider/types.hpp"
+
 #include <curl/curl.h>
 
 #include <algorithm>
@@ -214,6 +216,27 @@ HttpResponse post_json_stream(const std::string& url, const std::vector<std::str
 HttpResponse get_json(const std::string& url, const std::vector<std::string>& headers,
                       const StreamSink& sink, std::int64_t timeout_ms) {
   return perform_request(url, headers, {}, sink, timeout_ms, nullptr, false, {});
+}
+
+void throw_http_error(const HttpResponse& response) {
+  ErrorKind kind = ErrorKind::Unknown;
+  if (response.error == "aborted") {
+    kind = ErrorKind::Aborted;
+  } else if (response.status == 0) {
+    kind = ErrorKind::Network;
+  } else if (response.status == 401 || response.status == 403) {
+    kind = ErrorKind::Auth;
+  } else if (response.status == 408 || response.status == 409 || response.status == 429) {
+    kind = ErrorKind::RateLimit;
+  } else if (response.status == 529) {
+    kind = ErrorKind::Overloaded;
+  } else if (response.status >= 500) {
+    kind = ErrorKind::ServerError;
+  } else if (response.status >= 400) {
+    kind = ErrorKind::BadRequest;
+  }
+  throw ProviderError{kind, describe_http_error(response), response.status,
+                      response.retry_after_ms};
 }
 
 std::string HttpResponse::header(std::string_view name) const {

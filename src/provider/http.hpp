@@ -53,4 +53,7 @@ struct HttpResponse {
 // 可读的错误描述，包含状态码与响应体摘要。
 [[nodiscard]] std::string describe_http_error(const HttpResponse& response);
 
+// 按状态码分类并抛出 ProviderError；provider 层统一使用。
+[[noreturn]] void throw_http_error(const HttpResponse& response);
+
 } // namespace pi::provider

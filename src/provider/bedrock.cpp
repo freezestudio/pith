@@ -567,11 +567,11 @@ public:
       if (attempt < config_.max_retries && is_retryable_response(response)) {
         if (!sleep_with_cancel(retry_delay_ms(response, attempt, config_.max_retry_delay_ms),
                                cancel)) {
-          throw std::runtime_error("aborted");
+          throw ProviderError{ErrorKind::Aborted, "aborted"};
         }
         continue;
       }
-      throw std::runtime_error(describe_http_error(response));
+      throw_http_error(response);
     }
   }
 

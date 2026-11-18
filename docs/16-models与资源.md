@@ -71,6 +71,10 @@
 - 项目 `models.json` 可覆盖用户别名。
 - `fallbacks` 在 provider 失败且尚未产生流式增量时按顺序切换；
   已输出增量或用户中止时不切换。
+- 有 fallback 时前置 provider 快速失败（不消耗自身重试），重试留给最后一个；
+  失败 provider 冷却 30s，期间后续请求直接使用下一个可用 provider。
+- 错误按类别处理：`auth`/`bad-request`/`rate-limit`/`server-error`/`network`/
+  `overloaded`；`aborted` 不触发 fallback。
 - 切换时向 stderr 打印失败原因与 fallback 序号，便于排查 key/配额问题。
 - fallback 模型不继承主模型的 `--api/--api-key/--base-url` 覆盖。
 

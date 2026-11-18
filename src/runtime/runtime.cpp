@@ -287,6 +287,49 @@ provider::ResponseCallback make_response_callback(
   };
 }
 
+struct ProviderChain {
+  std::vector<std::shared_ptr<provider::Provider>> providers;
+  std::string api_name;
+};
+
+// 组装主 provider + fallback 链；有 fallback 时前置 provider 快速失败，
+// 把重试留给最后一个（避免在有备选时长时间等待同一个 429/5xx）。
+Result<ProviderChain> build_provider_chain(
+    const Options& options, const provider::ModelResolveResult& resolved,
+    const std::filesystem::path& agent_dir, const std::shared_ptr<plugin::Manager>& plugins,
+    int max_retries) {
+  auto primary = prepare_provider(options, *resolved.model, agent_dir);
+  if (!primary) {
+    return fail(primary.error().message);
+  }
+  std::vector<ProviderBuild> fallbacks;
+  fallbacks.reserve(resolved.fallbacks.size());
+  for (const auto* fallback : resolved.fallbacks) {
+    auto build = prepare_provider(options, *fallback, agent_dir, false);
+    if (!build) {
+      continue;
+    }
+    fallbacks.push_back(std::move(*build));
+  }
+
+  primary->config.on_response = make_response_callback(plugins);
+  if (!fallbacks.empty()) {
+    primary->config.max_retries = 0;
+  }
+  for (std::size_t i = 0; i < fallbacks.size(); ++i) {
+    fallbacks[i].config.on_response = make_response_callback(plugins);
+    fallbacks[i].config.max_retries = i + 1 < fallbacks.size() ? 0 : max_retries;
+  }
+
+  ProviderChain chain;
+  chain.api_name = primary->api_name;
+  chain.providers.push_back(provider::make_provider(primary->api, std::move(primary->config)));
+  for (auto& build : fallbacks) {
+    chain.providers.push_back(provider::make_provider(build.api, std::move(build.config)));
+  }
+  return chain;
+}
+
 } // namespace
 
 std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
@@ -513,31 +556,23 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
                                           options.load_plugins, warnings, runtime.cwd,
                                           options.allow_unsigned_plugins);
 
-  auto build_result = prepare_provider(options, runtime.model, runtime.agent_dir);
-  if (!build_result) {
-    std::fprintf(stderr, "pith: %s\n", build_result.error().message.c_str());
+  auto provider_chain =
+      build_provider_chain(options, resolved, runtime.agent_dir, runtime.plugins,
+                           options.max_retries);
+  if (!provider_chain) {
+    std::fprintf(stderr, "pith: %s\n", provider_chain.error().message.c_str());
     exit_code = 2;
     return std::nullopt;
   }
-  ProviderBuild& build = *build_result;
-  build.config.on_response = make_response_callback(runtime.plugins);
-  runtime.api = build.api_name;
-  std::vector<std::shared_ptr<provider::Provider>> provider_chain;
-  provider_chain.push_back(provider::make_provider(build.api, std::move(build.config)));
-  for (const auto* fallback : resolved.fallbacks) {
-    auto fallback_build = prepare_provider(options, *fallback, runtime.agent_dir, false);
-    if (!fallback_build) {
-      continue;
-    }
-    fallback_build->config.on_response = make_response_callback(runtime.plugins);
-    provider_chain.push_back(
-        provider::make_provider(fallback_build->api, std::move(fallback_build->config)));
-  }
-  runtime.provider = std::make_shared<provider::RelayProvider>(provider_chain.front());
-  runtime.provider->set_fallback_callback([](std::size_t index, const std::string& reason) {
-    std::fprintf(stderr, "pith: provider 失败（%s），切换到 fallback #%zu\n", reason.c_str(), index);
-  });
-  runtime.provider->set_chain(std::move(provider_chain));
+  runtime.api = provider_chain->api_name;
+  runtime.provider =
+      std::make_shared<provider::RelayProvider>(provider_chain->providers.front());
+  runtime.provider->set_fallback_callback(
+      [](std::size_t index, const std::string& reason) {
+        std::fprintf(stderr, "pith: provider 失败（%s），切换到 fallback #%zu\n", reason.c_str(),
+                     index);
+      });
+  runtime.provider->set_chain(std::move(provider_chain->providers));
 
   runtime.resources = context::load_resources(
       runtime.agent_dir, runtime.project_dir, options.skill_paths, options.prompt_template_paths,
@@ -885,27 +920,14 @@ Result<provider::ModelInfo> Runtime::switch_model(const std::string& pattern,
     return fail("未知模型: " + pattern);
   }
 
-  auto build_result = prepare_provider(options, *resolved.model, agent_dir);
-  if (!build_result) {
-    return fail(build_result.error().message);
+  auto provider_chain =
+      build_provider_chain(options, resolved, agent_dir, plugins, options.max_retries);
+  if (!provider_chain) {
+    return fail(provider_chain.error().message);
   }
-  ProviderBuild& build = *build_result;
-  build.config.on_response = make_response_callback(plugins);
-
-  std::vector<std::shared_ptr<provider::Provider>> provider_chain;
-  provider_chain.push_back(provider::make_provider(build.api, std::move(build.config)));
-  for (const auto* fallback : resolved.fallbacks) {
-    auto fallback_build = prepare_provider(options, *fallback, agent_dir, false);
-    if (!fallback_build) {
-      continue;
-    }
-    fallback_build->config.on_response = make_response_callback(plugins);
-    provider_chain.push_back(
-        provider::make_provider(fallback_build->api, std::move(fallback_build->config)));
-  }
-  provider->set_chain(std::move(provider_chain));
+  provider->set_chain(std::move(provider_chain->providers));
   model = *resolved.model;
-  api = build.api_name;
+  api = provider_chain->api_name;
 
   std::string level = loop_options.thinking ? loop_options.thinking_level : "off";
   std::string effort = loop_options.effort;

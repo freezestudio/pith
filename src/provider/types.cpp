@@ -11,6 +11,28 @@ constexpr double kMillion = 1'000'000.0;
 
 } // namespace
 
+std::string_view error_kind_name(ErrorKind kind) noexcept {
+  switch (kind) {
+    case ErrorKind::Unknown:
+      return "unknown";
+    case ErrorKind::Aborted:
+      return "aborted";
+    case ErrorKind::Auth:
+      return "auth";
+    case ErrorKind::BadRequest:
+      return "bad-request";
+    case ErrorKind::RateLimit:
+      return "rate-limit";
+    case ErrorKind::ServerError:
+      return "server-error";
+    case ErrorKind::Network:
+      return "network";
+    case ErrorKind::Overloaded:
+      return "overloaded";
+  }
+  return "unknown";
+}
+
 std::string_view api_name(Api api) noexcept {
   switch (api) {
     case Api::OpenAiCompletions:

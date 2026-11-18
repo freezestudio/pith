@@ -803,13 +803,22 @@ private:
 
 class FailingProvider final : public pi::provider::Provider {
 public:
+  explicit FailingProvider(pi::provider::ErrorKind kind = pi::provider::ErrorKind::RateLimit)
+      : kind_(kind) {}
+
   [[nodiscard]] pi::provider::Api api() const noexcept override {
     return pi::provider::Api::OpenAiCompletions;
   }
   pi::provider::ChatResult chat(const ChatRequest&, const pi::provider::EventCallback&,
                                 const std::atomic_bool*) override {
-    throw std::runtime_error("provider down");
+    ++calls;
+    throw pi::provider::ProviderError{kind_, "provider down", 429};
   }
+
+  int calls = 0;
+
+private:
+  pi::provider::ErrorKind kind_;
 };
 
 void test_relay_provider() {
@@ -829,10 +838,38 @@ void test_relay_provider() {
     fallback_index = index;
     fallback_reason = reason;
   });
-  relay.set_chain({std::make_shared<FailingProvider>(),
+  auto failing = std::make_shared<FailingProvider>();
+  relay.set_chain({failing,
                    std::make_shared<FixedProvider>(pi::provider::Api::OpenAiCompletions, "三")});
   check(relay.chat(request).text == "三", "relay: fallback 链");
   check(fallback_index == 1 && fallback_reason == "provider down", "relay: fallback 回调");
+
+  // 冷却期内跳过失败 provider，不再重复等待。
+  auto cooling = std::make_shared<FailingProvider>();
+  pi::provider::RelayProvider cooled(cooling);
+  cooled.set_cooldown_ms(60000);
+  cooled.set_chain({cooling,
+                    std::make_shared<FixedProvider>(pi::provider::Api::OpenAiCompletions, "四")});
+  check(cooled.chat(request).text == "四", "relay: 冷却首次失败切换到 fallback");
+  check(cooling->calls == 1, "relay: 首次尝试");
+  check(cooled.chat(request).text == "四", "relay: 冷却期直接使用 fallback");
+  check(cooling->calls == 1, "relay: 冷却期跳过失败 provider");
+  cooled.set_cooldown_ms(0);
+  check(cooled.chat(request).text == "四", "relay: 关闭冷却后重试");
+  check(cooling->calls == 2, "relay: 关闭冷却后重新尝试");
+
+  // Aborted 不触发 fallback。
+  auto aborted = std::make_shared<FailingProvider>(pi::provider::ErrorKind::Aborted);
+  pi::provider::RelayProvider aborted_relay(aborted);
+  aborted_relay.set_chain(
+      {aborted, std::make_shared<FixedProvider>(pi::provider::Api::OpenAiCompletions, "五")});
+  bool aborted_thrown = false;
+  try {
+    aborted_relay.chat(request);
+  } catch (const pi::provider::ProviderError& error) {
+    aborted_thrown = error.kind == pi::provider::ErrorKind::Aborted;
+  }
+  check(aborted_thrown && aborted->calls == 1, "relay: Aborted 不切换 fallback");
 }
 
 std::string be32(std::uint32_t value) {
@@ -1146,6 +1183,28 @@ void test_stream_event_json() {
         "stream_json: api_name");
 }
 
+void test_provider_error_classification() {
+  LocalHttpServer server({HttpReply{429, "{}", "Retry-After: 7\r\n"}});
+  Config config;
+  config.base_url = "http://127.0.0.1:" + std::to_string(server.port()) + "/v1";
+  config.api_key = "key";
+  config.model = "m";
+  config.provider = "p";
+  config.timeout_ms = 5000;
+  config.max_retries = 0;
+  auto provider = pi::provider::make_openai_provider(config);
+  ChatRequest request;
+  request.messages.push_back(user_text("hi"));
+  bool classified = false;
+  try {
+    provider->chat(request);
+  } catch (const pi::provider::ProviderError& error) {
+    classified = error.kind == pi::provider::ErrorKind::RateLimit && error.status == 429 &&
+                 error.retry_after_ms.has_value() && *error.retry_after_ms == 7000;
+  }
+  check(classified, "provider error: 429 分类与 Retry-After");
+}
+
 void test_response_callback() {
   {
     LocalHttpServer server({{200, "ok", "X-Test: yes\r\nRetry-After: 2\r\n"}});
@@ -1242,6 +1301,7 @@ int main() {
   test_relay_provider();
   test_request_json();
   test_response_callback();
+  test_provider_error_classification();
   test_stream_event_json();
   test_openai_response_callback();
   test_azure_http();

@@ -14,6 +14,7 @@ RelayProvider::RelayProvider(std::shared_ptr<Provider> inner) {
   inner_ = std::move(inner);
   chain_.clear();
   chain_.push_back(inner_);
+  unhealthy_until_.assign(1, {});
 }
 
 void RelayProvider::set(std::shared_ptr<Provider> inner) {
@@ -25,11 +26,25 @@ void RelayProvider::set(std::shared_ptr<Provider> inner) {
   inner_ = std::move(inner);
   chain_.clear();
   chain_.push_back(inner_);
+  unhealthy_until_.assign(1, {});
 }
 
 void RelayProvider::set_fallback_callback(FallbackCallback callback) {
   std::lock_guard lock(mutex_);
   fallback_callback_ = std::move(callback);
+}
+
+void RelayProvider::set_cooldown_ms(std::int64_t ms) {
+  std::lock_guard lock(mutex_);
+  cooldown_ms_ = ms < 0 ? 0 : ms;
+  if (cooldown_ms_ == 0) {
+    unhealthy_until_.assign(unhealthy_until_.size(), {});
+  }
+}
+
+std::int64_t RelayProvider::cooldown_ms() const noexcept {
+  std::lock_guard lock(mutex_);
+  return cooldown_ms_;
 }
 
 void RelayProvider::set_chain(std::vector<std::shared_ptr<Provider>> chain) {
@@ -40,6 +55,7 @@ void RelayProvider::set_chain(std::vector<std::shared_ptr<Provider>> chain) {
   api_ = chain.front()->api();
   inner_ = chain.front();
   chain_ = std::move(chain);
+  unhealthy_until_.assign(chain_.size(), {});
 }
 
 Api RelayProvider::api() const noexcept {
@@ -49,17 +65,44 @@ Api RelayProvider::api() const noexcept {
 ChatResult RelayProvider::chat(const ChatRequest& request, const EventCallback& on_event,
                                const std::atomic_bool* cancel) {
   std::vector<std::shared_ptr<Provider>> chain;
+  std::vector<std::chrono::steady_clock::time_point> unhealthy;
   FallbackCallback fallback_callback;
+  std::int64_t cooldown_ms = 0;
   {
     std::lock_guard lock(mutex_);
     chain = chain_;
     fallback_callback = fallback_callback_;
+    cooldown_ms = cooldown_ms_;
     if (chain.empty()) {
       chain.push_back(inner_);
     }
+    unhealthy = unhealthy_until_;
+    if (unhealthy.size() != chain.size()) {
+      unhealthy.assign(chain.size(), {});
+    }
   }
-  std::exception_ptr last_error;
+  // 提交健康状态；链已变化时丢弃，避免覆盖新链。
+  auto commit_health = [&] {
+    std::lock_guard lock(mutex_);
+    if (unhealthy_until_.size() == unhealthy.size()) {
+      unhealthy_until_ = unhealthy;
+    }
+  };
+
+  const auto now = std::chrono::steady_clock::now();
+  std::size_t start = 0;
   for (std::size_t i = 0; i < chain.size(); ++i) {
+    if (unhealthy[i] <= now) {
+      start = i;
+      break;
+    }
+  }
+
+  std::exception_ptr last_error;
+  for (std::size_t i = start; i < chain.size(); ++i) {
+    if (unhealthy[i] > now) {
+      continue;
+    }
     bool streamed = false;
     const EventCallback wrapped = [&](const StreamEvent& event) {
       streamed = true;
@@ -68,11 +111,27 @@ ChatResult RelayProvider::chat(const ChatRequest& request, const EventCallback& 
       }
     };
     try {
-      return chain[i]->chat(request, wrapped, cancel);
+      ChatResult result = chain[i]->chat(request, wrapped, cancel);
+      unhealthy[i] = {};
+      commit_health();
+      return result;
     } catch (...) {
       last_error = std::current_exception();
-      if (streamed || (cancel != nullptr && cancel->load(std::memory_order_relaxed))) {
+      bool aborted = cancel != nullptr && cancel->load(std::memory_order_relaxed);
+      if (!aborted) {
+        try {
+          std::rethrow_exception(last_error);
+        } catch (const ProviderError& error) {
+          aborted = error.kind == ErrorKind::Aborted;
+        } catch (...) {
+        }
+      }
+      if (streamed || aborted) {
+        commit_health();
         std::rethrow_exception(last_error);
+      }
+      if (cooldown_ms > 0) {
+        unhealthy[i] = now + std::chrono::milliseconds(cooldown_ms);
       }
       if (fallback_callback && i + 1 < chain.size()) {
         std::string reason = "未知错误";
@@ -86,6 +145,7 @@ ChatResult RelayProvider::chat(const ChatRequest& request, const EventCallback& 
       }
     }
   }
+  commit_health();
   if (last_error) {
     std::rethrow_exception(last_error);
   }

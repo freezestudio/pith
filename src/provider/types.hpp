@@ -15,6 +15,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -159,6 +160,33 @@ enum class Api {
 
 // Api 的稳定字符串名（与 models.json 的 api 字段一致）。
 [[nodiscard]] std::string_view api_name(Api api) noexcept;
+
+// provider 失败的分类；用于重试/fallback 决策与诊断。
+enum class ErrorKind {
+  Unknown,
+  Aborted,
+  Auth,
+  BadRequest,
+  RateLimit,
+  ServerError,
+  Network,
+  Overloaded,
+};
+
+[[nodiscard]] std::string_view error_kind_name(ErrorKind kind) noexcept;
+
+struct ProviderError : std::runtime_error {
+  ErrorKind kind = ErrorKind::Unknown;
+  long status = 0;
+  std::optional<std::int64_t> retry_after_ms;
+
+  ProviderError(ErrorKind error_kind, std::string message, long http_status = 0,
+                std::optional<std::int64_t> retry_after = std::nullopt)
+      : std::runtime_error(std::move(message)),
+        kind(error_kind),
+        status(http_status),
+        retry_after_ms(retry_after) {}
+};
 
 // 流事件的上下文元数据（插件 provider_stream_event 使用）。
 struct ProviderStreamInfo {

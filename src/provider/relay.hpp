@@ -4,7 +4,9 @@
 
 #include "provider/types.hpp"
 
+#include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -23,6 +25,10 @@ public:
   // 切换到下一个 provider 时回调（下标, 失败原因），用于提示用户。
   using FallbackCallback = std::function<void(std::size_t, const std::string&)>;
   void set_fallback_callback(FallbackCallback callback);
+  // 失败 provider 的冷却时间；冷却期内后续请求直接跳到下一个 provider。
+  // 0 表示不做健康跳过；默认 30s。
+  void set_cooldown_ms(std::int64_t ms);
+  [[nodiscard]] std::int64_t cooldown_ms() const noexcept;
 
   [[nodiscard]] Api api() const noexcept override;
   ChatResult chat(const ChatRequest& request, const EventCallback& on_event = {},
@@ -33,6 +39,8 @@ private:
   std::shared_ptr<Provider> inner_;
   std::vector<std::shared_ptr<Provider>> chain_;
   FallbackCallback fallback_callback_;
+  std::vector<std::chrono::steady_clock::time_point> unhealthy_until_;
+  std::int64_t cooldown_ms_ = 30000;
   Api api_ = Api::OpenAiCompletions;
 };
 
