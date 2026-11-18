@@ -469,6 +469,15 @@ SessionEventResult Manager::intercept_session_event(std::string_view event, cons
   return result;
 }
 
+bool Manager::has_event_plugins() const noexcept {
+  for (const auto& process : processes_) {
+    if (has_capability(process->manifest(), "event")) {
+      return true;
+    }
+  }
+  return false;
+}
+
 Json Manager::intercept_provider_request(const Json& payload) {
   Json current = payload;
   for (auto& process : processes_) {

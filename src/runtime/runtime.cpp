@@ -816,7 +816,7 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
     agent_options.after_tool = std::move(extension_after);
   }
   runtime.agent_options = std::move(agent_options);
-  if (runtime.plugins) {
+  if (runtime.plugins && runtime.plugins->has_event_plugins()) {
     auto plugins = runtime.plugins;
     runtime.agent_options.before_provider_request = [plugins](provider::ChatRequest& request) {
       const provider::Json payload = provider::chat_request_to_json(request);
