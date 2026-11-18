@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- `provider_stream_event`：插件观察归一化的流式 chunk（文本/思考/工具增量/
+  stop/usage），含 provider/api/model 元数据；仅通知，不影响结果。
+- `after_provider_response` 覆盖 4xx/5xx；provider `on_response` 在响应头结束时回调。
+- 修复 GCC 14 `-O3` 下的 `-Warray-bounds` 误报。
+
 ## 0.1.2 — 2026-11-18
 
 ### 插件 SDK

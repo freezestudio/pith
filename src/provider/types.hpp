@@ -157,6 +157,16 @@ enum class Api {
   AwsBedrock
 };
 
+// Api 的稳定字符串名（与 models.json 的 api 字段一致）。
+[[nodiscard]] std::string_view api_name(Api api) noexcept;
+
+// 流事件的上下文元数据（插件 provider_stream_event 使用）。
+struct ProviderStreamInfo {
+  std::string provider;
+  std::string model;
+  std::string api;
+};
+
 class Provider {
 public:
   virtual ~Provider() = default;

@@ -434,6 +434,9 @@ RunResult AgentLoop::run_loop(const AgentEventCallback& on_event) {
     cached_context_tokens_.store(
         context::estimate_context_tokens(request.messages, request.system, request.tools).tokens,
         std::memory_order_relaxed);
+    const provider::ProviderStreamInfo stream_info{
+        request.provider, request.model, std::string{provider::api_name(provider_.api())}};
+    const auto stream_observer = options_.on_provider_stream_event;
 
     {
       AgentEvent event;
@@ -452,7 +455,11 @@ RunResult AgentLoop::run_loop(const AgentEventCallback& on_event) {
       try {
         reply = provider_.chat(
             request,
-            [&on_event, turn, &streamed](const provider::StreamEvent& stream_event) {
+            [&on_event, &stream_info, &stream_observer, turn,
+             &streamed](const provider::StreamEvent& stream_event) {
+              if (stream_observer) {
+                stream_observer(stream_info, stream_event);
+              }
               AgentEvent event;
               event.kind = AgentEvent::Kind::MessageDelta;
               event.turn = turn;

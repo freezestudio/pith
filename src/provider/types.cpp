@@ -11,6 +11,26 @@ constexpr double kMillion = 1'000'000.0;
 
 } // namespace
 
+std::string_view api_name(Api api) noexcept {
+  switch (api) {
+    case Api::OpenAiCompletions:
+      return "openai-completions";
+    case Api::AnthropicMessages:
+      return "anthropic-messages";
+    case Api::OpenAiResponses:
+      return "openai-responses";
+    case Api::GoogleGenerativeAi:
+      return "google-generative-ai";
+    case Api::AzureOpenAiCompletions:
+      return "azure-openai-completions";
+    case Api::AzureOpenAiResponses:
+      return "azure-openai-responses";
+    case Api::AwsBedrock:
+      return "bedrock-converse-stream";
+  }
+  return "unknown";
+}
+
 void apply_cost(Usage& usage, const CostRates& rates) {
   usage.cost_input = static_cast<double>(usage.input_tokens) * rates.input / kMillion;
   usage.cost_output = static_cast<double>(usage.output_tokens) * rates.output / kMillion;

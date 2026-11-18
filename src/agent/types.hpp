@@ -115,6 +115,9 @@ struct AgentOptions {
   std::function<void()> on_tools_changed;
   // 发送 provider 请求前的可修改钩子（插件 before_provider_request）。
   std::function<void(provider::ChatRequest&)> before_provider_request;
+  // provider 流事件的只读观察者（插件 provider_stream_event）。
+  std::function<void(const provider::ProviderStreamInfo&, const provider::StreamEvent&)>
+      on_provider_stream_event;
   // 全局事件观察者（插件/遥测）；不替代调用方传入的事件回调。
   std::function<void(const AgentEvent&)> on_event;
 };

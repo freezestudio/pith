@@ -184,6 +184,23 @@ void test_single_turn() {
 
   AgentOptions options;
   options.system = "系统提示";
+  options.provider = "deepseek";
+  options.model = "deepseek-flash";
+  struct SeenStream {
+    std::string provider;
+    std::string model;
+    std::string api;
+    pi::provider::StreamEvent::Kind kind;
+    std::string text;
+    std::string stop_reason;
+  };
+  std::vector<SeenStream> stream_events;
+  options.on_provider_stream_event =
+      [&](const pi::provider::ProviderStreamInfo& info,
+          const pi::provider::StreamEvent& event) {
+        stream_events.push_back(SeenStream{info.provider, info.model, info.api, event.kind,
+                                           event.text, event.stop_reason});
+      };
   AgentLoop loop(provider, session, tools, options);
 
   std::vector<AgentEvent> events;
@@ -212,6 +229,18 @@ void test_single_turn() {
   check(count_events(events, AgentEvent::Kind::MessageEnd) == 2,
         "single: user+assistant MessageEnd");
   check(count_events(events, AgentEvent::Kind::AgentEnd) == 1, "single: AgentEnd");
+
+  check(stream_events.size() == 2, "single: provider_stream_event 数量");
+  if (stream_events.size() == 2) {
+    check(stream_events[0].provider == "deepseek" && stream_events[0].model == "deepseek-flash" &&
+              stream_events[0].api == "openai-completions",
+          "single: provider_stream_event 元数据");
+    check(stream_events[0].kind == pi::provider::StreamEvent::Kind::TextDelta &&
+              stream_events[0].text == "你好",
+          "single: provider_stream_event 文本");
+    check(stream_events[1].kind == pi::provider::StreamEvent::Kind::Stop,
+          "single: provider_stream_event 结束");
+  }
 
   auto reloaded = pi::session::Session::load(dir.path / "single.jsonl");
   check(reloaded.size() == 2, "single: 持久化");

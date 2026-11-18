@@ -5,6 +5,7 @@
 #include "provider/openai.hpp"
 #include "provider/relay.hpp"
 #include "provider/request_json.hpp"
+#include "provider/stream_event_json.hpp"
 #include "provider/responses.hpp"
 #include "provider/types.hpp"
 
@@ -1122,6 +1123,29 @@ void test_live() {
 
 } // namespace
 
+void test_stream_event_json() {
+  const pi::provider::ProviderStreamInfo info{"deepseek", "deepseek-flash",
+                                              "openai-completions"};
+  pi::provider::StreamEvent delta;
+  delta.kind = pi::provider::StreamEvent::Kind::TextDelta;
+  delta.text = "你好";
+  const pi::Json text_json = pi::provider::stream_event_to_json(info, delta);
+  check(text_json.value("provider", "") == "deepseek", "stream_json: provider");
+  check(text_json.value("api", "") == "openai-completions", "stream_json: api");
+  check(text_json["data"].value("kind", "") == "textDelta", "stream_json: kind");
+  check(text_json["data"].value("text", "") == "你好", "stream_json: text");
+
+  pi::provider::StreamEvent stop;
+  stop.kind = pi::provider::StreamEvent::Kind::Stop;
+  stop.stop_reason = "toolUse";
+  stop.usage.total_tokens = 12;
+  const pi::Json stop_json = pi::provider::stream_event_to_json(info, stop);
+  check(stop_json["data"].value("stopReason", "") == "toolUse", "stream_json: stop");
+  check(stop_json["data"]["usage"].value("totalTokens", 0) == 12, "stream_json: usage");
+  check(pi::provider::api_name(pi::provider::Api::AnthropicMessages) == "anthropic-messages",
+        "stream_json: api_name");
+}
+
 void test_response_callback() {
   {
     LocalHttpServer server({{200, "ok", "X-Test: yes\r\nRetry-After: 2\r\n"}});
@@ -1218,6 +1242,7 @@ int main() {
   test_relay_provider();
   test_request_json();
   test_response_callback();
+  test_stream_event_json();
   test_openai_response_callback();
   test_azure_http();
   test_bedrock_http();

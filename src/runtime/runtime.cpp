@@ -9,6 +9,7 @@
 #include "extension/extension.hpp"
 #include "plugin/host.hpp"
 #include "provider/request_json.hpp"
+#include "provider/stream_event_json.hpp"
 #include "tool/tool_search.hpp"
 
 #include <cstdio>
@@ -848,6 +849,12 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
       const provider::Json updated = plugins->intercept_provider_request(payload);
       provider::apply_chat_request_json(updated, request);
     };
+    runtime.agent_options.on_provider_stream_event =
+        [plugins](const provider::ProviderStreamInfo& info,
+                  const provider::StreamEvent& event) {
+          plugins->notify("provider_stream_event",
+                          provider::stream_event_to_json(info, event));
+        };
   }
   if (runtime.plugins) {
     runtime.plugins->notify(
