@@ -265,6 +265,27 @@ Result<ProviderBuild> prepare_provider(const Options& options, const provider::M
   return out;
 }
 
+// after_provider_response：把状态码与响应头广播给 event 插件。
+provider::ResponseCallback make_response_callback(
+    const std::shared_ptr<plugin::Manager>& plugins) {
+  if (!plugins || !plugins->has_event_plugins()) {
+    return {};
+  }
+  return [plugins](long status,
+                   const std::vector<std::pair<std::string, std::string>>& headers) {
+    provider::Json object = provider::Json::object();
+    for (const auto& [name, value] : headers) {
+      if (const auto it = object.find(name); it != object.end() && it->is_string()) {
+        it.value() = it->get<std::string>() + ", " + value;
+      } else {
+        object[name] = value;
+      }
+    }
+    plugins->notify("after_provider_response",
+                    provider::Json{{"status", status}, {"headers", std::move(object)}});
+  };
+}
+
 } // namespace
 
 std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
@@ -480,6 +501,17 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
   }
   runtime.model = *resolved.model;
 
+  // 插件先启动：provider 的响应回调需要拿到 event 插件集合。
+  std::vector<std::filesystem::path> plugin_paths;
+  plugin_paths.reserve(options.plugin_paths.size());
+  for (const auto& path : options.plugin_paths) {
+    plugin_paths.emplace_back(path);
+  }
+  runtime.plugins = plugin::Manager::start(runtime.agent_dir, runtime.project_dir,
+                                          runtime.project_trusted, plugin_paths,
+                                          options.load_plugins, warnings, runtime.cwd,
+                                          options.allow_unsigned_plugins);
+
   auto build_result = prepare_provider(options, runtime.model, runtime.agent_dir);
   if (!build_result) {
     std::fprintf(stderr, "pith: %s\n", build_result.error().message.c_str());
@@ -487,6 +519,7 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
     return std::nullopt;
   }
   ProviderBuild& build = *build_result;
+  build.config.on_response = make_response_callback(runtime.plugins);
   runtime.api = build.api_name;
   std::vector<std::shared_ptr<provider::Provider>> provider_chain;
   provider_chain.push_back(provider::make_provider(build.api, std::move(build.config)));
@@ -495,6 +528,7 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
     if (!fallback_build) {
       continue;
     }
+    fallback_build->config.on_response = make_response_callback(runtime.plugins);
     provider_chain.push_back(
         provider::make_provider(fallback_build->api, std::move(fallback_build->config)));
   }
@@ -582,15 +616,6 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
     runtime.resources.templates.push_back(std::move(tmpl));
   }
 
-  std::vector<std::filesystem::path> plugin_paths;
-  plugin_paths.reserve(options.plugin_paths.size());
-  for (const auto& path : options.plugin_paths) {
-    plugin_paths.emplace_back(path);
-  }
-  runtime.plugins = plugin::Manager::start(runtime.agent_dir, runtime.project_dir,
-                                          runtime.project_trusted, plugin_paths,
-                                          options.load_plugins, warnings, runtime.cwd,
-                                          options.allow_unsigned_plugins);
   for (const auto& tool : runtime.plugins->tools()) {
     try {
       runtime.tools->add(tool);
@@ -858,6 +883,7 @@ Result<provider::ModelInfo> Runtime::switch_model(const std::string& pattern,
     return fail(build_result.error().message);
   }
   ProviderBuild& build = *build_result;
+  build.config.on_response = make_response_callback(plugins);
 
   std::vector<std::shared_ptr<provider::Provider>> provider_chain;
   provider_chain.push_back(provider::make_provider(build.api, std::move(build.config)));
@@ -866,6 +892,7 @@ Result<provider::ModelInfo> Runtime::switch_model(const std::string& pattern,
     if (!fallback_build) {
       continue;
     }
+    fallback_build->config.on_response = make_response_callback(plugins);
     provider_chain.push_back(
         provider::make_provider(fallback_build->api, std::move(fallback_build->config)));
   }

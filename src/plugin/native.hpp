@@ -28,6 +28,7 @@ public:
   [[nodiscard]] const std::vector<std::shared_ptr<agent::Tool>>& tools() const noexcept {
     return tools_;
   }
+  [[nodiscard]] bool event_capable() const noexcept { return event_capable_; }
   void set_ui_handler(UiHandler handler);
   [[nodiscard]] Result<Json> handle_ui(const Json& request) const;
   // 转发事件；返回 0 表示继续，>0 表示对可拦截事件的否决。

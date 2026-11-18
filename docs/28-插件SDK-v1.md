@@ -131,6 +131,7 @@ pith plugin list                                       # 显示 signature: valid
 - 事件：`event` 通知（`tool_call` / `tool_result` / `turn_end` / `session_start` …）；
 - 会话前置拦截：`session_before` 请求 → `{allow|cancel, reason, payload}`；
 - provider 请求改写：`before_provider_request` 请求 → `{payload}`；
+- provider 响应通知：`after_provider_response`（status + headers，含非 2xx）；
 - 生命周期结束：`session_shutdown` 通知（会话文件、cwd）；
 - UI：`ui/request` ↔ `ui/response`；
 - 超时、stderr 转发、崩溃隔离、重启策略。
@@ -181,6 +182,9 @@ pith plugin list                                       # 显示 signature: valid
   `messages`/`tools`/`thinking`/`effort`/`maxTokens`/`temperature`/
   `cacheRetention`；插件返回 `{payload}` 整体替换，未实现/超时保持原请求。
   仅进程外插件可改写；native 插件通过 `on_event` 观察。
+- 响应观察：`after_provider_response` 在收到全部响应头、消费响应体之前发出，
+  字段 `status`（HTTP 状态码）与 `headers`（小写名，重复头用 `", "` 合并）；
+  429/5xx 也会触发。仅通知，不允许改写。
 - 会话结束：`Runtime` 析构时发送 `session_shutdown`；停止插件时先等待
   子进程自行退出（200ms），超时才 SIGTERM，避免丢失最后的通知。
 - 会话拦截：`Manager::intercept_session_event`；进程外插件通过 `session_before`

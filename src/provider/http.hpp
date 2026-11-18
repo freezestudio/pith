@@ -18,6 +18,11 @@ namespace pi::provider {
 
 using StreamSink = std::function<void(std::string_view bytes)>;
 
+// 响应头到达（状态行 + 全部响应头）时回调；含非 2xx。
+using ResponseCallback =
+    std::function<void(long status,
+                       const std::vector<std::pair<std::string, std::string>>& headers)>;
+
 struct HttpResponse {
   long status = 0;
   std::string error; // libcurl 错误信息；空表示传输完成
@@ -38,7 +43,8 @@ struct HttpResponse {
                                             const std::vector<std::string>& headers,
                                             const std::string& body, const StreamSink& sink,
                                             std::int64_t timeout_ms,
-                                            const std::atomic_bool* cancel = nullptr);
+                                            const std::atomic_bool* cancel = nullptr,
+                                            const ResponseCallback& on_response = {});
 
 // GET；sink 仅在 2xx 时被调用（用于 OAuth 等需要读取响应体的场景）。
 [[nodiscard]] HttpResponse get_json(const std::string& url, const std::vector<std::string>& headers,

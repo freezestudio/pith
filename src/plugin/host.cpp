@@ -475,6 +475,11 @@ bool Manager::has_event_plugins() const noexcept {
       return true;
     }
   }
+  for (const auto& native : natives_) {
+    if (native->event_capable()) {
+      return true;
+    }
+  }
   return false;
 }
 

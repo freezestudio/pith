@@ -1094,6 +1094,38 @@ void test_live() {
 
 } // namespace
 
+void test_response_callback() {
+  {
+    LocalHttpServer server({{200, "ok", "X-Test: yes\r\nRetry-After: 2\r\n"}});
+    long status = 0;
+    std::string value;
+    const std::string url = "http://127.0.0.1:" + std::to_string(server.port()) + "/x";
+    const auto response = pi::provider::post_json_stream(
+        url, {}, "{}", [](std::string_view) {}, 5000, nullptr,
+        [&](long code, const std::vector<std::pair<std::string, std::string>>& headers) {
+          status = code;
+          for (const auto& [name, header_value] : headers) {
+            if (name == "x-test") {
+              value = header_value;
+            }
+          }
+        });
+    check(response.ok() && status == 200, "response_callback: 200 状态");
+    check(value == "yes", "response_callback: 响应头");
+  }
+  {
+    LocalHttpServer server({{429, "{}", "Retry-After: 1\r\n"}});
+    long status = 0;
+    const std::string url = "http://127.0.0.1:" + std::to_string(server.port()) + "/x";
+    const auto response = pi::provider::post_json_stream(
+        url, {}, "{}", [](std::string_view) {}, 5000, nullptr,
+        [&](long code, const std::vector<std::pair<std::string, std::string>>&) {
+          status = code;
+        });
+    check(!response.ok() && status == 429, "response_callback: 非 2xx 也回调");
+  }
+}
+
 void test_request_json() {
   pi::provider::ChatRequest request;
   request.provider = "deepseek";
@@ -1157,6 +1189,7 @@ int main() {
   test_new_providers_http();
   test_relay_provider();
   test_request_json();
+  test_response_callback();
   test_azure_http();
   test_bedrock_http();
   test_retry_helpers();

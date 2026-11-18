@@ -8,6 +8,7 @@
 
 #include "base/json.hpp"
 #include "base/tool_spec.hpp"
+#include "provider/http.hpp"
 
 #include <atomic>
 #include <cstdint>
@@ -137,6 +138,8 @@ struct Config {
   std::vector<std::string> headers;
   // Anthropic Messages：用 Authorization: Bearer 代替 x-api-key（OAuth）。
   bool bearer_auth = false;
+  // 响应头到达时回调（含非 2xx）；插件 after_provider_response 使用。
+  ResponseCallback on_response;
   // AWS Bedrock
   std::string region;
   std::string aws_access_key;

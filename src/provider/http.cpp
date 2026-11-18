@@ -20,6 +20,8 @@ void ensure_curl() {
 }
 
 struct TransferContext {
+  ResponseCallback on_response;
+  bool response_notified = false;
   const StreamSink* sink = nullptr;
   const std::atomic_bool* cancel = nullptr;
   long status = 0;
@@ -41,7 +43,8 @@ std::string_view trim(std::string_view text) {
   while (!text.empty() && (text.front() == ' ' || text.front() == '\t')) {
     text.remove_prefix(1);
   }
-  while (!text.empty() && (text.back() == ' ' || text.back() == '\t' || text.back() == '\r')) {
+  while (!text.empty() && (text.back() == ' ' || text.back() == '\t' || text.back() == '\r' ||
+                           text.back() == '\n')) {
     text.remove_suffix(1);
   }
   return text;
@@ -57,6 +60,22 @@ std::size_t header_callback(char* buffer, std::size_t size, std::size_t nitems, 
     if (first_space != std::string_view::npos) {
       const auto rest = line.substr(first_space + 1);
       ctx->status = std::strtol(std::string{rest.substr(0, rest.find(' '))}.c_str(), nullptr, 10);
+    }
+    ctx->headers.clear();
+    ctx->retry_after_ms.reset();
+    ctx->response_notified = false;
+    return size * nitems;
+  }
+
+  // 空行表示响应头结束：在消费响应体之前通知一次。
+  if (trim(line).empty()) {
+    if (!ctx->response_notified && ctx->status >= 200 && ctx->on_response) {
+      ctx->response_notified = true;
+      try {
+        ctx->on_response(ctx->status, ctx->headers);
+      } catch (...) {
+        // 回调不得影响传输。
+      }
     }
     return size * nitems;
   }
@@ -123,7 +142,7 @@ namespace {
 HttpResponse perform_request(const std::string& url, const std::vector<std::string>& headers,
                              const std::string& body, const StreamSink& sink,
                              std::int64_t timeout_ms, const std::atomic_bool* cancel,
-                             bool is_post) {
+                             bool is_post, const ResponseCallback& on_response) {
   ensure_curl();
 
   CURL* curl = curl_easy_init();
@@ -139,6 +158,7 @@ HttpResponse perform_request(const std::string& url, const std::vector<std::stri
   TransferContext ctx;
   ctx.sink = &sink;
   ctx.cancel = cancel;
+  ctx.on_response = on_response;
 
   curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
   if (is_post) {
@@ -186,13 +206,14 @@ HttpResponse perform_request(const std::string& url, const std::vector<std::stri
 
 HttpResponse post_json_stream(const std::string& url, const std::vector<std::string>& headers,
                               const std::string& body, const StreamSink& sink,
-                              std::int64_t timeout_ms, const std::atomic_bool* cancel) {
-  return perform_request(url, headers, body, sink, timeout_ms, cancel, true);
+                              std::int64_t timeout_ms, const std::atomic_bool* cancel,
+                              const ResponseCallback& on_response) {
+  return perform_request(url, headers, body, sink, timeout_ms, cancel, true, on_response);
 }
 
 HttpResponse get_json(const std::string& url, const std::vector<std::string>& headers,
                       const StreamSink& sink, std::int64_t timeout_ms) {
-  return perform_request(url, headers, {}, sink, timeout_ms, nullptr, false);
+  return perform_request(url, headers, {}, sink, timeout_ms, nullptr, false, {});
 }
 
 std::string HttpResponse::header(std::string_view name) const {

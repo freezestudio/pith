@@ -543,7 +543,7 @@ public:
             }
             response_body.append(bytes);
           },
-          config_.timeout_ms, cancel);
+          config_.timeout_ms, cancel, config_.on_response);
 
       if (response.ok()) {
         if (too_large) {

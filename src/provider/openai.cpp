@@ -414,7 +414,7 @@ public:
       OpenAiStreamParser parser(on_event);
       const HttpResponse response = post_json_stream(
           url, headers, body.dump(), [&parser](std::string_view bytes) { parser.feed(bytes); },
-          config_.timeout_ms, cancel);
+          config_.timeout_ms, cancel, config_.on_response);
 
       if (response.ok()) {
         parser.finish();
