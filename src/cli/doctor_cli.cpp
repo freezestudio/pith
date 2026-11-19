@@ -305,25 +305,66 @@ DoctorReport collect_doctor(const std::filesystem::path& cwd,
   return out;
 }
 
+std::vector<std::string> apply_doctor_fixes(const std::filesystem::path&,
+                                            const std::filesystem::path& agent_dir) {
+  std::vector<std::string> fixes;
+  std::error_code ec;
+  if (!std::filesystem::is_directory(agent_dir, ec)) {
+    std::filesystem::create_directories(agent_dir, ec);
+    if (!ec) {
+      std::filesystem::permissions(agent_dir, std::filesystem::perms::owner_all,
+                                   std::filesystem::perm_options::replace, ec);
+      ec.clear();
+      fixes.push_back("created agent dir: " + agent_dir.native());
+    }
+  }
+  const auto sessions = agent_dir / "sessions";
+  if (!std::filesystem::is_directory(sessions, ec)) {
+    std::filesystem::create_directories(sessions, ec);
+    if (!ec) {
+      fixes.push_back("created sessions dir: " + sessions.native());
+    }
+  }
+  return fixes;
+}
+
 int run_doctor_command(int argc, char** argv) {
   bool json = false;
   bool strict = false;
+  bool fix = false;
   for (int i = 1; i < argc; ++i) {
     const std::string arg = argv[i];
     if (arg == "--json") {
       json = true;
     } else if (arg == "--strict") {
       strict = true;
+    } else if (arg == "--fix") {
+      fix = true;
     } else {
       std::fprintf(stderr, "pith: 未知参数: %s\n", arg.c_str());
       return 2;
     }
   }
-  const auto report = collect_doctor(std::filesystem::current_path(),
-                                     config::default_agent_dir());
+  const auto cwd = std::filesystem::current_path();
+  const auto agent_dir = config::default_agent_dir();
+  std::vector<std::string> fixes;
+  if (fix) {
+    fixes = apply_doctor_fixes(cwd, agent_dir);
+  }
+  auto report = collect_doctor(cwd, agent_dir);
+  for (const auto& item : fixes) {
+    report.json["fixes"].push_back(item);
+  }
   if (json) {
     std::printf("%s\n", report.json.dump(2).c_str());
   } else {
+    if (!fixes.empty()) {
+      std::fputs("fixes:\n", stdout);
+      for (const auto& item : fixes) {
+        std::printf("  - %s\n", item.c_str());
+      }
+      std::fputs("\n", stdout);
+    }
     std::fputs(report.text.c_str(), stdout);
   }
   return strict && report.errors > 0 ? 1 : 0;

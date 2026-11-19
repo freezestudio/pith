@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `pith doctor --fix`：创建缺失的 agent/sessions 目录（不改配置、不信任项目）。
+
 ## 0.1.5 — 2026-11-19
 
 - TUI `/plugins`：查看插件签名状态、能力、工具与最近钩子记录（只读）。

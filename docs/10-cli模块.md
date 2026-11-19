@@ -47,7 +47,7 @@ pith --list-sessions
 ### 子命令
 
 ```bash
-pith doctor [--json] [--strict]   # 环境/配置/凭据/模型/MCP/插件/资源体检
+pith doctor [--json] [--strict] [--fix]  # 体检；--fix 创建缺失目录
 pith plugin doctor [--json] [--strict]
 pith plugin keygen/sign/trust
 pith sign <file> --key <key.json> # 发布产物 Ed25519 签名

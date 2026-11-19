@@ -583,6 +583,37 @@ void test_doctor() {
   check(pi::cli::run_doctor_command(static_cast<int>(doctor_argv.size()),
                                     doctor_argv.data()) == 1,
         "doctor: strict 退出码");
+
+  // --fix：创建缺失目录，重复执行无动作。
+  TempDir fix_dir;
+  const auto fix_agent = fix_dir.path / "agent";
+  auto fixes = pi::cli::apply_doctor_fixes(fix_dir.path, fix_agent);
+  check(fixes.size() == 2, "doctor fix: 首次创建两个目录");
+  check(std::filesystem::is_directory(fix_agent) &&
+            std::filesystem::is_directory(fix_agent / "sessions"),
+        "doctor fix: 目录存在");
+  check(pi::cli::apply_doctor_fixes(fix_dir.path, fix_agent).empty(),
+        "doctor fix: 重复执行无动作");
+
+  TempDir cmd_dir;
+  std::string saved_agent = std::getenv("PITH_AGENT_DIR") == nullptr
+                                ? ""
+                                : std::getenv("PITH_AGENT_DIR");
+  const auto cmd_agent = cmd_dir.path / "agent";
+  ::setenv("PITH_AGENT_DIR", cmd_agent.native().c_str(), 1);
+  std::vector<std::string> fix_args{"doctor", "--fix"};
+  std::vector<char*> fix_argv;
+  for (auto& arg : fix_args) {
+    fix_argv.push_back(arg.data());
+  }
+  check(pi::cli::run_doctor_command(static_cast<int>(fix_argv.size()), fix_argv.data()) == 0,
+        "doctor fix: 命令退出码");
+  check(std::filesystem::is_directory(cmd_agent / "sessions"), "doctor fix: 命令创建目录");
+  if (saved_agent.empty()) {
+    ::unsetenv("PITH_AGENT_DIR");
+  } else {
+    ::setenv("PITH_AGENT_DIR", saved_agent.c_str(), 1);
+  }
   if (saved.empty()) {
     ::unsetenv("PITH_AGENT_DIR");
   } else {

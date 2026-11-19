@@ -6,6 +6,7 @@
 
 #include <filesystem>
 #include <string>
+#include <vector>
 
 namespace pi::cli {
 
@@ -19,6 +20,11 @@ struct DoctorReport {
 // 纯本地检查：不发起网络请求，不创建/修改文件。
 [[nodiscard]] DoctorReport collect_doctor(const std::filesystem::path& cwd,
                                           const std::filesystem::path& agent_dir);
+
+// 安全修复：创建缺失的 agent/sessions 目录；返回实际执行的动作。
+// 不修改配置、不信任项目、不触碰凭据。
+[[nodiscard]] std::vector<std::string>
+apply_doctor_fixes(const std::filesystem::path& cwd, const std::filesystem::path& agent_dir);
 
 // argv[0] == "doctor"。
 int run_doctor_command(int argc, char** argv);
