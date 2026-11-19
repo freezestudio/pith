@@ -126,6 +126,7 @@ pith_add_module(pith_provider STATIC
     src/provider/relay.cpp
     src/provider/request_json.cpp
     src/provider/responses.cpp
+    src/provider/stream_event_batcher.cpp
     src/provider/stream_event_json.cpp
   DEPS
     pith_base

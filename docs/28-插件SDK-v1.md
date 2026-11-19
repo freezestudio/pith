@@ -238,7 +238,8 @@ TUI 里可用 `/plugins` 查看同一套状态（签名、能力、工具与最�
 - 响应观察：`after_provider_response` 在收到全部响应头、消费响应体之前发出，
   字段 `status`（HTTP 状态码）与 `headers`（小写名，重复头用 `", "` 合并）；
   429/5xx 也会触发。仅通知，不允许改写。
-- 流事件观察：`provider_stream_event` 每个解析后的 chunk 触发一次，
+- 流事件观察：`provider_stream_event` 按 100ms / 1024 字符聚合文本、
+  thinking 与同一工具的增量后通知；`stop`/`error` 先 flush 再立即透传。
   `data.kind` 为 `textDelta`/`thinkingDelta`/`toolCallDelta`/`stop`/`error`；
   附文本、工具增量、stopReason 与 usage。暴露的是归一化事件，不是原始 SSE 帧；
   慢处理器会拖慢流消费（仅通知，不影响结果）。

@@ -9,6 +9,7 @@
 #include "extension/extension.hpp"
 #include "plugin/host.hpp"
 #include "provider/request_json.hpp"
+#include "provider/stream_event_batcher.hpp"
 #include "provider/stream_event_json.hpp"
 #include "tool/tool_search.hpp"
 
@@ -836,6 +837,17 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
   }
   auto extension_before = extension::make_before_hook(extension_set.hooks, runtime.cwd);
   auto extension_after = extension::make_after_hook(extension_set.hooks, runtime.cwd);
+  // 流事件聚合：100ms / 1024 字符，stop/error 立即透传。
+  std::shared_ptr<provider::StreamEventBatcher> stream_batcher;
+  if (runtime.plugins && runtime.plugins->has_event_plugins()) {
+    const std::shared_ptr<plugin::Manager> plugins = runtime.plugins;
+    stream_batcher = std::make_shared<provider::StreamEventBatcher>(
+        [plugins](const provider::ProviderStreamInfo& info,
+                  const provider::StreamEvent& event) {
+          plugins->notify("provider_stream_event",
+                          provider::stream_event_to_json(info, event));
+        });
+  }
   if (runtime.plugins) {
     const std::shared_ptr<plugin::Manager> plugins = runtime.plugins;
     agent_options.before_tool =
@@ -870,7 +882,10 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
       arguments = std::move(*result);
       return std::nullopt;
     };
-    agent_options.on_event = [plugins](const agent::AgentEvent& event) {
+    agent_options.on_event = [plugins, stream_batcher](const agent::AgentEvent& event) {
+      if (stream_batcher && event.kind == agent::AgentEvent::Kind::AgentEnd) {
+        stream_batcher->flush();
+      }
       const char* name = agent_event_name(event.kind);
       if (name == nullptr) {
         return;
@@ -913,12 +928,13 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
       const provider::Json updated = plugins->intercept_provider_request(payload);
       provider::apply_chat_request_json(updated, request);
     };
-    runtime.agent_options.on_provider_stream_event =
-        [plugins](const provider::ProviderStreamInfo& info,
-                  const provider::StreamEvent& event) {
-          plugins->notify("provider_stream_event",
-                          provider::stream_event_to_json(info, event));
-        };
+    if (stream_batcher) {
+      runtime.agent_options.on_provider_stream_event =
+          [stream_batcher](const provider::ProviderStreamInfo& info,
+                           const provider::StreamEvent& event) {
+            stream_batcher->push(info, event);
+          };
+    }
   }
   if (runtime.plugins) {
     runtime.plugins->notify(

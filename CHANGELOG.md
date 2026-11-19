@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `provider_stream_event` 节流：按 100ms / 1024 字符聚合文本与工具增量，
+  `stop`/`error` 立即透传。
 - `pith doctor --fix`：创建缺失的 agent/sessions 目录（不改配置、不信任项目）。
 
 ## 0.1.5 — 2026-11-19

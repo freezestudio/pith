@@ -5,6 +5,7 @@
 #include "provider/openai.hpp"
 #include "provider/relay.hpp"
 #include "provider/request_json.hpp"
+#include "provider/stream_event_batcher.hpp"
 #include "provider/stream_event_json.hpp"
 #include "provider/responses.hpp"
 #include "provider/types.hpp"
@@ -1177,6 +1178,96 @@ void test_live() {
 
 } // namespace
 
+void test_stream_batcher() {
+  const pi::provider::ProviderStreamInfo info{"p", "m", "openai-completions"};
+  std::vector<std::pair<pi::provider::ProviderStreamInfo, pi::provider::StreamEvent>> out;
+  pi::provider::StreamEventBatcher batcher(
+      [&](const pi::provider::ProviderStreamInfo& i, const pi::provider::StreamEvent& e) {
+        out.emplace_back(i, e);
+      },
+      60000, 1024);
+
+  for (const char* text : {"a", "b", "c"}) {
+    pi::provider::StreamEvent event;
+    event.kind = pi::provider::StreamEvent::Kind::TextDelta;
+    event.text = text;
+    batcher.push(info, event);
+  }
+  check(out.empty(), "batcher: 文本聚合未立即发送");
+  batcher.flush();
+  check(out.size() == 1 && out[0].second.text == "abc", "batcher: 文本合并");
+
+  out.clear();
+  pi::provider::StreamEvent stop;
+  stop.kind = pi::provider::StreamEvent::Kind::Stop;
+  stop.stop_reason = "stop";
+  batcher.push(info, stop);
+  check(out.size() == 1 && out[0].second.kind == pi::provider::StreamEvent::Kind::Stop,
+        "batcher: stop 立即透传");
+
+  out.clear();
+  pi::provider::StreamEvent thinking;
+  thinking.kind = pi::provider::StreamEvent::Kind::ThinkingDelta;
+  thinking.text = "t1";
+  batcher.push(info, thinking);
+  pi::provider::StreamEvent text;
+  text.kind = pi::provider::StreamEvent::Kind::TextDelta;
+  text.text = "x";
+  batcher.push(info, text);
+  batcher.flush();
+  check(out.size() == 2 &&
+            out[0].second.kind == pi::provider::StreamEvent::Kind::ThinkingDelta &&
+            out[1].second.kind == pi::provider::StreamEvent::Kind::TextDelta,
+        "batcher: 类型切换先 flush");
+
+  out.clear();
+  pi::provider::StreamEvent tool1;
+  tool1.kind = pi::provider::StreamEvent::Kind::ToolCallDelta;
+  tool1.tool_index = 0;
+  tool1.tool_id = "t1";
+  tool1.tool_name = "probe";
+  tool1.arguments_delta = R"({"a")";
+  pi::provider::StreamEvent tool2 = tool1;
+  tool2.arguments_delta = ":1}";
+  batcher.push(info, tool1);
+  batcher.push(info, tool2);
+  batcher.flush();
+  check(out.size() == 1 && out[0].second.arguments_delta == R"({"a":1})" &&
+            out[0].second.tool_name == "probe",
+        "batcher: 工具增量合并");
+
+  out.clear();
+  pi::provider::StreamEventBatcher small(
+      [&](const pi::provider::ProviderStreamInfo& i, const pi::provider::StreamEvent& e) {
+        out.emplace_back(i, e);
+      },
+      60000, 3);
+  pi::provider::StreamEvent chunk;
+  chunk.kind = pi::provider::StreamEvent::Kind::TextDelta;
+  chunk.text = "abcd";
+  small.push(info, chunk);
+  check(out.size() == 1 && out[0].second.text == "abcd", "batcher: 字符上限立即发送");
+
+  out.clear();
+  pi::provider::StreamEventBatcher timed(
+      [&](const pi::provider::ProviderStreamInfo& i, const pi::provider::StreamEvent& e) {
+        out.emplace_back(i, e);
+      },
+      1, 1024);
+  pi::provider::StreamEvent first;
+  first.kind = pi::provider::StreamEvent::Kind::TextDelta;
+  first.text = "a";
+  timed.push(info, first);
+  std::this_thread::sleep_for(std::chrono::milliseconds(3));
+  pi::provider::StreamEvent second;
+  second.kind = pi::provider::StreamEvent::Kind::TextDelta;
+  second.text = "b";
+  timed.push(info, second);
+  check(out.size() == 1 && out[0].second.text == "a", "batcher: 时间窗口 flush");
+  timed.flush();
+  check(out.size() == 2 && out[1].second.text == "b", "batcher: 窗口后剩余内容");
+}
+
 void test_stream_event_json() {
   const pi::provider::ProviderStreamInfo info{"deepseek", "deepseek-flash",
                                               "openai-completions"};
@@ -1320,6 +1411,7 @@ int main() {
   test_response_callback();
   test_provider_error_classification();
   test_stream_event_json();
+  test_stream_batcher();
   test_openai_response_callback();
   test_azure_http();
   test_bedrock_http();
