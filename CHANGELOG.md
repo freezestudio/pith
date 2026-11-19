@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `scripts/release_ops.sh`：Release 列表、删除（可选删 tag）、重传资产、
+  重跑发布 workflow；支持 `--dry-run`/`--replace`。
+
 ## 0.1.6 — 2026-11-19
 
 - 发布产物附带 CycloneDX 1.5 SBOM（`*.cdx.json`，含 stdexec/nlohmann/libcurl/

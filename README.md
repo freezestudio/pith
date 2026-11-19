@@ -106,6 +106,15 @@ git push origin v0.1.1
 `RELEASE_SIGNING_SEED`（base64 32 字节 Ed25519 种子）。版本只在
 `CMakeLists.txt` 的 `project(VERSION)` 维护，`--version` 由 CMake 注入。
 
+发布运维（自检失败/误发时）：
+
+```bash
+./scripts/release_ops.sh list
+./scripts/release_ops.sh upload <tag> dist --replace   # 重传资产
+./scripts/release_ops.sh rebuild <tag>                # 重跑 release workflow
+./scripts/release_ops.sh delete <tag> --yes [--purge-tag]
+```
+
 验证发布产物：
 
 ```bash
