@@ -75,6 +75,12 @@ ParsedMarkdown parse_markdown(std::string_view text) {
   return parsed;
 }
 
+// GCC 14 在 -O3 下对 std::string 的小字符串拼接/返回有 -Warray-bounds 误报
+//（已知误报，见 first_line 的 truncated 返回）。仅屏蔽该函数。
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Warray-bounds"
+#endif
 std::string first_line(std::string_view text) {
   std::size_t start = 0;
   while (start <= text.size()) {
@@ -97,6 +103,9 @@ std::string first_line(std::string_view text) {
   }
   return {};
 }
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
 
 void add_skill(Resources& resources, const std::filesystem::path& file) {
   const ParsedMarkdown parsed = parse_markdown(read_file(file));
