@@ -1,11 +1,13 @@
 # Changelog
 
-## Unreleased
+## 0.1.7 — 2026-11-19
 
 - 插件事件订阅：清单 `events` 支持 `*` 通配；未订阅事件/流事件不产生请求或
   序列化开销。
 - `scripts/release_ops.sh`：Release 列表、删除（可选删 tag）、重传资产、
   重跑发布 workflow；支持 `--dry-run`/`--replace`。
+- 性能基准：`bench/bench.cpp` + `scripts/bench.sh`，覆盖工具批次、上下文估算、
+  流事件聚合、缓存决策与启动耗时；结果见 `docs/30-性能基准.md`。
 
 ## 0.1.6 — 2026-11-19
 

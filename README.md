@@ -81,6 +81,9 @@ PICPP_STDEXEC_DIR=/path/to/stdexec ./scripts/ci.sh
 
 # 插件 UI 的 TUI 端到端冒烟（需要 tmux + python3）
 ./scripts/smoke_plugin_ui_tmux.sh
+
+# 核心性能基准（非 CI 门禁，见 docs/30）
+PICPP_STDEXEC_DIR=/path/to/stdexec ./scripts/bench.sh
 ```
 
 发布产物（静态 libstdc++/libgcc，libcurl 仍动态）：

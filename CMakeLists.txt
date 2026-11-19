@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.28)
 
 project(pith
-  VERSION 0.1.6
+  VERSION 0.1.7
   DESCRIPTION "C++ port of the pi agent harness"
   LANGUAGES CXX)
 
@@ -19,6 +19,7 @@ endif()
 option(PICPP_BUILD_TESTS "构建测试" ON)
 option(PICPP_WERROR "警告视为错误" OFF)
 option(PICPP_STATIC_RUNTIME "静态链接 libstdc++/libgcc（发布产物用）" OFF)
+option(PICPP_BUILD_BENCH "构建性能基准" OFF)
 
 include(cmake/Dependencies.cmake)
 include(cmake/PithModule.cmake)
@@ -421,4 +422,8 @@ install(FILES
 if(PICPP_BUILD_TESTS)
   enable_testing()
   add_subdirectory(tests)
+endif()
+
+if(PICPP_BUILD_BENCH)
+  add_subdirectory(bench)
 endif()
