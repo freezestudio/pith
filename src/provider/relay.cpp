@@ -15,6 +15,7 @@ RelayProvider::RelayProvider(std::shared_ptr<Provider> inner) {
   chain_.clear();
   chain_.push_back(inner_);
   unhealthy_until_.assign(1, {});
+  generation_.fetch_add(1, std::memory_order_relaxed);
 }
 
 void RelayProvider::set(std::shared_ptr<Provider> inner) {
@@ -27,6 +28,7 @@ void RelayProvider::set(std::shared_ptr<Provider> inner) {
   chain_.clear();
   chain_.push_back(inner_);
   unhealthy_until_.assign(1, {});
+  generation_.fetch_add(1, std::memory_order_relaxed);
 }
 
 void RelayProvider::set_fallback_callback(FallbackCallback callback) {
@@ -56,10 +58,15 @@ void RelayProvider::set_chain(std::vector<std::shared_ptr<Provider>> chain) {
   inner_ = chain.front();
   chain_ = std::move(chain);
   unhealthy_until_.assign(chain_.size(), {});
+  generation_.fetch_add(1, std::memory_order_relaxed);
 }
 
 Api RelayProvider::api() const noexcept {
   return api_;
+}
+
+std::uint64_t RelayProvider::generation() const noexcept {
+  return generation_.load(std::memory_order_relaxed);
 }
 
 ChatResult RelayProvider::chat(const ChatRequest& request, const EventCallback& on_event,

@@ -4,6 +4,7 @@
 
 #include "provider/types.hpp"
 
+#include <atomic>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -31,6 +32,7 @@ public:
   [[nodiscard]] std::int64_t cooldown_ms() const noexcept;
 
   [[nodiscard]] Api api() const noexcept override;
+  [[nodiscard]] std::uint64_t generation() const noexcept override;
   ChatResult chat(const ChatRequest& request, const EventCallback& on_event = {},
                   const std::atomic_bool* cancel = nullptr) override;
 
@@ -41,6 +43,7 @@ private:
   FallbackCallback fallback_callback_;
   std::vector<std::chrono::steady_clock::time_point> unhealthy_until_;
   std::int64_t cooldown_ms_ = 30000;
+  mutable std::atomic<std::uint64_t> generation_{0};
   Api api_ = Api::OpenAiCompletions;
 };
 

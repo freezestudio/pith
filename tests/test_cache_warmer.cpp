@@ -93,6 +93,47 @@ private:
   std::vector<ChatRequest> requests_;
 };
 
+class GenerationProvider final : public pi::provider::Provider {
+public:
+  [[nodiscard]] pi::provider::Api api() const noexcept override {
+    return pi::provider::Api::OpenAiCompletions;
+  }
+  [[nodiscard]] std::uint64_t generation() const noexcept override {
+    return gen.load(std::memory_order_relaxed);
+  }
+  ChatResult chat(const ChatRequest&, const pi::provider::EventCallback&,
+                  const std::atomic_bool*) override {
+    ++calls;
+    ChatResult result;
+    result.text = "ok";
+    result.stop_reason = "stop";
+    return result;
+  }
+  std::atomic<std::uint64_t> gen{0};
+  std::atomic_int calls{0};
+};
+
+class FallbackIdentityProvider final : public pi::provider::Provider {
+public:
+  [[nodiscard]] pi::provider::Api api() const noexcept override {
+    return pi::provider::Api::OpenAiCompletions;
+  }
+  ChatResult chat(const ChatRequest&, const pi::provider::EventCallback&,
+                  const std::atomic_bool*) override {
+    ++calls;
+    ChatResult result;
+    result.text = "ok";
+    result.stop_reason = "stop";
+    result.provider = "fallback";
+    result.model = "fallback-model";
+    result.usage.input_tokens = 1'000'000;
+    result.usage.output_tokens = 2;
+    result.usage.total_tokens = 1'000'002;
+    return result;
+  }
+  std::atomic_int calls{0};
+};
+
 bool near(double a, double b) {
   return std::abs(a - b) < 1e-9;
 }
@@ -200,6 +241,52 @@ void test_skipped() {
   check(provider.call_count() == 0, "skip: 没有请求");
 }
 
+void test_generation_guard() {
+  GenerationProvider provider;
+  pi::context::CacheWarmer warmer(provider);
+  CacheWarmingSettings settings;
+  settings.min_ttl_ms = 0;
+  settings.min_expected_savings = 0.0;
+  warmer.arm(sample_request(), 1'000'000, 200, CostRates{1.0, 2.0, 0.01, 1.0}, settings);
+  check(warmer.active(), "generation: 已调度");
+  provider.gen.store(7, std::memory_order_relaxed);
+  for (int i = 0; i < 40; ++i) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    if (!warmer.active()) {
+      break;
+    }
+  }
+  check(provider.calls.load() == 0, "generation: 切换后不发送预热");
+  const auto outcome = warmer.last_outcome();
+  check(outcome.attempted && outcome.aborted &&
+            outcome.error.find("provider 已切换") != std::string::npos,
+        "generation: 记录跳过原因");
+}
+
+void test_fallback_identity_skip() {
+  TempDir dir;
+  auto session = pi::session::Session::create(dir.path / "fallback.jsonl", "/tmp");
+  ToolRegistry tools;
+  FallbackIdentityProvider provider;
+
+  AgentOptions options;
+  options.system = "系统提示";
+  options.provider = "primary";
+  options.model = "primary-model";
+  options.cache_retention = pi::provider::CacheRetention::Short;
+  options.cache_ttl_ms = 200;
+  options.cost_rates = CostRates{1.0, 2.0, 0.01, 1.0};
+  options.cache_warming.min_ttl_ms = 0;
+  options.cache_warming.min_expected_savings = 0.01;
+
+  AgentLoop loop(provider, session, tools, options);
+  const auto result = loop.run("hello", {});
+  check(result.completed, "fallback warm: run 完成");
+  check(!loop.cache_warming_active(), "fallback warm: 不调度预热");
+  std::this_thread::sleep_for(std::chrono::milliseconds(300));
+  check(provider.calls.load() == 1, "fallback warm: 没有额外请求");
+}
+
 void test_agent_idle_warm() {
   TempDir dir;
   auto session = pi::session::Session::create(dir.path / "warm.jsonl", "/tmp");
@@ -248,6 +335,8 @@ int main() {
   test_warm_once();
   test_cancel();
   test_skipped();
+  test_generation_guard();
+  test_fallback_identity_skip();
   test_agent_idle_warm();
 
   if (g_failures != 0) {

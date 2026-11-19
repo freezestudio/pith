@@ -127,6 +127,8 @@ pith --cache-warming idle      # off / idle，默认 idle
   `evaluateCacheWarming` 估算能在下一次请求前省下至少 $0.05，则在该 TTL 的 90%（至少留
   10 秒）后用同一前缀重放一次 `max_tokens=1` 的请求，让缓存继续存活。
   TTL 不超过 10 秒不调度；真实请求开始前会取消预热；模型切换也会取消。
+  预热任务会记录 provider 代次，切换后自动跳过；fallback provider 应答的一轮
+  不调度预热（避免用 fallback 前缀去预热主 provider）。
 - 只在 idle 模式做预热（没有 streaming 模式）；成功预热会写入 `usage` entry
   （`kind: "cache_warm"`），因此 TUI/RPC 的 token/cost 统计与 pi 的 UsageEntry 一致。
 - cache 命中率：TUI footer `CHxx.x%` = 最近一次请求的 `cacheRead /

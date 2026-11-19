@@ -839,8 +839,10 @@ void test_relay_provider() {
     fallback_reason = reason;
   });
   auto failing = std::make_shared<FailingProvider>();
+  const auto generation_before = relay.generation();
   relay.set_chain({failing,
                    std::make_shared<FixedProvider>(pi::provider::Api::OpenAiCompletions, "三")});
+  check(relay.generation() > generation_before, "relay: 切换链递增 generation");
   check(relay.chat(request).text == "三", "relay: fallback 链");
   check(fallback_index == 1 && fallback_reason == "provider down", "relay: fallback 回调");
 

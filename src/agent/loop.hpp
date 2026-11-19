@@ -56,6 +56,7 @@ public:
   void abort_retry();
   // 模型切换等场景：停止空闲预热，避免用旧模型/旧前缀继续续期。
   void cancel_cache_warming();
+  [[nodiscard]] bool cache_warming_active() const { return cache_warmer_.active(); }
   // abort 后再次运行前调用。
   void clear_abort();
 

@@ -167,11 +167,23 @@ void AgentLoop::cancel_cache_warming() {
   cache_warmer_.cancel();
   cache_request_.reset();
   cache_prompt_tokens_ = 0;
+  cache_provider_.clear();
+  cache_model_.clear();
 }
 
 void AgentLoop::arm_cache_warmer() {
   if (!cache_request_ || options_.cache_retention == provider::CacheRetention::None ||
       options_.cache_ttl_ms <= 0 || !options_.cache_warming.enabled) {
+    return;
+  }
+  // fallback provider 应答时不预热：下次真实请求会先走主 provider，
+  // 用 fallback 的前缀预热主 provider 无意义。
+  if (!cache_request_->provider.empty() && !cache_provider_.empty() &&
+      cache_request_->provider != cache_provider_) {
+    return;
+  }
+  if (!cache_request_->model.empty() && !cache_model_.empty() &&
+      cache_request_->model != cache_model_) {
     return;
   }
   cache_warmer_.arm(*cache_request_, cache_prompt_tokens_, options_.cache_ttl_ms,

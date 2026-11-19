@@ -77,6 +77,7 @@ void CacheWarmer::arm(const provider::ChatRequest& request, std::int64_t prompt_
   {
     std::lock_guard lock(mutex_);
     request_ = request;
+    generation_ = provider_.generation();
     last_outcome_ = CacheWarmingOutcome{};
     stop_ = false;
     scheduled_ = true;
@@ -128,12 +129,20 @@ void CacheWarmer::worker(std::int64_t delay_ms) {
     return;
   }
   const provider::ChatRequest request = *request_;
+  const std::uint64_t generation = generation_;
   scheduled_ = false;
   in_flight_ = true;
   abort_warm_.store(false, std::memory_order_relaxed);
   lock.unlock();
 
-  CacheWarmingOutcome outcome = replay(request, &abort_warm_);
+  CacheWarmingOutcome outcome;
+  if (provider_.generation() != generation) {
+    outcome.attempted = true;
+    outcome.aborted = true;
+    outcome.error = "provider 已切换，跳过缓存预热";
+  } else {
+    outcome = replay(request, &abort_warm_);
+  }
 
   WarmedCallback callback;
   {

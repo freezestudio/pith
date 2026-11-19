@@ -198,6 +198,10 @@ struct ProviderStreamInfo {
 class Provider {
 public:
   virtual ~Provider() = default;
+
+  // 配置代次：RelayProvider 在切换模型/链时递增，用于让缓存预热等
+  // 后台任务识别“请求已过期”。
+  [[nodiscard]] virtual std::uint64_t generation() const noexcept { return 0; }
   virtual ChatResult chat(const ChatRequest& request, const EventCallback& on_event = {},
                           const std::atomic_bool* cancel = nullptr) = 0;
   [[nodiscard]] virtual Api api() const noexcept = 0;

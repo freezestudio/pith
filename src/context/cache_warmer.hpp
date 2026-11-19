@@ -97,6 +97,7 @@ private:
   bool scheduled_ = false;
   bool in_flight_ = false;
   std::optional<provider::ChatRequest> request_;
+  std::uint64_t generation_ = 0;
   CacheWarmingOutcome last_outcome_;
   WarmedCallback on_warmed_;
   std::atomic_bool abort_warm_{false};
