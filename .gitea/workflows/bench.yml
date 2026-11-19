@@ -31,7 +31,7 @@ jobs:
       - name: run benchmarks
         env:
           PICPP_JOBS: "4"
-          PITH_BENCH_BASELINE: ${{ github.workspace }}/bench/baseline-ci.json
+          PITH_BENCH_BASELINE: bench/baseline-ci.json
         run: |
           set -eux
           if command -v g++-14 >/dev/null 2>&1; then
