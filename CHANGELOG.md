@@ -7,6 +7,7 @@
   切换模型清理缓存状态。
 - 发布产物附带 `build-info.json`（版本、commit、编译器、C++ 标准、
   stdexec commit、nlohmann/libcurl 版本、构建时间）；发布后自检会校验版本。
+- 修复 build-info 的 `dirty` 误判（`git diff` 不接受 `--untracked-files`）。
 
 ## 0.1.4 — 2026-11-18
 

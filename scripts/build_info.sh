@@ -20,7 +20,7 @@ if [[ ! -x "$binary" ]]; then
 fi
 version="$("$binary" --version | awk '{print $2}')"
 commit="$(git -C "$root" rev-parse --short HEAD 2>/dev/null || echo unknown)"
-if git -C "$root" diff --quiet --untracked-files=no 2>/dev/null; then
+if [[ -z "$(git -C "$root" status --porcelain --untracked-files=no 2>/dev/null)" ]]; then
   dirty=false
 else
   dirty=true
