@@ -80,6 +80,7 @@ ParsedMarkdown parse_markdown(std::string_view text) {
 #if defined(__GNUC__) && !defined(__clang__)
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Warray-bounds"
+#pragma GCC diagnostic ignored "-Wstringop-overread"
 #endif
 std::string first_line(std::string_view text) {
   std::size_t start = 0;
