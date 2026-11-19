@@ -76,7 +76,8 @@ jobs:
             curl -sS -f -H "$auth" "$api/releases/tags/$TAG" -o /tmp/release.json
           fi
           release_id=$(python3 -c 'import json,sys;print(json.load(open("/tmp/release.json"))["id"])')
-          for file in "$PITH_DIST"/*.tar.gz "$PITH_DIST"/*.sha256 "$PITH_DIST"/*.sig.json; do
+          for file in "$PITH_DIST"/*.tar.gz "$PITH_DIST"/*.sha256 "$PITH_DIST"/*.sig.json \
+            "$PITH_DIST"/*.build-info.json; do
             [ -f "$file" ] || continue
             name=$(basename "$file")
             echo "upload $name"
@@ -104,9 +105,12 @@ jobs:
           mkdir -p "$work"
           cd "$work"
           base="$SERVER/$REPO/releases/download/$TAG"
-          for file in "$name" "$name.sha256" "$name.sig.json"; do
+          info="pith-${version}-linux-x86_64.build-info.json"
+          for file in "$name" "$name.sha256" "$name.sig.json" "$info"; do
             curl -fsSL -H "Authorization: token $TOKEN" -o "$file" "$base/$file"
           done
+          python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["version"]==sys.argv[2], d; print("build-info", d["version"], d["commit"], d["compilerVersion"])' \
+            "$info" "$version"
           sha256sum -c "$name.sha256"
           "${PITH_DIST}-bin/pith" verify "$name" --sig "$name.sig.json" \
             --key "$GITHUB_WORKSPACE/release/pith-release.pub"

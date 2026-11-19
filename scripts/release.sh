@@ -46,6 +46,8 @@ mkdir -p "$stage"
 cp "$binary" "$stage/pith"
 cp "$root/README.md" "$root/NOTICE" "$stage/"
 cp -R "$root/docs" "$stage/docs"
+"$root/scripts/build_info.sh" "$build_dir" "$dist_dir/$package.build-info.json"
+cp "$dist_dir/$package.build-info.json" "$stage/build-info.json"
 
 if command -v strip >/dev/null 2>&1; then
   strip "$stage/pith"

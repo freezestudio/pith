@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.5 — 2026-11-19
+
+- TUI `/plugins`：查看插件签名状态、能力、工具与最近钩子记录（只读）。
+- 缓存预热与 fallback 一致性：provider 代次校验、fallback 应答不预热、
+  切换模型清理缓存状态。
+- 发布产物附带 `build-info.json`（版本、commit、编译器、C++ 标准、
+  stdexec commit、nlohmann/libcurl 版本、构建时间）；发布后自检会校验版本。
+
 ## 0.1.4 — 2026-11-18
 
 - `pith doctor [--json] [--strict]`：环境、设置、信任、凭据、模型、MCP、插件、
