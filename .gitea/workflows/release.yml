@@ -77,7 +77,7 @@ jobs:
           fi
           release_id=$(python3 -c 'import json,sys;print(json.load(open("/tmp/release.json"))["id"])')
           for file in "$PITH_DIST"/*.tar.gz "$PITH_DIST"/*.sha256 "$PITH_DIST"/*.sig.json \
-            "$PITH_DIST"/*.build-info.json; do
+            "$PITH_DIST"/*.build-info.json "$PITH_DIST"/*.cdx.json; do
             [ -f "$file" ] || continue
             name=$(basename "$file")
             echo "upload $name"
@@ -106,11 +106,14 @@ jobs:
           cd "$work"
           base="$SERVER/$REPO/releases/download/$TAG"
           info="pith-${version}-linux-x86_64.build-info.json"
-          for file in "$name" "$name.sha256" "$name.sig.json" "$info"; do
+          sbom="pith-${version}-linux-x86_64.cdx.json"
+          for file in "$name" "$name.sha256" "$name.sig.json" "$info" "$sbom"; do
             curl -fsSL -H "Authorization: token $TOKEN" -o "$file" "$base/$file"
           done
           python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["version"]==sys.argv[2], d; print("build-info", d["version"], d["commit"], d["compilerVersion"])' \
             "$info" "$version"
+          python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["bomFormat"]=="CycloneDX", d; assert d["metadata"]["component"]["version"]==sys.argv[2], d; print("sbom", len(d["components"]), "components")' \
+            "$sbom" "$version"
           sha256sum -c "$name.sha256"
           "${PITH_DIST}-bin/pith" verify "$name" --sig "$name.sig.json" \
             --key "$GITHUB_WORKSPACE/release/pith-release.pub"

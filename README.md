@@ -102,7 +102,7 @@ git push origin v0.1.1
 ```
 
 工作流在标签 runner 上构建，创建 Gitea Release 并上传 tar.gz + sha256 +
-`.sig.json` + `build-info.json`；需要 secret `RELEASE_TOKEN`（`write:repository`）与
+`.sig.json` + `build-info.json` + `*.cdx.json`（CycloneDX SBOM）；需要 secret `RELEASE_TOKEN`（`write:repository`）与
 `RELEASE_SIGNING_SEED`（base64 32 字节 Ed25519 种子）。版本只在
 `CMakeLists.txt` 的 `project(VERSION)` 维护，`--version` 由 CMake 注入。
 

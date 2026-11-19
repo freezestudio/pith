@@ -53,6 +53,9 @@ if command -v strip >/dev/null 2>&1; then
   strip "$stage/pith"
 fi
 
+"$root/scripts/sbom.sh" "$build_dir" "$stage/pith" "$dist_dir/$package.cdx.json"
+cp "$dist_dir/$package.cdx.json" "$stage/sbom.cdx.json"
+
 mkdir -p "$dist_dir"
 tar -czf "$dist_dir/$package.tar.gz" -C "$dist_dir" "$package"
 if command -v sha256sum >/dev/null 2>&1; then
