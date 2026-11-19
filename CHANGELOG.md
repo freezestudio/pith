@@ -5,6 +5,7 @@
 - 基准回归检查：`scripts/bench.sh --check` + `bench/baseline.json`；
   新增手动/每周 Gitea workflow（默认告警，`PITH_BENCH_STRICT=1` 才失败）。
 - 基准构建不启用 `PICPP_WERROR`，规避 GCC 14 `-O3` 的 std::string 误报。
+- CI 基准使用独立 `bench/baseline-ci.json`，避免 runner 与开发机硬件差异。
 
 ## 0.1.7 — 2026-11-19
 
