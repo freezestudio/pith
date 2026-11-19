@@ -84,6 +84,7 @@ PICPP_STDEXEC_DIR=/path/to/stdexec ./scripts/ci.sh
 
 # 核心性能基准（非 CI 门禁，见 docs/30）
 PICPP_STDEXEC_DIR=/path/to/stdexec ./scripts/bench.sh
+./scripts/bench.sh --check   # 与 bench/baseline.json 比较（默认仅告警）
 ```
 
 发布产物（静态 libstdc++/libgcc，libcurl 仍动态）：

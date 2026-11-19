@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- 基准回归检查：`scripts/bench.sh --check` + `bench/baseline.json`；
+  新增手动/每周 Gitea workflow（默认告警，`PITH_BENCH_STRICT=1` 才失败）。
+
 ## 0.1.7 — 2026-11-19
 
 - 插件事件订阅：清单 `events` 支持 `*` 通配；未订阅事件/流事件不产生请求或

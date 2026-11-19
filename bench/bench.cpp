@@ -12,6 +12,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #ifndef PITH_VERSION
@@ -37,6 +38,28 @@ struct TempDir {
   ~TempDir() {
     std::error_code ec;
     std::filesystem::remove_all(path, ec);
+  }
+};
+
+struct Metrics {
+  int tool_calls = 0;
+  double tool_ms = 0.0;
+  double token_ms = 0.0;
+  std::int64_t tokens = 0;
+  int stream_events = 0;
+  double stream_ms = 0.0;
+  int stream_flushes = 0;
+  int cache_ops = 0;
+  double cache_ms = 0.0;
+
+  [[nodiscard]] double tool_us_per_call() const {
+    return tool_calls == 0 ? 0.0 : tool_ms * 1000.0 / tool_calls;
+  }
+  [[nodiscard]] double stream_events_per_sec() const {
+    return stream_ms <= 0.0 ? 0.0 : static_cast<double>(stream_events) / stream_ms / 1000.0;
+  }
+  [[nodiscard]] double cache_ns_per_op() const {
+    return cache_ops == 0 ? 0.0 : cache_ms * 1000000.0 / cache_ops;
   }
 };
 
@@ -97,7 +120,7 @@ private:
   bool called_ = false;
 };
 
-void bench_tool_batch() {
+void bench_tool_batch(Metrics& metrics) {
   constexpr int kRounds = 20;
   constexpr int kToolsPerBatch = 20;
   TempDir dir;
@@ -119,13 +142,11 @@ void bench_tool_batch() {
       std::fprintf(stderr, "bench: tool batch run failed: %s\n", result.error.c_str());
     }
   }
-  const double ms = elapsed_ms(start);
-  const int calls = tool->calls.load();
-  std::printf("tool_batch      %d calls (%dx%d)  %8.2f ms  %7.1f us/call\n", calls, kRounds,
-              kToolsPerBatch, ms, ms * 1000.0 / static_cast<double>(calls));
+  metrics.tool_ms = elapsed_ms(start);
+  metrics.tool_calls = tool->calls.load();
 }
 
-void bench_token_estimate() {
+void bench_token_estimate(Metrics& metrics) {
   std::vector<Json> messages;
   messages.reserve(2000);
   const std::string text(200, 'x');
@@ -136,17 +157,14 @@ void bench_token_estimate() {
   }
   std::vector<pi::ToolSpec> tools{
       pi::ToolSpec{"probe", "bench", Json::parse(R"({"type":"object","properties":{}})")}};
-  std::int64_t tokens = 0;
   const auto start = Clock::now();
   for (int i = 0; i < 20; ++i) {
-    tokens = pi::context::estimate_context_tokens(messages, "system", tools).tokens;
+    metrics.tokens = pi::context::estimate_context_tokens(messages, "system", tools).tokens;
   }
-  const double ms = elapsed_ms(start);
-  std::printf("token_estimate  2000 msgs x20  %8.2f ms  tokens=%lld\n", ms,
-              static_cast<long long>(tokens));
+  metrics.token_ms = elapsed_ms(start);
 }
 
-void bench_stream_batcher() {
+void bench_stream_batcher(Metrics& metrics) {
   constexpr int kEvents = 200000;
   const pi::provider::ProviderStreamInfo info{"bench", "bench", "openai-completions"};
   std::atomic_int flushed{0};
@@ -162,12 +180,12 @@ void bench_stream_batcher() {
     batcher.push(info, event);
   }
   batcher.flush();
-  const double ms = elapsed_ms(start);
-  std::printf("stream_batcher  %d events      %8.2f ms  %7.1fM events/s  flushes=%d\n", kEvents,
-              ms, static_cast<double>(kEvents) / ms / 1000.0, flushed.load());
+  metrics.stream_ms = elapsed_ms(start);
+  metrics.stream_events = kEvents;
+  metrics.stream_flushes = flushed.load();
 }
 
-void bench_cache_decision() {
+void bench_cache_decision(Metrics& metrics) {
   constexpr int kOps = 1000000;
   const pi::context::CacheWarmingSettings settings;
   const pi::provider::CostRates rates{1.0, 2.0, 0.01, 1.0};
@@ -176,34 +194,72 @@ void bench_cache_decision() {
   for (int i = 0; i < kOps; ++i) {
     warm += pi::context::evaluate_cache_warming(1'000'000, rates, settings).warm ? 1 : 0;
   }
-  const double ms = elapsed_ms(start);
-  std::printf("cache_decision  %d ops         %8.2f ms  %7.1f ns/op  warm=%d\n", kOps, ms,
-              ms * 1000000.0 / static_cast<double>(kOps), warm);
+  metrics.cache_ms = elapsed_ms(start);
+  metrics.cache_ops = kOps;
+  (void)warm;
+}
+
+const char* os_name() {
+#if defined(__linux__)
+  return "linux";
+#elif defined(__APPLE__)
+  return "darwin";
+#else
+  return "unknown";
+#endif
+}
+
+const char* arch_name() {
+#if defined(__x86_64__)
+  return "x86_64";
+#elif defined(__aarch64__)
+  return "arm64";
+#else
+  return "unknown";
+#endif
 }
 
 } // namespace
 
-int main() {
+int main(int argc, char** argv) {
+  const bool json_output = argc > 1 && std::string_view{argv[1]} == "--json";
+  Metrics metrics;
+  bench_tool_batch(metrics);
+  bench_token_estimate(metrics);
+  bench_stream_batcher(metrics);
+  bench_cache_decision(metrics);
+
+  if (json_output) {
+    const Json out{{"version", PITH_VERSION},
+                   {"platform", std::string{os_name()} + "/" + arch_name()},
+                   {"tool_batch_us_per_call", metrics.tool_us_per_call()},
+                   {"tool_batch_calls", metrics.tool_calls},
+                   {"token_estimate_ms", metrics.token_ms},
+                   {"token_estimate_tokens", metrics.tokens},
+                   {"stream_events_per_sec",
+                    metrics.stream_ms <= 0.0
+                        ? 0.0
+                        : static_cast<double>(metrics.stream_events) * 1000.0 /
+                              metrics.stream_ms},
+                   {"stream_events", metrics.stream_events},
+                   {"stream_flushes", metrics.stream_flushes},
+                   {"cache_decision_ns_per_op", metrics.cache_ns_per_op()},
+                   {"cache_decision_ops", metrics.cache_ops}};
+    std::printf("%s\n", out.dump(2).c_str());
+    return 0;
+  }
+
   std::printf("pith benchmark %s\n", PITH_VERSION);
-#if defined(__linux__)
-  const char* os_name = "linux";
-#elif defined(__APPLE__)
-  const char* os_name = "darwin";
-#else
-  const char* os_name = "unknown";
-#endif
-#if defined(__x86_64__)
-  const char* arch = "x86_64";
-#elif defined(__aarch64__)
-  const char* arch = "arm64";
-#else
-  const char* arch = "unknown";
-#endif
-  std::printf("platform=%s/%s cxx=%ld compiler=%s\n", os_name, arch,
+  std::printf("platform=%s/%s cxx=%ld compiler=%s\n", os_name(), arch_name(),
               static_cast<long>(__cplusplus), __VERSION__);
-  bench_tool_batch();
-  bench_token_estimate();
-  bench_stream_batcher();
-  bench_cache_decision();
+  std::printf("tool_batch      %d calls        %8.2f ms  %7.1f us/call\n", metrics.tool_calls,
+              metrics.tool_ms, metrics.tool_us_per_call());
+  std::printf("token_estimate  2000 msgs x20  %8.2f ms  tokens=%lld\n", metrics.token_ms,
+              static_cast<long long>(metrics.tokens));
+  std::printf("stream_batcher  %d events      %8.2f ms  %7.1fM events/s  flushes=%d\n",
+              metrics.stream_events, metrics.stream_ms, metrics.stream_events_per_sec(),
+              metrics.stream_flushes);
+  std::printf("cache_decision  %d ops         %8.2f ms  %7.1f ns/op\n", metrics.cache_ops,
+              metrics.cache_ms, metrics.cache_ns_per_op());
   return 0;
 }
