@@ -449,12 +449,15 @@ void Manager::stop() {
 
 void Manager::notify(std::string_view event, const Json& payload) {
   for (auto& process : processes_) {
-    if (has_capability(process->manifest(), "event")) {
+    if (has_capability(process->manifest(), "event") &&
+        wants_event(process->manifest(), event)) {
       process->notify_event(event, payload);
     }
   }
   for (auto& native : natives_) {
-    native->dispatch_event(event, payload);
+    if (native->wants_event(event)) {
+      native->dispatch_event(event, payload);
+    }
   }
 }
 
@@ -462,7 +465,8 @@ SessionEventResult Manager::intercept_session_event(std::string_view event, cons
   SessionEventResult result;
   result.payload = payload;
   for (auto& process : processes_) {
-    if (!has_capability(process->manifest(), "event")) {
+    if (!has_capability(process->manifest(), "event") ||
+        !wants_event(process->manifest(), event)) {
       continue;
     }
     const Json before = result.payload;
@@ -522,10 +526,26 @@ bool Manager::has_event_plugins() const noexcept {
   return false;
 }
 
+bool Manager::has_event_subscribers(std::string_view event) const noexcept {
+  for (const auto& process : processes_) {
+    if (has_capability(process->manifest(), "event") &&
+        wants_event(process->manifest(), event)) {
+      return true;
+    }
+  }
+  for (const auto& native : natives_) {
+    if (native->event_capable() && native->wants_event(event)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 Json Manager::intercept_provider_request(const Json& payload) {
   Json current = payload;
   for (auto& process : processes_) {
-    if (!has_capability(process->manifest(), "event")) {
+    if (!has_capability(process->manifest(), "event") ||
+        !wants_event(process->manifest(), "before_provider_request")) {
       continue;
     }
     const Json before = current;

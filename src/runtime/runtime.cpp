@@ -270,7 +270,7 @@ Result<ProviderBuild> prepare_provider(const Options& options, const provider::M
 // after_provider_response：把状态码与响应头广播给 event 插件。
 provider::ResponseCallback make_response_callback(
     const std::shared_ptr<plugin::Manager>& plugins) {
-  if (!plugins || !plugins->has_event_plugins()) {
+  if (!plugins || !plugins->has_event_subscribers("after_provider_response")) {
     return {};
   }
   return [plugins](long status,
@@ -839,7 +839,8 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
   auto extension_after = extension::make_after_hook(extension_set.hooks, runtime.cwd);
   // 流事件聚合：100ms / 1024 字符，stop/error 立即透传。
   std::shared_ptr<provider::StreamEventBatcher> stream_batcher;
-  if (runtime.plugins && runtime.plugins->has_event_plugins()) {
+  if (runtime.plugins &&
+      runtime.plugins->has_event_subscribers("provider_stream_event")) {
     const std::shared_ptr<plugin::Manager> plugins = runtime.plugins;
     stream_batcher = std::make_shared<provider::StreamEventBatcher>(
         [plugins](const provider::ProviderStreamInfo& info,
@@ -921,13 +922,16 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
     agent_options.after_tool = std::move(extension_after);
   }
   runtime.agent_options = std::move(agent_options);
-  if (runtime.plugins && runtime.plugins->has_event_plugins()) {
+  if (runtime.plugins) {
     auto plugins = runtime.plugins;
-    runtime.agent_options.before_provider_request = [plugins](provider::ChatRequest& request) {
-      const provider::Json payload = provider::chat_request_to_json(request);
-      const provider::Json updated = plugins->intercept_provider_request(payload);
-      provider::apply_chat_request_json(updated, request);
-    };
+    if (plugins->has_event_subscribers("before_provider_request")) {
+      runtime.agent_options.before_provider_request =
+          [plugins](provider::ChatRequest& request) {
+            const provider::Json payload = provider::chat_request_to_json(request);
+            const provider::Json updated = plugins->intercept_provider_request(payload);
+            provider::apply_chat_request_json(updated, request);
+          };
+    }
     if (stream_batcher) {
       runtime.agent_options.on_provider_stream_event =
           [stream_batcher](const provider::ProviderStreamInfo& info,

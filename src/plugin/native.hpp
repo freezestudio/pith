@@ -29,6 +29,7 @@ public:
     return tools_;
   }
   [[nodiscard]] bool event_capable() const noexcept { return event_capable_; }
+  [[nodiscard]] bool wants_event(std::string_view event) const;
   [[nodiscard]] const std::string& name() const noexcept { return name_; }
   void set_ui_handler(UiHandler handler);
   [[nodiscard]] Result<Json> handle_ui(const Json& request) const;
@@ -51,6 +52,7 @@ private:
   pith_host_api_v1 host_{};
   UiHandler ui_handler_;
   std::string name_;
+  std::vector<std::string> events_;
   bool tool_capable_ = false;
   bool ui_capable_ = false;
   bool event_capable_ = false;

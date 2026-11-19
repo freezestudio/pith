@@ -64,6 +64,13 @@ Result<PluginManifest> load_manifest(const std::filesystem::path& path) {
       }
     }
   }
+  if (root->contains("events") && (*root)["events"].is_array()) {
+    for (const auto& event : (*root)["events"]) {
+      if (event.is_string()) {
+        manifest.events.push_back(event.get<std::string>());
+      }
+    }
+  }
   if (root->contains("tools") && (*root)["tools"].is_array()) {
     for (const auto& tool : (*root)["tools"]) {
       if (!tool.is_object()) {
@@ -100,6 +107,43 @@ Result<PluginManifest> load_manifest(const std::filesystem::path& path) {
 bool has_capability(const PluginManifest& manifest, std::string_view capability) {
   return std::find(manifest.capabilities.begin(), manifest.capabilities.end(), capability) !=
          manifest.capabilities.end();
+}
+
+bool event_matches(std::string_view pattern, std::string_view event) {
+  std::size_t p = 0;
+  std::size_t e = 0;
+  std::size_t star = std::string_view::npos;
+  std::size_t match = 0;
+  while (e < event.size()) {
+    if (p < pattern.size() && (pattern[p] == event[e])) {
+      ++p;
+      ++e;
+    } else if (p < pattern.size() && pattern[p] == '*') {
+      star = p++;
+      match = e;
+    } else if (star != std::string_view::npos) {
+      p = star + 1;
+      e = ++match;
+    } else {
+      return false;
+    }
+  }
+  while (p < pattern.size() && pattern[p] == '*') {
+    ++p;
+  }
+  return p == pattern.size();
+}
+
+bool wants_event(const PluginManifest& manifest, std::string_view event) {
+  if (manifest.events.empty()) {
+    return true;
+  }
+  for (const auto& pattern : manifest.events) {
+    if (event_matches(pattern, event)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 PluginDiscovery discover_plugins(const std::filesystem::path& agent_dir,

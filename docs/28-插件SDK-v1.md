@@ -59,6 +59,7 @@ struct pith_plugin_v1 {
   "command": "demo-plugin",
   "args": ["--stdio"],
   "capabilities": ["tool", "event", "ui"],
+  "events": ["tool_call", "session_before_*", "provider_stream_event"],
   "tools": [
     {
       "name": "demo_echo",
@@ -227,6 +228,9 @@ TUI 里可用 `/plugins` 查看同一套状态（签名、能力、工具与最�
   `file://`、http(s)/git/ssh 源（`git clone --depth 1`）。
 - capability 门控：`tool` 才注册工具/参与拦截，`event` 才接收事件与参与
   会话拦截，`ui` 才能发 UI 请求。
+- 事件订阅：清单 `events` 支持 `*` 通配（如 `session_before_*`）；为空表示全部。
+  未订阅的事件不会走插件请求/通知，未订阅 `provider_stream_event` 时
+  宿主不安装流事件钩子，避免逐 token 序列化开销。
 - 会话生命周期事件：`session_before_new/fork/clone/switch/tree/compact` 与
   `session_new/fork/clone/switch/tree`；RPC 通过 SessionControl.notify，
   TUI 在 `/new` `/fork` `/tree` `/compact` 与 resume 路径发送。

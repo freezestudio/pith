@@ -45,6 +45,8 @@ struct PluginManifest {
   std::filesystem::path sandbox_root;
   std::vector<std::string> args;
   std::vector<std::string> capabilities;
+  // 事件订阅（支持 * 通配）；空表示全部事件。
+  std::vector<std::string> events;
   std::vector<PluginToolSpec> tools;
   std::filesystem::path source;
 };
@@ -59,6 +61,12 @@ struct PluginDiscovery {
 
 // capability 是否声明（tool/event/ui/fs/network）。
 [[nodiscard]] bool has_capability(const PluginManifest& manifest, std::string_view capability);
+
+// 事件名 glob 匹配（仅 * 通配）。
+[[nodiscard]] bool event_matches(std::string_view pattern, std::string_view event);
+
+// 插件是否订阅该事件；events 为空表示全部。
+[[nodiscard]] bool wants_event(const PluginManifest& manifest, std::string_view event);
 
 // 扫描 <agent>/plugins/*、<project>/plugins/* 与显式路径。
 [[nodiscard]] PluginDiscovery discover_plugins(const std::filesystem::path& agent_dir,

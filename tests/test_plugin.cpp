@@ -52,10 +52,17 @@ int main() {
     "command": "demo-plugin",
     "args": ["--stdio"],
     "capabilities": ["tool", "event"],
+    "events": ["tool_*", "provider_stream_event"],
     "tools": [
       {"name": "demo_echo", "description": "Echo", "parameters": {"type": "object"}}
     ]
   })json");
+
+  check(pi::plugin::event_matches("*", "anything"), "plugin: 通配 *");
+  check(pi::plugin::event_matches("tool_*", "tool_call"), "plugin: 通配前缀");
+  check(!pi::plugin::event_matches("tool_*", "session_start"), "plugin: 通配不匹配");
+  check(pi::plugin::event_matches("session_before_*", "session_before_switch"),
+        "plugin: 通配 session_before");
 
   const auto manifest = pi::plugin::load_manifest(manifest_path);
   check(manifest.has_value(), "plugin: 清单解析");
@@ -64,6 +71,11 @@ int main() {
     check(manifest->tools.size() == 1 && manifest->tools[0].name == "demo_echo", "plugin: 工具");
     check(manifest->capabilities.size() == 2, "plugin: capabilities");
     check(manifest->sandbox == "workspace", "plugin: sandbox");
+    check(manifest->events.size() == 2, "plugin: events 解析");
+    check(pi::plugin::wants_event(*manifest, "tool_call"), "plugin: events 通配匹配");
+    check(pi::plugin::wants_event(*manifest, "provider_stream_event"),
+          "plugin: events 精确匹配");
+    check(!pi::plugin::wants_event(*manifest, "session_start"), "plugin: events 过滤");
   }
 
   write_file(dir.path / "plugins" / "bad" / "pith-plugin.json", R"json({"name":""})json");

@@ -51,6 +51,7 @@ int main() {
     "command": ")json"} +
                            FAKE_PLUGIN_PATH + R"json(",
     "capabilities": ["tool", "event", "ui"],
+    "events": ["tool_call", "session_before_*", "before_provider_request", "session_shutdown"],
     "sandbox": "workspace",
     "tools": [
       {"name": "echo", "description": "Echo", "parameters": {"type": "object"}},
@@ -75,6 +76,14 @@ int main() {
   check(!shutdown_event.is_error &&
             shutdown_event.text.find("session_shutdown") != std::string::npos,
         "plugin host: session_shutdown 转发");
+  check(manager->has_event_subscribers("tool_call") &&
+            !manager->has_event_subscribers("provider_stream_event"),
+        "plugin host: 事件订阅过滤");
+  manager->notify("agent_end", pi::agent::Json{{"reason", "stop"}});
+  const auto filtered_event = manager->tools()[1]->execute(pi::agent::Json::object(), context);
+  check(!filtered_event.is_error &&
+            filtered_event.text.find("agent_end") == std::string::npos,
+        "plugin host: 未订阅事件被过滤");
   const auto blocked = manager->intercept_tool("blocked", pi::agent::Json::object());
   check(!blocked && blocked.error().message.find("blocked") != std::string::npos,
         "plugin host: 拦截拒绝");
