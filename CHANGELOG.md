@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.9 — 2026-11-20
 
 - build-info/SBOM 依赖元数据改由 CMake configure 生成
   （`build-info-deps.json`），打包时不再调用 compiler/curl-config/ldd。
