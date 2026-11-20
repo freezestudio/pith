@@ -78,11 +78,11 @@ bool read_message(const Json& command, std::string& out, std::string& error) {
 
 Server::Server(agent::AgentLoop& loop, session::Session& session, context::Resources resources,
                ModelControl model_control, BashControl bash_control, SessionControl session_control,
-               Meta meta, std::istream& input, std::ostream& output)
+               PluginControl plugin_control, Meta meta, std::istream& input, std::ostream& output)
     : loop_(loop), session_(session), resources_(std::move(resources)),
       model_control_(std::move(model_control)), bash_control_(std::move(bash_control)),
-      session_control_(std::move(session_control)), meta_(std::move(meta)), input_(input),
-      output_(output) {
+      session_control_(std::move(session_control)), plugin_control_(std::move(plugin_control)),
+      meta_(std::move(meta)), input_(input), output_(output) {
   loop_.options().confirm_tool = [this](const std::string& tool, const agent::Json& args,
                                         const std::string& reason, const std::atomic_bool* abort) {
     return request_permission(tool, args, reason, abort);
@@ -231,6 +231,8 @@ void Server::handle_command(const Json& command, const std::string& id, const st
     cmd_set_follow_up_mode(command, id);
   } else if (type == "get_commands") {
     cmd_get_commands(id);
+  } else if (type == "get_plugins") {
+    cmd_get_plugins(id);
   } else if (type == "permission_response") {
     cmd_permission_response(command, id);
   } else if (type == "extension_ui_response") {
@@ -1059,6 +1061,16 @@ void Server::cmd_set_follow_up_mode(const Json& command, const std::string& id) 
     return;
   }
   respond(id, "set_follow_up_mode", Json::object());
+}
+
+void Server::cmd_get_plugins(const std::string& id) {
+  if (!plugin_control_.snapshot) {
+    respond(id, "get_plugins", Json{{"plugins", Json::array()},
+                                    {"hooks", Json::array()},
+                                    {"droppedEvents", 0}});
+    return;
+  }
+  respond(id, "get_plugins", plugin_control_.snapshot());
 }
 
 void Server::cmd_get_commands(const std::string& id) {

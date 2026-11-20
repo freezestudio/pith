@@ -53,6 +53,11 @@ struct SessionControl {
       intercept;
 };
 
+struct PluginControl {
+  // 返回插件状态快照（plugins/hooks/droppedEvents）。
+  std::function<agent::Json()> snapshot;
+};
+
 struct Meta {
   std::string cwd;
   std::string session_file;
@@ -75,7 +80,7 @@ class Server {
 public:
   Server(agent::AgentLoop& loop, session::Session& session, context::Resources resources,
          ModelControl model_control, BashControl bash_control, SessionControl session_control,
-         Meta meta, std::istream& input, std::ostream& output);
+         PluginControl plugin_control, Meta meta, std::istream& input, std::ostream& output);
   ~Server();
 
   Server(const Server&) = delete;
@@ -115,6 +120,7 @@ private:
   void cmd_set_steering_mode(const agent::Json& command, const std::string& id);
   void cmd_set_follow_up_mode(const agent::Json& command, const std::string& id);
   void cmd_get_commands(const std::string& id);
+  void cmd_get_plugins(const std::string& id);
   void cmd_permission_response(const agent::Json& command, const std::string& id);
   void cmd_extension_ui_response(const agent::Json& command, const std::string& id);
   void notify_session(std::string_view event, agent::Json payload);
@@ -152,6 +158,7 @@ private:
   ModelControl model_control_;
   BashControl bash_control_;
   SessionControl session_control_;
+  PluginControl plugin_control_;
   Meta meta_;
   std::istream& input_;
   std::ostream& output_;

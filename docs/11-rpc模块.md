@@ -67,6 +67,7 @@ pith --mode rpc --session /tmp/demo.jsonl --cwd ./repo
 | `set_steering_mode` | `mode` 为 `all` 或 `one-at-a-time` |
 | `set_follow_up_mode` | `mode` 为 `all` 或 `one-at-a-time` |
 | `get_commands` | 返回 prompt templates、skills 与 MCP prompts 的 `{name,description,source,sourceInfo}` |
+| `get_plugins` | 返回 `{plugins,hooks,droppedEvents,trustKeys}`：插件清单/签名、最近钩子、流事件丢弃计数 |
 | `permission_response` | `requestId` + `allow`，回应 `permission_request` |
 
 `prompt` 的响应：

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- RPC `get_plugins`：导出插件清单、签名状态、最近钩子与流事件丢弃计数。
 - `pith doctor --fix --init-settings`：settings.json 缺失时写入最小默认模板，
   已有文件永不覆盖。
 - TUI 渲染整帧缓冲一次写出，减少 syscall；`PITH_TUI_STATS` 增加 slow 帧计数。

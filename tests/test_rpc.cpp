@@ -196,6 +196,8 @@ void test_rpc_protocol() {
       "\n"
       R"({"id":"cp","type":"compact"})"
       "\n"
+      R"({"id":"pl","type":"get_plugins"})"
+      "\n"
       R"({"id":"ns","type":"new_session"})"
       "\n"
       R"({"id":"cl","type":"clone"})"
@@ -254,9 +256,15 @@ void test_rpc_protocol() {
       pi::context::PromptTemplate{"tpl", "template desc", "", "body", dir.path / "tpl.md"});
   resources.skills.push_back(pi::context::Skill{"sk", "skill desc", dir.path / "SKILL.md"});
 
+  pi::rpc::PluginControl plugin_control;
+  plugin_control.snapshot = [] {
+    return pi::agent::Json{{"plugins", pi::agent::Json::array()},
+                           {"hooks", pi::agent::Json::array()},
+                           {"droppedEvents", 3}};
+  };
   pi::rpc::Server server(loop, session, std::move(resources), std::move(control),
-                         std::move(bash_control), std::move(session_control), std::move(meta),
-                         input, output);
+                         std::move(bash_control), std::move(session_control),
+                         std::move(plugin_control), std::move(meta), input, output);
   const int code = server.serve();
   check(code == 0, "rpc: serve 正常退出");
 
@@ -407,6 +415,11 @@ void test_rpc_protocol() {
         "rpc: get_fork_messages");
   check(fork_messages != nullptr && !(*fork_messages)["data"]["messages"].empty(),
         "rpc: get_fork_messages 返回用户消息");
+  const Json* plugins = find_response(records, "pl");
+  check(plugins != nullptr && (*plugins).value("success", false) &&
+            (*plugins)["data"].value("droppedEvents", 0) == 3,
+        "rpc: get_plugins");
+
   const Json* compact_blocked = find_response(records, "cp");
   check(compact_blocked != nullptr && !(*compact_blocked).value("success", true) &&
             (*compact_blocked).value("error", "").find("blocked by test plugin") !=
@@ -509,8 +522,8 @@ void test_extension_ui_bridge() {
   std::istream input(&buffer);
   std::ostringstream output;
   pi::rpc::Server server(loop, session, pi::context::Resources{}, pi::rpc::ModelControl{},
-                         pi::rpc::BashControl{}, pi::rpc::SessionControl{}, std::move(meta), input,
-                         output);
+                         pi::rpc::BashControl{}, pi::rpc::SessionControl{},
+                         pi::rpc::PluginControl{}, std::move(meta), input, output);
   std::thread serve_thread([&] { server.serve(); });
   std::thread writer([&] {
     std::this_thread::sleep_for(std::chrono::milliseconds(100));

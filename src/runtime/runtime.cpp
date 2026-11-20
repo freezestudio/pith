@@ -8,6 +8,7 @@
 #include "context/transcript.hpp"
 #include "extension/extension.hpp"
 #include "plugin/host.hpp"
+#include "plugin/status.hpp"
 #include "provider/request_json.hpp"
 #include "provider/stream_event_batcher.hpp"
 #include "provider/stream_event_json.hpp"
@@ -964,6 +965,21 @@ Runtime::~Runtime() {
     std::error_code ec;
     std::filesystem::remove(session_path, ec);
   }
+}
+
+provider::Json Runtime::plugin_status() const {
+  std::vector<std::string> warnings;
+  const auto discovery = plugin::discover_plugins(agent_dir, project_dir, project_trusted, {},
+                                                  options.load_plugins);
+  const auto trust =
+      plugin::TrustStore::load(agent_dir, project_dir, project_trusted, warnings);
+  std::vector<plugin::PluginHookRecord> hooks;
+  std::uint64_t dropped = 0;
+  if (plugins) {
+    hooks = plugins->recent_hooks();
+    dropped = plugins->dropped_events();
+  }
+  return plugin::plugin_status_json(discovery, trust, hooks, dropped);
 }
 
 Result<provider::ModelInfo> Runtime::switch_model(const std::string& pattern,

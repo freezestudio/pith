@@ -149,6 +149,7 @@ pith_add_module(pith_plugin STATIC
     src/plugin/manifest.cpp
     src/plugin/native.cpp
     src/plugin/signature.cpp
+    src/plugin/status.cpp
   DEPS
     pith_base
     pith_tool_api

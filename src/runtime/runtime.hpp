@@ -67,6 +67,9 @@ struct Runtime {
   std::unique_ptr<agent::ToolRegistry> tools;
   agent::AgentOptions agent_options;
 
+  // 插件状态快照（RPC/诊断）；含清单、签名、最近钩子与丢弃计数。
+  [[nodiscard]] provider::Json plugin_status() const;
+
   // 热切换模型：替换 relay 内部 provider、更新 agent options 与会话 model_change。
   [[nodiscard]] Result<provider::ModelInfo>
   switch_model(const std::string& pattern, const std::string& provider_filter,

@@ -141,12 +141,15 @@ int run(const config::Options& options) {
     return result.payload;
   };
 
+  PluginControl plugin_control;
+  plugin_control.snapshot = [&runtime]() { return runtime->plugin_status(); };
+
   g_active_loop.store(&loop, std::memory_order_relaxed);
   std::signal(SIGINT, on_sigint);
 
   Server server(loop, *runtime->session, runtime->resources, std::move(model_control),
-                std::move(bash_control), std::move(session_control), std::move(meta), std::cin,
-                std::cout);
+                std::move(bash_control), std::move(session_control), std::move(plugin_control),
+                std::move(meta), std::cin, std::cout);
   if (runtime->plugins) {
     runtime->plugins->set_ui_handler([&server](const agent::Json& request) {
       return server.handle_ui_request(request);
