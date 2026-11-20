@@ -76,9 +76,10 @@ App::App(agent::AgentLoop& loop, session::Session& session, runtime::Runtime& ru
 
 App::~App() {
   if (tui_stats_ && frame_count_ > 0) {
-    std::fprintf(stderr, "pith tui stats: frames=%zu last=%.2fms avg=%.2fms max=%.2fms\n",
+    std::fprintf(stderr,
+                 "pith tui stats: frames=%zu last=%.2fms avg=%.2fms max=%.2fms slow=%zu\n",
                  frame_count_, frame_last_ms_, frame_total_ms_ / static_cast<double>(frame_count_),
-                 frame_max_ms_);
+                 frame_max_ms_, frame_slow_);
   }
   if (runtime_.plugins) {
     runtime_.plugins->set_ui_handler({});

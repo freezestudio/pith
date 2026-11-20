@@ -234,6 +234,7 @@ private:
   double frame_last_ms_ = 0.0;
   double frame_total_ms_ = 0.0;
   double frame_max_ms_ = 0.0;
+  std::size_t frame_slow_ = 0;
   // regular 模式是否插入终端内联图片预览。
   bool show_images_ = true;
   // 双击 Ctrl+C 退出 / 双击空 Esc 打开会话树。

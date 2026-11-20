@@ -469,6 +469,7 @@ Auto compaction→off；settings.json 保留 models 并写入 `showImages=false`
 设置 `PITH_TUI_STATS=1` 后：
 
 - footer 的 cwd 行追加 `frame <最近一帧耗时>`。
-- 退出时 stderr 输出 `pith tui stats: frames=... last=... avg=... max=...`。
+- 退出时 stderr 输出 `pith tui stats: frames=... last=... avg=... max=... slow=...`。
+- 整帧缓冲再一次写出，降低大帧的 syscall 次数。
 
 用于定位大 transcript 的卡顿；默认关闭。

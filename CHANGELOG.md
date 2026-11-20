@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- TUI 渲染整帧缓冲一次写出，减少 syscall；`PITH_TUI_STATS` 增加 slow 帧计数。
 - `provider_stream_event` 单插件预算（默认 500 事件/秒、2 MiB/秒）：
   超出丢弃并计数，`/plugins` 与退出提示；不影响普通事件。
 

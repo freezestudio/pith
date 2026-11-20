@@ -589,9 +589,15 @@ void App::render_fullscreen() {
   transcript_.set_viewport(viewport);
   const std::size_t start = transcript_.viewport_start();
 
-  std::cout << "\x1b[?25l";
+  // 整帧先拼接到一个缓冲区再一次写出，避免逐行触发 stdout 刷新/系统调用。
+  std::string frame;
+  frame.reserve((width + 32) * (viewport + footer.size() + 4) * 2 + 256);
+  auto put = [&frame](std::string_view text) { frame.append(text); };
+  auto put_number = [&frame](std::size_t value) { frame += std::to_string(value); };
+
+  put("\x1b[?25l");
   if (!transcript_.images().empty()) {
-    std::cout << kitty_delete_all_sequence();
+    put(kitty_delete_all_sequence());
     for (auto& image : transcript_.images()) {
       image.transmitted = false;
     }
@@ -624,10 +630,16 @@ void App::render_fullscreen() {
       rendered =
           highlight_ansi_span(rendered, match.start_col, match.end_col, "\x1b[7m", "\x1b[27m");
     }
-    std::cout << "\x1b[" << (row + 1) << ";1H\x1b[2K" << crop_ansi(rendered, width);
+    put("\x1b[");
+    put_number(row + 1);
+    put(";1H\x1b[2K");
+    put(crop_ansi(rendered, width));
   }
   for (std::size_t i = 0; i < footer.size(); ++i) {
-    std::cout << "\x1b[" << (viewport + 1 + i) << ";1H\x1b[2K" << crop_ansi(footer[i], width);
+    put("\x1b[");
+    put_number(viewport + 1 + i);
+    put(";1H\x1b[2K");
+    put(crop_ansi(footer[i], width));
   }
   const std::size_t total = transcript_.total_rows();
   const std::size_t max_offset = total > viewport ? total - viewport : 0;
@@ -636,13 +648,17 @@ void App::render_fullscreen() {
         std::max<std::size_t>(1, viewport * viewport / std::max<std::size_t>(total, 1));
     const std::size_t thumb_start =
         max_offset > 0 ? start * (viewport - thumb_len) / max_offset : 0;
-    std::cout << "\x1b[?7l";
+    put("\x1b[?7l");
     for (std::size_t row = 0; row < viewport; ++row) {
       const bool thumb = row >= thumb_start && row < thumb_start + thumb_len;
-      std::cout << "\x1b[" << (row + 1) << ";" << width << "H"
-                << (thumb ? paint("\u2588", c_accent()) : paint("\u2502", c_dim()));
+      put("\x1b[");
+      put_number(row + 1);
+      put(";");
+      put_number(width);
+      put("H");
+      put(thumb ? paint("\u2588", c_accent()) : paint("\u2502", c_dim()));
     }
-    std::cout << "\x1b[?7h";
+    put("\x1b[?7h");
   }
   if (!transcript_.images().empty() && viewport > 0) {
     const std::size_t image_width =
@@ -657,15 +673,22 @@ void App::render_fullscreen() {
       const std::size_t image_height =
           std::min(std::max<std::size_t>(1, image.height), viewport - row + 1);
       if (!image.transmitted) {
-        std::cout << kitty_transmit_sequence(image.base64, image.id);
+        put(kitty_transmit_sequence(image.base64, image.id));
         image.transmitted = true;
       }
-      std::cout << "\x1b[" << row << ";1H"
-                << kitty_place_sequence(image.id, image_width, image_height);
+      put("\x1b[");
+      put_number(row);
+      put(";1H");
+      put(kitty_place_sequence(image.id, image_width, image_height));
     }
   }
   const std::size_t input_row = viewport + 2 + cursor_row;
-  std::cout << "\x1b[" << input_row << ";" << (cursor_column + 1) << "H\x1b[?25h";
+  put("\x1b[");
+  put_number(input_row);
+  put(";");
+  put_number(cursor_column + 1);
+  put("H\x1b[?25h");
+  std::cout.write(frame.data(), static_cast<std::streamsize>(frame.size()));
   std::cout.flush();
   at_line_start_ = false;
   const double frame_ms =
@@ -675,6 +698,9 @@ void App::render_fullscreen() {
   frame_last_ms_ = frame_ms;
   frame_total_ms_ += frame_ms;
   frame_max_ms_ = std::max(frame_max_ms_, frame_ms);
+  if (frame_ms > 16.0) {
+    ++frame_slow_;
+  }
 }
 
 } // namespace pi::tui
