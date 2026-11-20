@@ -3,7 +3,8 @@
 ## Unreleased
 
 - TUI 渲染统计：`PITH_TUI_STATS=1` 在 footer 显示帧耗时，退出时输出汇总。
-- 基准新增 `markdown_render`（2750 行混合 Markdown）。
+- 基准新增 `markdown_render`（2750 行混合 Markdown）；CI 基线按高负载观测值
+  校准，避免并发 job 噪声告警。
 
 ## 0.1.8 — 2026-11-19
 
