@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.11 — 2026-11-20
 
 - `pith doctor --fix-all`：目录 + 损坏 settings/信任库一次修复，保留备份。
 - `pith doctor` 检测 settings.json 语法错误；`--fix --fix-settings` 备份并重建。
