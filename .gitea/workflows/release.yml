@@ -112,7 +112,7 @@ jobs:
           done
           python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["version"]==sys.argv[2], d; print("build-info", d["version"], d["commit"], d["compilerVersion"])' \
             "$info" "$version"
-          python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["bomFormat"]=="CycloneDX", d; assert d["metadata"]["component"]["version"]==sys.argv[2], d; print("sbom", len(d["components"]), "components")' \
+          python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["bomFormat"]=="CycloneDX", d; assert d["metadata"]["component"]["version"]==sys.argv[2], d; refs={d["metadata"]["component"]["bom-ref"]}|{c["bom-ref"] for c in d["components"]}; deps=d.get("dependencies",[]); assert len(deps)>=2, deps; assert all(x["ref"] in refs and all(r in refs for r in x["dependsOn"]) for x in deps), deps; print("sbom", len(d["components"]), "components", len(deps), "deps")' \
             "$sbom" "$version"
           sha256sum -c "$name.sha256"
           "${PITH_DIST}-bin/pith" verify "$name" --sig "$name.sig.json" \

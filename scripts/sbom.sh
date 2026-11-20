@@ -38,35 +38,60 @@ arch = info["arch"]
 os_name = info["os"]
 app_ref = f"pkg:generic/pith@{version}?arch={arch}&os={os_name}"
 components = []
+refs_by_name = {}
 
 
 def add(name, version_text, purl, ctype="library"):
-    ref = purl
     components.append({
         "type": ctype,
         "name": name,
         "version": version_text or "unknown",
-        "purl": ref,
+        "purl": purl,
+        "bom-ref": purl,
     })
-    return ref
+    refs_by_name[name] = purl
+    return purl
 
 
-refs = []
 stdexec = info.get("stdexecCommit", "")
 if stdexec and stdexec != "unknown":
-    refs.append(add("stdexec", stdexec, f"pkg:github/NVIDIA/stdexec@{stdexec}"))
+    add("stdexec", stdexec, f"pkg:github/NVIDIA/stdexec@{stdexec}")
 nlohmann = info.get("nlohmannJson", "")
 if nlohmann and nlohmann != "unknown":
-    refs.append(add("nlohmann_json", nlohmann, f"pkg:github/nlohmann/json@{nlohmann}"))
+    add("nlohmann_json", nlohmann, f"pkg:github/nlohmann/json@{nlohmann}")
 curl_version = info.get("libcurl", "").replace("libcurl ", "").strip()
 if curl_version and curl_version != "unknown":
-    refs.append(add("libcurl", curl_version, f"pkg:github/curl/curl@{curl_version}"))
+    add("libcurl", curl_version, f"pkg:github/curl/curl@{curl_version}")
 
 glibc_version = info.get("glibc", "")
 if glibc_version and glibc_version != "unknown":
-    refs.append(add("glibc", glibc_version, f"pkg:generic/glibc@{glibc_version}"))
+    add("glibc", glibc_version, f"pkg:generic/glibc@{glibc_version}")
+libstdcxx = None
 if info.get("compilerVersion", ""):
-    refs.append(add("libstdc++", "static", "pkg:generic/libstdc++@static"))
+    libstdcxx = add("libstdc++", "static", "pkg:generic/libstdc++@static")
+
+glibc_ref = refs_by_name.get("glibc")
+runtime_leaf = [ref for ref in (libstdcxx, glibc_ref) if ref]
+dependencies = [{
+    "ref": app_ref,
+    "dependsOn": list(refs_by_name.values()),
+}]
+if "libcurl" in refs_by_name:
+    dependencies.append({
+        "ref": refs_by_name["libcurl"],
+        "dependsOn": [ref for ref in (glibc_ref,) if ref],
+    })
+if libstdcxx:
+    dependencies.append({
+        "ref": libstdcxx,
+        "dependsOn": [ref for ref in (glibc_ref,) if ref],
+    })
+for name in ("stdexec", "nlohmann_json"):
+    if name in refs_by_name:
+        dependencies.append({
+            "ref": refs_by_name[name],
+            "dependsOn": runtime_leaf,
+        })
 
 bom = {
     "bomFormat": "CycloneDX",
@@ -80,6 +105,7 @@ bom = {
             "name": "pith",
             "version": version,
             "purl": app_ref,
+            "bom-ref": app_ref,
             "hashes": [{"alg": "SHA-256", "content": sha256(binary)}],
         },
         "tools": [{
@@ -94,10 +120,7 @@ bom = {
         ],
     },
     "components": components,
-    "dependencies": [{
-        "ref": app_ref,
-        "dependsOn": refs,
-    }],
+    "dependencies": dependencies,
 }
 
 with open(out, "w", encoding="utf-8") as handle:
