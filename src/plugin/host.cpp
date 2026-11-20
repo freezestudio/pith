@@ -237,8 +237,34 @@ void PluginProcess::notify(std::string_view method, const Json& params) {
   write_line(message.dump() + "\n");
 }
 
-void PluginProcess::notify_event(std::string_view event, const Json& payload) {
-  notify("event", Json{{"event", event}, {"payload", payload}});
+void PluginProcess::set_event_budget(int events_per_second, std::size_t bytes_per_second) {
+  std::lock_guard lock(throttle_mutex_);
+  budget_events_ = events_per_second < 0 ? 0 : events_per_second;
+  budget_bytes_ = bytes_per_second;
+}
+
+void PluginProcess::notify_event(std::string_view event, const Json& payload, bool throttled) {
+  const Json params{{"event", event}, {"payload", payload}};
+  std::string line = Json{{"method", "event"}, {"params", params}}.dump();
+  line.push_back('\n');
+  if (throttled) {
+    const auto now = std::chrono::steady_clock::now();
+    std::lock_guard lock(throttle_mutex_);
+    if (throttle_window_.time_since_epoch().count() == 0 ||
+        now - throttle_window_ >= std::chrono::seconds(1)) {
+      throttle_window_ = now;
+      throttle_events_ = 0;
+      throttle_bytes_ = 0;
+    }
+    if (throttle_events_ + 1 > budget_events_ ||
+        throttle_bytes_ + line.size() > budget_bytes_) {
+      dropped_events_.fetch_add(1, std::memory_order_relaxed);
+      return;
+    }
+    ++throttle_events_;
+    throttle_bytes_ += line.size();
+  }
+  write_line(line);
 }
 
 void PluginProcess::set_ui_handler(UiHandler handler) {
@@ -448,10 +474,11 @@ void Manager::stop() {
 }
 
 void Manager::notify(std::string_view event, const Json& payload) {
+  const bool throttled = event == "provider_stream_event";
   for (auto& process : processes_) {
     if (has_capability(process->manifest(), "event") &&
         wants_event(process->manifest(), event)) {
-      process->notify_event(event, payload);
+      process->notify_event(event, payload, throttled);
     }
   }
   for (auto& native : natives_) {
@@ -524,6 +551,20 @@ bool Manager::has_event_plugins() const noexcept {
     }
   }
   return false;
+}
+
+void Manager::set_stream_budget(int events_per_second, std::size_t bytes_per_second) {
+  for (auto& process : processes_) {
+    process->set_event_budget(events_per_second, bytes_per_second);
+  }
+}
+
+std::uint64_t Manager::dropped_events() const noexcept {
+  std::uint64_t total = 0;
+  for (const auto& process : processes_) {
+    total += process->dropped_events();
+  }
+  return total;
 }
 
 bool Manager::has_event_subscribers(std::string_view event) const noexcept {

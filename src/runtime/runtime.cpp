@@ -951,6 +951,11 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
 
 Runtime::~Runtime() {
   if (plugins) {
+    const auto dropped = plugins->dropped_events();
+    if (dropped > 0) {
+      std::fprintf(stderr, "pith: 插件事件丢弃 %llu 条（慢插件或流事件预算）\n",
+                   static_cast<unsigned long long>(dropped));
+    }
     plugins->notify("session_shutdown", provider::Json{{"session", session_path.native()},
                                                        {"cwd", cwd.native()}});
   }

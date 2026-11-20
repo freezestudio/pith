@@ -707,6 +707,13 @@ void App::show_plugins() {
     }
     emit_line(color == nullptr ? line.text : paint(line.text, color));
   }
+  if (runtime_.plugins) {
+    const auto dropped = runtime_.plugins->dropped_events();
+    if (dropped > 0) {
+      emit_line(paint("事件丢弃: " + std::to_string(dropped) + "（慢插件或流事件预算）",
+                      c_warning()));
+    }
+  }
   emit_line(paint("提示: --plugin-debug 可在 stderr 查看钩子诊断", c_dim()));
   ensure_blank_line();
   draw_footer();

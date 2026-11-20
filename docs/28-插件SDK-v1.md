@@ -244,6 +244,8 @@ TUI 里可用 `/plugins` 查看同一套状态（签名、能力、工具与最�
   429/5xx 也会触发。仅通知，不允许改写。
 - 流事件观察：`provider_stream_event` 按 100ms / 1024 字符聚合文本、
   thinking 与同一工具的增量后通知；`stop`/`error` 先 flush 再立即透传。
+  每个插件有独立预算（默认 500 事件/秒、2 MiB/秒），超出后丢弃并计数，
+  防止慢插件阻塞宿主；退出时与 `/plugins` 面板会提示丢弃数量。
   `data.kind` 为 `textDelta`/`thinkingDelta`/`toolCallDelta`/`stop`/`error`；
   附文本、工具增量、stopReason 与 usage。暴露的是归一化事件，不是原始 SSE 帧；
   慢处理器会拖慢流消费（仅通知，不影响结果）。

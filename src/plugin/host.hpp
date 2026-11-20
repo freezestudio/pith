@@ -13,6 +13,7 @@
 #include <sys/types.h>
 
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <cstdint>
 #include <filesystem>
@@ -60,7 +61,13 @@ public:
                                      int timeout_ms = 5000);
   void notify(std::string_view method, const Json& params);
   // 向插件发送事件通知：params = {"event":..., "payload":...}。
-  void notify_event(std::string_view event, const Json& payload);
+  // throttled=true 时按事件/字节预算丢弃，防止慢插件阻塞宿主。
+  void notify_event(std::string_view event, const Json& payload, bool throttled = false);
+  // 设置节流预算（每秒事件数/字节数）。
+  void set_event_budget(int events_per_second, std::size_t bytes_per_second);
+  [[nodiscard]] std::uint64_t dropped_events() const noexcept {
+    return dropped_events_.load(std::memory_order_relaxed);
+  }
   void set_ui_handler(UiHandler handler);
   void stop();
 
@@ -84,6 +91,14 @@ private:
   std::atomic_bool stopping_{false};
   mutable std::mutex ui_mutex_;
   UiHandler ui_handler_;
+
+  mutable std::mutex throttle_mutex_;
+  std::chrono::steady_clock::time_point throttle_window_{};
+  int throttle_events_ = 0;
+  std::size_t throttle_bytes_ = 0;
+  int budget_events_ = 500;
+  std::size_t budget_bytes_ = 2 * 1024 * 1024;
+  std::atomic<std::uint64_t> dropped_events_{0};
 };
 
 // 把清单中的工具包装成 agent::Tool；进程保持共享。
@@ -119,6 +134,9 @@ public:
   [[nodiscard]] bool has_event_plugins() const noexcept;
   // 是否有插件订阅指定事件（考虑 manifest events 过滤）。
   [[nodiscard]] bool has_event_subscribers(std::string_view event) const noexcept;
+  // 流事件预算（默认 500 事件/秒、2 MiB/秒）；测试可降低。
+  void set_stream_budget(int events_per_second, std::size_t bytes_per_second);
+  [[nodiscard]] std::uint64_t dropped_events() const noexcept;
   // 设置所有插件的 UI handler。
   void set_ui_handler(UiHandler handler);
   // 询问插件是否允许/修改工具参数；无插件返回原参数。

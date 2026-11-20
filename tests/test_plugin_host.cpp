@@ -51,7 +51,8 @@ int main() {
     "command": ")json"} +
                            FAKE_PLUGIN_PATH + R"json(",
     "capabilities": ["tool", "event", "ui"],
-    "events": ["tool_call", "session_before_*", "before_provider_request", "session_shutdown"],
+    "events": ["tool_call", "session_before_*", "before_provider_request",
+               "provider_stream_event", "session_shutdown"],
     "sandbox": "workspace",
     "tools": [
       {"name": "echo", "description": "Echo", "parameters": {"type": "object"}},
@@ -77,13 +78,25 @@ int main() {
             shutdown_event.text.find("session_shutdown") != std::string::npos,
         "plugin host: session_shutdown 转发");
   check(manager->has_event_subscribers("tool_call") &&
-            !manager->has_event_subscribers("provider_stream_event"),
+            manager->has_event_subscribers("provider_stream_event"),
         "plugin host: 事件订阅过滤");
   manager->notify("agent_end", pi::agent::Json{{"reason", "stop"}});
   const auto filtered_event = manager->tools()[1]->execute(pi::agent::Json::object(), context);
   check(!filtered_event.is_error &&
             filtered_event.text.find("agent_end") == std::string::npos,
         "plugin host: 未订阅事件被过滤");
+
+  manager->set_stream_budget(5, 1024 * 1024);
+  for (int i = 0; i < 20; ++i) {
+    manager->notify("provider_stream_event",
+                    pi::agent::Json{{"data", pi::agent::Json{{"kind", "textDelta"}}}});
+  }
+  check(manager->dropped_events() >= 10, "plugin host: 流事件预算丢弃");
+  manager->notify("tool_call", pi::agent::Json{{"tool", "after-throttle"}});
+  const auto after_throttle = manager->tools()[1]->execute(pi::agent::Json::object(), context);
+  check(!after_throttle.is_error &&
+            after_throttle.text.find("after-throttle") != std::string::npos,
+        "plugin host: 节流不影响普通事件");
   const auto blocked = manager->intercept_tool("blocked", pi::agent::Json::object());
   check(!blocked && blocked.error().message.find("blocked") != std::string::npos,
         "plugin host: 拦截拒绝");
