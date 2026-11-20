@@ -7,6 +7,7 @@
 #include "config/paths.hpp"
 #include "config/tool_filter.hpp"
 #include "context/prompt.hpp"
+#include "context/settings.hpp"
 #include "session/store.hpp"
 #include "base/glob.hpp"
 
@@ -594,6 +595,33 @@ void test_doctor() {
         "doctor fix: 目录存在");
   check(pi::cli::apply_doctor_fixes(fix_dir.path, fix_agent).empty(),
         "doctor fix: 重复执行无动作");
+
+  // --init-settings：仅创建缺失的 settings.json，且不覆盖已有文件。
+  auto settings_fixes = pi::cli::apply_doctor_fixes(fix_dir.path, fix_agent, true);
+  check(settings_fixes.size() == 1 &&
+            settings_fixes[0].find("settings template") != std::string::npos,
+        "doctor fix: 创建设置模板");
+  const auto loaded = pi::context::load_settings(fix_agent);
+  check(loaded.loaded && loaded.default_model == "deepseek-flash",
+        "doctor fix: 设置模板可加载");
+  check(pi::cli::apply_doctor_fixes(fix_dir.path, fix_agent, true).empty(),
+        "doctor fix: 已有设置不覆盖");
+  {
+    std::ofstream out(fix_agent / "settings.json", std::ios::binary | std::ios::trunc);
+    out << R"({"defaultModel":"custom-model"})";
+  }
+  check(pi::cli::apply_doctor_fixes(fix_dir.path, fix_agent, true).empty(),
+        "doctor fix: 自定义设置保持不变");
+  const auto custom = pi::context::load_settings(fix_agent);
+  check(custom.default_model == "custom-model", "doctor fix: 自定义设置生效");
+
+  std::vector<std::string> bad_args{"doctor", "--init-settings"};
+  std::vector<char*> bad_argv;
+  for (auto& arg : bad_args) {
+    bad_argv.push_back(arg.data());
+  }
+  check(pi::cli::run_doctor_command(static_cast<int>(bad_argv.size()), bad_argv.data()) == 2,
+        "doctor fix: --init-settings 必须配合 --fix");
 
   TempDir cmd_dir;
   std::string saved_agent = std::getenv("PITH_AGENT_DIR") == nullptr

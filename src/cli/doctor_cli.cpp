@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <fstream>
 #include <cstdlib>
 #include <map>
 #include <string>
@@ -306,7 +307,8 @@ DoctorReport collect_doctor(const std::filesystem::path& cwd,
 }
 
 std::vector<std::string> apply_doctor_fixes(const std::filesystem::path&,
-                                            const std::filesystem::path& agent_dir) {
+                                            const std::filesystem::path& agent_dir,
+                                            bool init_settings) {
   std::vector<std::string> fixes;
   std::error_code ec;
   if (!std::filesystem::is_directory(agent_dir, ec)) {
@@ -325,6 +327,29 @@ std::vector<std::string> apply_doctor_fixes(const std::filesystem::path&,
       fixes.push_back("created sessions dir: " + sessions.native());
     }
   }
+  if (init_settings) {
+    const auto settings_path = agent_dir / "settings.json";
+    if (!std::filesystem::exists(settings_path, ec)) {
+      const Json defaults{
+          {"defaultProvider", "deepseek"},
+          {"defaultModel", "deepseek-flash"},
+          {"defaultThinkingLevel", "high"},
+          {"tuiMode", "fullscreen"},
+          {"toolExecution", "parallel"},
+          {"sandbox", "off"},
+          {"permissions", Json{{"default", "allow"}}},
+          {"compaction", Json{{"enabled", true}}},
+      };
+      std::ofstream out(settings_path, std::ios::binary | std::ios::trunc);
+      if (out) {
+        out << defaults.dump(2) << "\n";
+        out.close();
+        if (out.good()) {
+          fixes.push_back("created settings template: " + settings_path.native());
+        }
+      }
+    }
+  }
   return fixes;
 }
 
@@ -332,6 +357,7 @@ int run_doctor_command(int argc, char** argv) {
   bool json = false;
   bool strict = false;
   bool fix = false;
+  bool init_settings = false;
   for (int i = 1; i < argc; ++i) {
     const std::string arg = argv[i];
     if (arg == "--json") {
@@ -340,16 +366,22 @@ int run_doctor_command(int argc, char** argv) {
       strict = true;
     } else if (arg == "--fix") {
       fix = true;
+    } else if (arg == "--init-settings") {
+      init_settings = true;
     } else {
       std::fprintf(stderr, "pith: 未知参数: %s\n", arg.c_str());
       return 2;
     }
   }
+  if (init_settings && !fix) {
+    std::fprintf(stderr, "pith: --init-settings 需要与 --fix 一起使用\n");
+    return 2;
+  }
   const auto cwd = std::filesystem::current_path();
   const auto agent_dir = config::default_agent_dir();
   std::vector<std::string> fixes;
   if (fix) {
-    fixes = apply_doctor_fixes(cwd, agent_dir);
+    fixes = apply_doctor_fixes(cwd, agent_dir, init_settings);
   }
   auto report = collect_doctor(cwd, agent_dir);
   for (const auto& item : fixes) {
