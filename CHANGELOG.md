@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.10 — 2026-11-20
 
 - SBOM 依赖关系图：为 pith/stdexec/nlohmann/libcurl/libstdc++ 添加
   `bom-ref` 与 `dependsOn`，发布自检校验引用完整性。
