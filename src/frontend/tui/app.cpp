@@ -53,6 +53,10 @@ App::App(agent::AgentLoop& loop, session::Session& session, runtime::Runtime& ru
       keybindings_(std::move(keybindings)), open_resume_picker_(open_resume_picker),
       show_startup_(show_startup), session_note_(std::move(session_note)), fullscreen_(fullscreen) {
   color_ = std::getenv("NO_COLOR") == nullptr;
+  if (const char* stats = std::getenv("PITH_TUI_STATS");
+      stats != nullptr && *stats != '\0' && *stats != '0') {
+    tui_stats_ = true;
+  }
   hide_thinking_ = runtime_.settings.hide_thinking_block;
   show_images_ = runtime_.settings.show_images;
   trust_prompt_active_ = !runtime_.project_trusted && runtime_.project_has_local_resources &&
@@ -71,6 +75,11 @@ App::App(agent::AgentLoop& loop, session::Session& session, runtime::Runtime& ru
 }
 
 App::~App() {
+  if (tui_stats_ && frame_count_ > 0) {
+    std::fprintf(stderr, "pith tui stats: frames=%zu last=%.2fms avg=%.2fms max=%.2fms\n",
+                 frame_count_, frame_last_ms_, frame_total_ms_ / static_cast<double>(frame_count_),
+                 frame_max_ms_);
+  }
   if (runtime_.plugins) {
     runtime_.plugins->set_ui_handler({});
   }

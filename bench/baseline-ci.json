@@ -1,10 +1,29 @@
 {
   "tolerance": 0.5,
   "metrics": {
-    "tool_batch_us_per_call": {"baseline": 220.0, "direction": "lower"},
-    "token_estimate_ms": {"baseline": 10.5, "direction": "lower"},
-    "stream_events_per_sec": {"baseline": 14000000.0, "direction": "higher"},
-    "cache_decision_ns_per_op": {"baseline": 11.5, "direction": "lower"},
-    "startup_ms_median": {"baseline": 8.2, "direction": "lower"}
+    "tool_batch_us_per_call": {
+      "baseline": 220.0,
+      "direction": "lower"
+    },
+    "token_estimate_ms": {
+      "baseline": 10.5,
+      "direction": "lower"
+    },
+    "stream_events_per_sec": {
+      "baseline": 14000000.0,
+      "direction": "higher"
+    },
+    "cache_decision_ns_per_op": {
+      "baseline": 11.5,
+      "direction": "lower"
+    },
+    "startup_ms_median": {
+      "baseline": 8.2,
+      "direction": "lower"
+    },
+    "markdown_render_ms": {
+      "baseline": 1.5,
+      "direction": "lower"
+    }
   }
 }

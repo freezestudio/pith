@@ -5,7 +5,9 @@
 #include "provider/types.hpp"
 #include "session/store.hpp"
 #include "tool_api/tool.hpp"
+#include "tui/markdown.hpp"
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstdio>
@@ -51,6 +53,8 @@ struct Metrics {
   int stream_flushes = 0;
   int cache_ops = 0;
   double cache_ms = 0.0;
+  int markdown_lines = 0;
+  double markdown_ms = 0.0;
 
   [[nodiscard]] double tool_us_per_call() const {
     return tool_calls == 0 ? 0.0 : tool_ms * 1000.0 / tool_calls;
@@ -199,6 +203,28 @@ void bench_cache_decision(Metrics& metrics) {
   (void)warm;
 }
 
+void bench_markdown(Metrics& metrics) {
+  std::string body;
+  body.reserve(2000 * 64);
+  for (int i = 0; i < 250; ++i) {
+    body += "## Section " + std::to_string(i) + "\n";
+    body += "- item **bold** and `code` with a [link](https://example.com)\n";
+    body += "> quote line with *emphasis*\n";
+    body += "```cpp\nint value = " + std::to_string(i) + ";\n```\n";
+    body += "plain paragraph line with some words to wrap at width\n";
+    body += "| a | b |\n|---|---|\n| 1 | 2 |\n";
+    body += "\n";
+  }
+  pi::tui::MarkdownRenderer renderer(false);
+  renderer.set_width(120);
+  const auto start = Clock::now();
+  std::string rendered = renderer.feed(body);
+  rendered += renderer.flush();
+  metrics.markdown_ms = elapsed_ms(start);
+  metrics.markdown_lines =
+      static_cast<int>(std::count(rendered.begin(), rendered.end(), '\n'));
+}
+
 const char* os_name() {
 #if defined(__linux__)
   return "linux";
@@ -228,6 +254,7 @@ int main(int argc, char** argv) {
   bench_token_estimate(metrics);
   bench_stream_batcher(metrics);
   bench_cache_decision(metrics);
+  bench_markdown(metrics);
 
   if (json_output) {
     const Json out{{"version", PITH_VERSION},
@@ -244,7 +271,9 @@ int main(int argc, char** argv) {
                    {"stream_events", metrics.stream_events},
                    {"stream_flushes", metrics.stream_flushes},
                    {"cache_decision_ns_per_op", metrics.cache_ns_per_op()},
-                   {"cache_decision_ops", metrics.cache_ops}};
+                   {"cache_decision_ops", metrics.cache_ops},
+                   {"markdown_render_ms", metrics.markdown_ms},
+                   {"markdown_lines", metrics.markdown_lines}};
     std::printf("%s\n", out.dump(2).c_str());
     return 0;
   }
@@ -261,5 +290,7 @@ int main(int argc, char** argv) {
               metrics.stream_flushes);
   std::printf("cache_decision  %d ops         %8.2f ms  %7.1f ns/op\n", metrics.cache_ops,
               metrics.cache_ms, metrics.cache_ns_per_op());
+  std::printf("markdown_render %d lines       %8.2f ms\n", metrics.markdown_lines,
+              metrics.markdown_ms);
   return 0;
 }

@@ -463,3 +463,12 @@ Auto compaction→off；settings.json 保留 models 并写入 `showImages=false`
 - 会话可通过 `/resume`、`/new`、`/fork`/`/clone`（或启动时 `-r`）切换；
   `/tree` 支持分支切换并生成 branch summary。
 - 暂不支持 Windows ConPTY；目标平台为 Linux/macOS 终端与 tmux。
+
+### 渲染性能统计
+
+设置 `PITH_TUI_STATS=1` 后：
+
+- footer 的 cwd 行追加 `frame <最近一帧耗时>`。
+- 退出时 stderr 输出 `pith tui stats: frames=... last=... avg=... max=...`。
+
+用于定位大 transcript 的卡顿；默认关闭。

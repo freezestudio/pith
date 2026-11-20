@@ -23,6 +23,8 @@
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
+#include <cstdio>
 #include <cerrno>
 #include <chrono>
 #include <csignal>
@@ -462,6 +464,11 @@ std::vector<std::string> App::footer_lines(std::size_t width, std::size_t& curso
   if (!session_name.empty()) {
     cwd_line += "  \u00b7  " + session_name;
   }
+  if (tui_stats_ && frame_count_ > 0) {
+    char stats[64];
+    std::snprintf(stats, sizeof(stats), "  \u00b7  frame %.1fms", frame_last_ms_);
+    cwd_line += stats;
+  }
   push(paint(clip_display(cwd_line, width), c_dim()));
   std::string status = status_line();
   if (working_) {
@@ -567,6 +574,7 @@ void App::jump_prompt(int direction) {
 }
 
 void App::render_fullscreen() {
+  const auto frame_start = std::chrono::steady_clock::now();
   std::lock_guard lock(io_);
   const std::size_t width = usable_width();
   const std::size_t height = terminal_height();
@@ -660,6 +668,13 @@ void App::render_fullscreen() {
   std::cout << "\x1b[" << input_row << ";" << (cursor_column + 1) << "H\x1b[?25h";
   std::cout.flush();
   at_line_start_ = false;
+  const double frame_ms =
+      std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - frame_start)
+          .count();
+  ++frame_count_;
+  frame_last_ms_ = frame_ms;
+  frame_total_ms_ += frame_ms;
+  frame_max_ms_ = std::max(frame_max_ms_, frame_ms);
 }
 
 } // namespace pi::tui
