@@ -560,8 +560,11 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
   const bool plugin_debug =
       options.plugin_debug ||
       (std::getenv("PITH_PLUGIN_DEBUG") != nullptr && *std::getenv("PITH_PLUGIN_DEBUG") != '\0');
-  if (plugin_debug && runtime.plugins) {
-    runtime.plugins->set_hook_observer([](const plugin::PluginHookRecord& record) {
+  runtime.plugin_hook_sink = std::make_shared<PluginHookSink>();
+  const auto hook_sink = runtime.plugin_hook_sink;
+  runtime.plugins->set_hook_observer([hook_sink, plugin_debug](
+                                         const plugin::PluginHookRecord& record) {
+    if (plugin_debug) {
       std::string fields;
       for (const auto& field : record.fields) {
         if (!fields.empty()) {
@@ -584,8 +587,16 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
                    fields.empty() ? "" : (" [" + fields + "]").c_str(),
                    static_cast<double>(record.duration_us) / 1000.0,
                    detail.empty() ? "" : "  ", detail.c_str());
-    });
-  }
+    }
+    std::function<void(const provider::Json&)> callback;
+    {
+      std::lock_guard lock(hook_sink->mutex);
+      callback = hook_sink->callback;
+    }
+    if (callback) {
+      callback(plugin::hook_record_json(record));
+    }
+  });
 
   auto provider_chain =
       build_provider_chain(options, resolved, runtime.agent_dir, runtime.plugins,
@@ -965,6 +976,15 @@ Runtime::~Runtime() {
     std::error_code ec;
     std::filesystem::remove(session_path, ec);
   }
+}
+
+void Runtime::set_plugin_hook_observer(
+    std::function<void(const provider::Json&)> observer) {
+  if (!plugin_hook_sink) {
+    return;
+  }
+  std::lock_guard lock(plugin_hook_sink->mutex);
+  plugin_hook_sink->callback = std::move(observer);
 }
 
 provider::Json Runtime::plugin_status() const {

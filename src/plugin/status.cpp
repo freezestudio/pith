@@ -2,6 +2,15 @@
 
 namespace pi::plugin {
 
+Json hook_record_json(const PluginHookRecord& hook) {
+  return Json{{"hook", hook.hook},
+              {"plugin", hook.plugin},
+              {"action", hook.action},
+              {"fields", hook.fields},
+              {"detail", hook.detail},
+              {"durationUs", hook.duration_us}};
+}
+
 Json plugin_status_json(const PluginDiscovery& discovery, const TrustStore& trust,
                         const std::vector<PluginHookRecord>& hooks,
                         std::uint64_t dropped_events) {

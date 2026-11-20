@@ -17,6 +17,9 @@
 #include "tool/builtin.hpp"
 
 #include <filesystem>
+#include <functional>
+#include <memory>
+#include <mutex>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -24,6 +27,12 @@
 namespace pi::runtime {
 
 using config::Options;
+
+// 插件钩子实时观察者（RPC debug 流使用）；跨线程安全。
+struct PluginHookSink {
+  std::mutex mutex;
+  std::function<void(const provider::Json&)> callback;
+};
 
 struct Runtime {
   Runtime() = default;
@@ -62,6 +71,7 @@ struct Runtime {
   std::vector<std::filesystem::path> context_files;
   std::shared_ptr<mcp::Manager> mcp;
   std::shared_ptr<plugin::Manager> plugins;
+  std::shared_ptr<PluginHookSink> plugin_hook_sink;
   std::unique_ptr<session::Session> session;
   std::shared_ptr<provider::RelayProvider> provider;
   std::unique_ptr<agent::ToolRegistry> tools;
@@ -69,6 +79,8 @@ struct Runtime {
 
   // 插件状态快照（RPC/诊断）；含清单、签名、最近钩子与丢弃计数。
   [[nodiscard]] provider::Json plugin_status() const;
+  // 实时钩子观察者；传空函数清空。JSON 字段见 plugin::hook_record_json。
+  void set_plugin_hook_observer(std::function<void(const provider::Json&)> observer);
 
   // 热切换模型：替换 relay 内部 provider、更新 agent options 与会话 model_change。
   [[nodiscard]] Result<provider::ModelInfo>

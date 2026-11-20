@@ -1165,6 +1165,10 @@ void Server::notify_session(std::string_view event, Json payload) {
   }
 }
 
+void Server::notify_plugin_hook(const agent::Json& payload) {
+  write(agent::Json{{"type", "plugin_hook"}, {"payload", payload}});
+}
+
 std::optional<Json> Server::intercept_session(std::string_view event, Json payload,
                                               std::string& error) {
   if (!session_control_.intercept) {

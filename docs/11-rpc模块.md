@@ -70,6 +70,12 @@ pith --mode rpc --session /tmp/demo.jsonl --cwd ./repo
 | `get_plugins` | 返回 `{plugins,hooks,droppedEvents,trustKeys}`：插件清单/签名、最近钩子、流事件丢弃计数 |
 | `permission_response` | `requestId` + `allow`，回应 `permission_request` |
 
+插件钩子实时通知（无 `id`）：
+
+```json
+{"type":"plugin_hook","payload":{"hook":"tool_call","plugin":"demo","action":"rewrite","fields":["arguments"],"detail":"echo","durationUs":4200}}
+```
+
 `prompt` 的响应：
 
 ```json

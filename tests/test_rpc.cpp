@@ -265,6 +265,8 @@ void test_rpc_protocol() {
   pi::rpc::Server server(loop, session, std::move(resources), std::move(control),
                          std::move(bash_control), std::move(session_control),
                          std::move(plugin_control), std::move(meta), input, output);
+  server.notify_plugin_hook(
+      pi::agent::Json{{"hook", "tool_call"}, {"plugin", "demo"}, {"action", "rewrite"}});
   const int code = server.serve();
   check(code == 0, "rpc: serve 正常退出");
 
@@ -415,6 +417,15 @@ void test_rpc_protocol() {
         "rpc: get_fork_messages");
   check(fork_messages != nullptr && !(*fork_messages)["data"]["messages"].empty(),
         "rpc: get_fork_messages 返回用户消息");
+  bool plugin_hook_notice = false;
+  for (const auto& record : records) {
+    if (record.value("type", "") == "plugin_hook" &&
+        record["payload"].value("plugin", "") == "demo") {
+      plugin_hook_notice = true;
+    }
+  }
+  check(plugin_hook_notice, "rpc: plugin_hook 通知");
+
   const Json* plugins = find_response(records, "pl");
   check(plugins != nullptr && (*plugins).value("success", false) &&
             (*plugins)["data"].value("droppedEvents", 0) == 3,

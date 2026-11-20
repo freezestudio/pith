@@ -155,7 +155,11 @@ int run(const config::Options& options) {
       return server.handle_ui_request(request);
     });
   }
+  runtime->set_plugin_hook_observer([&server](const agent::Json& payload) {
+    server.notify_plugin_hook(payload);
+  });
   const int result = server.serve();
+  runtime->set_plugin_hook_observer({});
   if (runtime->plugins) {
     runtime->plugins->set_ui_handler({});
   }

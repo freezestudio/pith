@@ -180,6 +180,7 @@ pith: plugin demo: session_before_switch cancel 0.2ms  原因
 - 每条记录含插件名、钩子、动作、改动字段、耗时与简短说明。
 - `Manager::recent_hooks()` 保留最近 200 条，供测试/未来 `/plugins` 面板使用。
 - 诊断在 Manager 内无锁外调用：观察者异常不会影响主流程。
+- RPC 模式会实时推送 `plugin_hook` 通知；客户端也可轮询 `get_plugins`。
 
 ### 插件体检
 

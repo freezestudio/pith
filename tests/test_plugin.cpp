@@ -1,5 +1,6 @@
 #include "pith/plugin/plugin_v1.h"
 #include "plugin/manifest.hpp"
+#include "plugin/status.hpp"
 
 #include <cstdio>
 #include <filesystem>
@@ -57,6 +58,13 @@ int main() {
       {"name": "demo_echo", "description": "Echo", "parameters": {"type": "object"}}
     ]
   })json");
+
+  const auto hook_json = pi::plugin::hook_record_json(
+      pi::plugin::PluginHookRecord{"tool_call", "demo", "rewrite", {"arguments"}, "echo", 4200});
+  check(hook_json.value("hook", "") == "tool_call" &&
+            hook_json.value("plugin", "") == "demo" &&
+            hook_json["fields"].size() == 1 && hook_json.value("durationUs", 0) == 4200,
+        "plugin: hook JSON");
 
   check(pi::plugin::event_matches("*", "anything"), "plugin: 通配 *");
   check(pi::plugin::event_matches("tool_*", "tool_call"), "plugin: 通配前缀");

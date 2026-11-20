@@ -92,6 +92,9 @@ public:
   // 插件 UI 请求：发送 extension_ui_request 并等待 extension_ui_response。
   [[nodiscard]] Result<agent::Json> handle_ui_request(const agent::Json& request);
 
+  // 实时插件钩子通知：{"type":"plugin_hook","payload":...}。
+  void notify_plugin_hook(const agent::Json& payload);
+
 private:
   void handle_line(const std::string& line);
   void handle_command(const agent::Json& command, const std::string& id, const std::string& type);
