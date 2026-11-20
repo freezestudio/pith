@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- build-info/SBOM 依赖元数据改由 CMake configure 生成
+  （`build-info-deps.json`），打包时不再调用 compiler/curl-config/ldd。
 - TUI 渲染统计：`PITH_TUI_STATS=1` 在 footer 显示帧耗时，退出时输出汇总。
 - 基准新增 `markdown_render`（2750 行混合 Markdown）；CI 基线按高负载观测值
   校准，避免并发 job 噪声告警。

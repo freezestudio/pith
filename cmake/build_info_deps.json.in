@@ -1,0 +1,12 @@
+{
+  "compiler": "@PITH_DEPS_COMPILER@",
+  "compilerVersion": "@PITH_DEPS_COMPILER_VERSION@",
+  "cxxStandard": "@PITH_DEPS_CXX_STANDARD@",
+  "stdexecCommit": "@PITH_DEPS_STDEXEC_COMMIT@",
+  "nlohmannJson": "@PITH_DEPS_NLOHMANN@",
+  "libcurl": "@PITH_DEPS_CURL@",
+  "glibc": "@PITH_DEPS_GLIBC@",
+  "os": "@PITH_DEPS_OS@",
+  "arch": "@PITH_DEPS_ARCH@",
+  "cmake": "@CMAKE_VERSION@"
+}

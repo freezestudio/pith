@@ -17,8 +17,6 @@ mkdir -p "$(dirname "$out")"
 python3 - "$info" "$binary" "$out" <<'PY'
 import hashlib
 import json
-import re
-import subprocess
 import sys
 import uuid
 
@@ -33,14 +31,6 @@ def sha256(path):
         for chunk in iter(lambda: handle.read(1024 * 1024), b""):
             digest.update(chunk)
     return digest.hexdigest()
-
-
-def command(args):
-    try:
-        result = subprocess.run(args, capture_output=True, text=True, timeout=10)
-        return result.stdout.strip()
-    except Exception:
-        return ""
 
 
 version = info["version"]
@@ -72,13 +62,8 @@ curl_version = info.get("libcurl", "").replace("libcurl ", "").strip()
 if curl_version and curl_version != "unknown":
     refs.append(add("libcurl", curl_version, f"pkg:github/curl/curl@{curl_version}"))
 
-ldd = command(["ldd", "--version"]).splitlines()
-glibc_version = ""
-if ldd:
-    match = re.search(r"(\d+\.\d+)$", ldd[0])
-    if match:
-        glibc_version = match.group(1)
-if glibc_version:
+glibc_version = info.get("glibc", "")
+if glibc_version and glibc_version != "unknown":
     refs.append(add("glibc", glibc_version, f"pkg:generic/glibc@{glibc_version}"))
 if info.get("compilerVersion", ""):
     refs.append(add("libstdc++", "static", "pkg:generic/libstdc++@static"))

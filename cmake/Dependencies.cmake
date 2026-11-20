@@ -57,3 +57,47 @@ else()
     DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
   FetchContent_MakeAvailable(stdexec)
 endif()
+
+# ---------------------------------------------------------------------------
+# build-info 依赖元数据：configure 时从 CMake/包信息生成，避免发布脚本
+# 运行时调用 compiler/curl-config/ldd。
+# ---------------------------------------------------------------------------
+set(PITH_DEPS_COMPILER "${CMAKE_CXX_COMPILER}")
+set(PITH_DEPS_COMPILER_VERSION "${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}")
+set(PITH_DEPS_CXX_STANDARD "${PICPP_STD}")
+set(PITH_DEPS_STDEXEC_COMMIT "${PICPP_STDEXEC_COMMIT}")
+set(PITH_DEPS_NLOHMANN "${nlohmann_json_VERSION}")
+if(NOT PITH_DEPS_NLOHMANN)
+  set(PITH_DEPS_NLOHMANN "unknown")
+endif()
+set(PITH_DEPS_CURL "${CURL_VERSION_STRING}")
+if(NOT PITH_DEPS_CURL)
+  find_program(PITH_CURL_CONFIG curl-config)
+  if(PITH_CURL_CONFIG)
+    execute_process(COMMAND ${PITH_CURL_CONFIG} --version
+                    OUTPUT_VARIABLE _pith_curl_line
+                    OUTPUT_STRIP_TRAILING_WHITESPACE
+                    ERROR_QUIET)
+    string(REGEX REPLACE "^libcurl " "" PITH_DEPS_CURL "${_pith_curl_line}")
+  endif()
+endif()
+if(NOT PITH_DEPS_CURL)
+  set(PITH_DEPS_CURL "unknown")
+endif()
+set(PITH_DEPS_GLIBC "unknown")
+find_program(PITH_GETCONF getconf)
+if(PITH_GETCONF)
+  execute_process(COMMAND ${PITH_GETCONF} GNU_LIBC_VERSION
+                  OUTPUT_VARIABLE _pith_glibc_line
+                  OUTPUT_STRIP_TRAILING_WHITESPACE
+                  ERROR_QUIET)
+  if(_pith_glibc_line MATCHES "glibc ([0-9.]+)")
+    set(PITH_DEPS_GLIBC "${CMAKE_MATCH_1}")
+  endif()
+endif()
+string(TOLOWER "${CMAKE_SYSTEM_NAME}" PITH_DEPS_OS)
+set(PITH_DEPS_ARCH "${CMAKE_SYSTEM_PROCESSOR}")
+configure_file(
+  "${CMAKE_CURRENT_LIST_DIR}/build_info_deps.json.in"
+  "${CMAKE_BINARY_DIR}/build-info-deps.json"
+  @ONLY)
