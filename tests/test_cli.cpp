@@ -667,6 +667,47 @@ void test_doctor() {
           "doctor fix: 有效 settings 不重复修复");
   }
 
+  // --fix-all：目录 + 损坏 settings/信任库一次修复。
+  {
+    TempDir all_dir;
+    const auto all_agent = all_dir.path / "agent";
+    std::filesystem::create_directories(all_agent);
+    {
+      std::ofstream out(all_agent / "settings.json", std::ios::binary | std::ios::trunc);
+      out << "{broken";
+    }
+    {
+      std::ofstream out(all_agent / "plugin-keys.json", std::ios::binary | std::ios::trunc);
+      out << "{broken";
+    }
+    std::string saved_all = std::getenv("PITH_AGENT_DIR") == nullptr
+                                ? ""
+                                : std::getenv("PITH_AGENT_DIR");
+    ::setenv("PITH_AGENT_DIR", all_agent.native().c_str(), 1);
+    std::vector<std::string> all_args{"doctor", "--fix-all"};
+    std::vector<char*> all_argv;
+    for (auto& arg : all_args) {
+      all_argv.push_back(arg.data());
+    }
+    check(pi::cli::run_doctor_command(static_cast<int>(all_argv.size()), all_argv.data()) == 0,
+          "doctor fix: --fix-all 退出码");
+    if (saved_all.empty()) {
+      ::unsetenv("PITH_AGENT_DIR");
+    } else {
+      ::setenv("PITH_AGENT_DIR", saved_all.c_str(), 1);
+    }
+    check(std::filesystem::is_directory(all_agent / "sessions") &&
+              pi::context::load_settings(all_agent).loaded,
+          "doctor fix: --fix-all 修复目录与设置");
+    int backups = 0;
+    for (const auto& entry : std::filesystem::directory_iterator(all_agent)) {
+      if (entry.path().filename().native().find(".bak-") != std::string::npos) {
+        ++backups;
+      }
+    }
+    check(backups >= 2, "doctor fix: --fix-all 保留备份");
+  }
+
   std::vector<std::string> bad_args{"doctor", "--init-settings"};
   std::vector<char*> bad_argv;
   for (auto& arg : bad_args) {

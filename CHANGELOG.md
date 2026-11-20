@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `pith doctor --fix-all`：目录 + 损坏 settings/信任库一次修复，保留备份。
 - `pith doctor` 检测 settings.json 语法错误；`--fix --fix-settings` 备份并重建。
 - `pith doctor --fix --fix-trust`：损坏的 `plugin-keys.json` 备份为
   `.bak-<epoch>` 后重建空信任库；有效文件不动。

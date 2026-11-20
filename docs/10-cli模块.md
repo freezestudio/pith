@@ -48,7 +48,8 @@ pith --list-sessions
 
 ```bash
 pith doctor [--json] [--strict] [--fix] [--init-settings] [--fix-trust] [--fix-settings]
-                                  # 体检；--fix 创建目录，--init-settings 写默认设置，
+pith doctor --fix-all               # 目录 + 损坏 settings/信任库一次修复
+                                  # --fix 创建目录，--init-settings 写默认设置，
                                   # --fix-trust/--fix-settings 备份并重建损坏文件
 pith plugin doctor [--json] [--strict]
 pith plugin keygen/sign/trust

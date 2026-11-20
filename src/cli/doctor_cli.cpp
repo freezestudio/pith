@@ -436,6 +436,7 @@ int run_doctor_command(int argc, char** argv) {
   bool init_settings = false;
   bool fix_trust = false;
   bool fix_settings = false;
+  bool fix_all = false;
   for (int i = 1; i < argc; ++i) {
     const std::string arg = argv[i];
     if (arg == "--json") {
@@ -450,10 +451,17 @@ int run_doctor_command(int argc, char** argv) {
       fix_trust = true;
     } else if (arg == "--fix-settings") {
       fix_settings = true;
+    } else if (arg == "--fix-all") {
+      fix_all = true;
     } else {
       std::fprintf(stderr, "pith: 未知参数: %s\n", arg.c_str());
       return 2;
     }
+  }
+  if (fix_all) {
+    fix = true;
+    fix_settings = true;
+    fix_trust = true;
   }
   if ((init_settings || fix_trust || fix_settings) && !fix) {
     std::fprintf(stderr, "pith: --init-settings/--fix-trust/--fix-settings 需要与 --fix 一起使用\n");
