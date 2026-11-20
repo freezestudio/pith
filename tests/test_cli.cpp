@@ -615,6 +615,35 @@ void test_doctor() {
   const auto custom = pi::context::load_settings(fix_agent);
   check(custom.default_model == "custom-model", "doctor fix: 自定义设置生效");
 
+  // --fix-trust：损坏的信任库备份后重建；有效文件不动。
+  {
+    std::ofstream out(fix_agent / "plugin-keys.json", std::ios::binary | std::ios::trunc);
+    out << "{broken";
+  }
+  auto trust_fixes = pi::cli::apply_doctor_fixes(fix_dir.path, fix_agent, false, true);
+  check(trust_fixes.size() == 1 &&
+            trust_fixes[0].find("rebuilt plugin trust store") != std::string::npos,
+        "doctor fix: 重建损坏信任库");
+  bool backup_found = false;
+  for (const auto& entry : std::filesystem::directory_iterator(fix_agent)) {
+    if (entry.path().filename().native().find("plugin-keys.json.bak-") == 0) {
+      backup_found = true;
+    }
+  }
+  check(backup_found, "doctor fix: 信任库备份存在");
+  {
+    std::ifstream in(fix_agent / "plugin-keys.json");
+    pi::Json root;
+    try {
+      root = pi::Json::parse(in);
+    } catch (const std::exception&) {
+      root = pi::Json::object();
+    }
+    check(root.contains("keys"), "doctor fix: 信任库重建为合法 JSON");
+  }
+  check(pi::cli::apply_doctor_fixes(fix_dir.path, fix_agent, false, true).empty(),
+        "doctor fix: 有效信任库不重复修复");
+
   std::vector<std::string> bad_args{"doctor", "--init-settings"};
   std::vector<char*> bad_argv;
   for (auto& arg : bad_args) {
@@ -622,6 +651,14 @@ void test_doctor() {
   }
   check(pi::cli::run_doctor_command(static_cast<int>(bad_argv.size()), bad_argv.data()) == 2,
         "doctor fix: --init-settings 必须配合 --fix");
+  std::vector<std::string> bad_trust{"doctor", "--fix-trust"};
+  std::vector<char*> bad_trust_argv;
+  for (auto& arg : bad_trust) {
+    bad_trust_argv.push_back(arg.data());
+  }
+  check(pi::cli::run_doctor_command(static_cast<int>(bad_trust_argv.size()),
+                                    bad_trust_argv.data()) == 2,
+        "doctor fix: --fix-trust 必须配合 --fix");
 
   TempDir cmd_dir;
   std::string saved_agent = std::getenv("PITH_AGENT_DIR") == nullptr

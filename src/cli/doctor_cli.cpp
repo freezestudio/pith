@@ -10,6 +10,7 @@
 #include "provider/models.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <fstream>
 #include <cstdlib>
@@ -308,7 +309,7 @@ DoctorReport collect_doctor(const std::filesystem::path& cwd,
 
 std::vector<std::string> apply_doctor_fixes(const std::filesystem::path&,
                                             const std::filesystem::path& agent_dir,
-                                            bool init_settings) {
+                                            bool init_settings, bool fix_trust) {
   std::vector<std::string> fixes;
   std::error_code ec;
   if (!std::filesystem::is_directory(agent_dir, ec)) {
@@ -325,6 +326,39 @@ std::vector<std::string> apply_doctor_fixes(const std::filesystem::path&,
     std::filesystem::create_directories(sessions, ec);
     if (!ec) {
       fixes.push_back("created sessions dir: " + sessions.native());
+    }
+  }
+  if (fix_trust) {
+    const auto trust_path = agent_dir / "plugin-keys.json";
+    std::ifstream in(trust_path, std::ios::binary);
+    if (in) {
+      Json root;
+      bool valid = true;
+      try {
+        root = Json::parse(in);
+      } catch (const std::exception&) {
+        valid = false;
+      }
+      if (!valid) {
+        in.close();
+        const auto suffix = std::to_string(
+            std::chrono::duration_cast<std::chrono::seconds>(
+                std::chrono::system_clock::now().time_since_epoch())
+                .count());
+        const auto backup = trust_path.native() + ".bak-" + suffix;
+        std::filesystem::rename(trust_path, backup, ec);
+        if (!ec) {
+          std::ofstream out(trust_path, std::ios::binary | std::ios::trunc);
+          if (out) {
+            out << R"({"keys": {}})";
+            out << "\n";
+            out.close();
+            if (out.good()) {
+              fixes.push_back("rebuilt plugin trust store (backup: " + backup + ")");
+            }
+          }
+        }
+      }
     }
   }
   if (init_settings) {
@@ -358,6 +392,7 @@ int run_doctor_command(int argc, char** argv) {
   bool strict = false;
   bool fix = false;
   bool init_settings = false;
+  bool fix_trust = false;
   for (int i = 1; i < argc; ++i) {
     const std::string arg = argv[i];
     if (arg == "--json") {
@@ -368,20 +403,22 @@ int run_doctor_command(int argc, char** argv) {
       fix = true;
     } else if (arg == "--init-settings") {
       init_settings = true;
+    } else if (arg == "--fix-trust") {
+      fix_trust = true;
     } else {
       std::fprintf(stderr, "pith: 未知参数: %s\n", arg.c_str());
       return 2;
     }
   }
-  if (init_settings && !fix) {
-    std::fprintf(stderr, "pith: --init-settings 需要与 --fix 一起使用\n");
+  if ((init_settings || fix_trust) && !fix) {
+    std::fprintf(stderr, "pith: --init-settings/--fix-trust 需要与 --fix 一起使用\n");
     return 2;
   }
   const auto cwd = std::filesystem::current_path();
   const auto agent_dir = config::default_agent_dir();
   std::vector<std::string> fixes;
   if (fix) {
-    fixes = apply_doctor_fixes(cwd, agent_dir, init_settings);
+    fixes = apply_doctor_fixes(cwd, agent_dir, init_settings, fix_trust);
   }
   auto report = collect_doctor(cwd, agent_dir);
   for (const auto& item : fixes) {

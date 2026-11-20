@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `pith doctor --fix --fix-trust`：损坏的 `plugin-keys.json` 备份为
+  `.bak-<epoch>` 后重建空信任库；有效文件不动。
 - RPC 实时 `plugin_hook` 通知：钩子的插件/动作/字段/耗时以事件流推送。
 - RPC `get_plugins`：导出插件清单、签名状态、最近钩子与流事件丢弃计数。
 - `pith doctor --fix --init-settings`：settings.json 缺失时写入最小默认模板，

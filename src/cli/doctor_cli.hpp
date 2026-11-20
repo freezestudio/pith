@@ -24,10 +24,11 @@ struct DoctorReport {
 // 安全修复：创建缺失的 agent/sessions 目录；返回实际执行的动作。
 // 不修改配置、不信任项目、不触碰凭据。
 // init_settings=true 时，若 settings.json 不存在则写入最小默认模板；
-// 已存在时永不覆盖。
+// fix_trust=true 时，损坏的 plugin-keys.json 备份为 .bak-<epoch> 后重建空信任库；
+// 已有文件永不覆盖。
 [[nodiscard]] std::vector<std::string>
 apply_doctor_fixes(const std::filesystem::path& cwd, const std::filesystem::path& agent_dir,
-                   bool init_settings = false);
+                   bool init_settings = false, bool fix_trust = false);
 
 // argv[0] == "doctor"。
 int run_doctor_command(int argc, char** argv);
