@@ -122,6 +122,37 @@ std::string env_key_for(std::string_view provider) {
   return "OPENAI_API_KEY";
 }
 
+bool settings_file_valid(const std::filesystem::path& path, bool& exists) {
+  std::error_code ec;
+  exists = std::filesystem::exists(path, ec);
+  if (!exists) {
+    return true;
+  }
+  std::ifstream in(path, std::ios::binary);
+  if (!in) {
+    return false;
+  }
+  try {
+    const Json root = Json::parse(in);
+    return root.is_object();
+  } catch (const std::exception&) {
+    return false;
+  }
+}
+
+Json default_settings() {
+  return Json{
+      {"defaultProvider", "deepseek"},
+      {"defaultModel", "deepseek-flash"},
+      {"defaultThinkingLevel", "high"},
+      {"tuiMode", "fullscreen"},
+      {"toolExecution", "parallel"},
+      {"sandbox", "off"},
+      {"permissions", Json{{"default", "allow"}}},
+      {"compaction", Json{{"enabled", true}}},
+  };
+}
+
 bool has_env_key(std::string_view name) {
   const char* value = std::getenv(std::string{name}.c_str());
   return value != nullptr && *value != '\0';
@@ -154,6 +185,12 @@ DoctorReport collect_doctor(const std::filesystem::path& cwd,
 
   const auto settings = context::load_settings(agent_dir);
   report.begin("settings");
+  bool settings_exists = false;
+  if (!settings_file_valid(agent_dir / "settings.json", settings_exists)) {
+    report.error("settings.json 解析失败（可用 --fix --fix-settings 备份并重建）");
+  } else if (!settings_exists) {
+    report.info("settings.json 不存在（使用内置默认）");
+  }
   if (settings.default_model.empty()) {
     report.info("未设置默认模型（使用内置默认）");
   } else {
@@ -309,7 +346,8 @@ DoctorReport collect_doctor(const std::filesystem::path& cwd,
 
 std::vector<std::string> apply_doctor_fixes(const std::filesystem::path&,
                                             const std::filesystem::path& agent_dir,
-                                            bool init_settings, bool fix_trust) {
+                                            bool init_settings, bool fix_trust,
+                                            bool fix_settings) {
   std::vector<std::string> fixes;
   std::error_code ec;
   if (!std::filesystem::is_directory(agent_dir, ec)) {
@@ -361,28 +399,32 @@ std::vector<std::string> apply_doctor_fixes(const std::filesystem::path&,
       }
     }
   }
-  if (init_settings) {
-    const auto settings_path = agent_dir / "settings.json";
-    if (!std::filesystem::exists(settings_path, ec)) {
-      const Json defaults{
-          {"defaultProvider", "deepseek"},
-          {"defaultModel", "deepseek-flash"},
-          {"defaultThinkingLevel", "high"},
-          {"tuiMode", "fullscreen"},
-          {"toolExecution", "parallel"},
-          {"sandbox", "off"},
-          {"permissions", Json{{"default", "allow"}}},
-          {"compaction", Json{{"enabled", true}}},
-      };
-      std::ofstream out(settings_path, std::ios::binary | std::ios::trunc);
-      if (out) {
-        out << defaults.dump(2) << "\n";
-        out.close();
-        if (out.good()) {
-          fixes.push_back("created settings template: " + settings_path.native());
-        }
+  const auto settings_path = agent_dir / "settings.json";
+  bool settings_exists = false;
+  const bool settings_ok = settings_file_valid(settings_path, settings_exists);
+  auto write_default_settings = [&] {
+    std::ofstream out(settings_path, std::ios::binary | std::ios::trunc);
+    if (out) {
+      out << default_settings().dump(2) << "\n";
+      out.close();
+      if (out.good()) {
+        fixes.push_back("created settings template: " + settings_path.native());
       }
     }
+  };
+  if (fix_settings && settings_exists && !settings_ok) {
+    const auto suffix = std::to_string(
+        std::chrono::duration_cast<std::chrono::seconds>(
+            std::chrono::system_clock::now().time_since_epoch())
+            .count());
+    const auto backup = settings_path.native() + ".bak-" + suffix;
+    std::filesystem::rename(settings_path, backup, ec);
+    if (!ec) {
+      fixes.push_back("backed up invalid settings.json: " + backup);
+      write_default_settings();
+    }
+  } else if (init_settings && !settings_exists) {
+    write_default_settings();
   }
   return fixes;
 }
@@ -393,6 +435,7 @@ int run_doctor_command(int argc, char** argv) {
   bool fix = false;
   bool init_settings = false;
   bool fix_trust = false;
+  bool fix_settings = false;
   for (int i = 1; i < argc; ++i) {
     const std::string arg = argv[i];
     if (arg == "--json") {
@@ -405,20 +448,22 @@ int run_doctor_command(int argc, char** argv) {
       init_settings = true;
     } else if (arg == "--fix-trust") {
       fix_trust = true;
+    } else if (arg == "--fix-settings") {
+      fix_settings = true;
     } else {
       std::fprintf(stderr, "pith: 未知参数: %s\n", arg.c_str());
       return 2;
     }
   }
-  if ((init_settings || fix_trust) && !fix) {
-    std::fprintf(stderr, "pith: --init-settings/--fix-trust 需要与 --fix 一起使用\n");
+  if ((init_settings || fix_trust || fix_settings) && !fix) {
+    std::fprintf(stderr, "pith: --init-settings/--fix-trust/--fix-settings 需要与 --fix 一起使用\n");
     return 2;
   }
   const auto cwd = std::filesystem::current_path();
   const auto agent_dir = config::default_agent_dir();
   std::vector<std::string> fixes;
   if (fix) {
-    fixes = apply_doctor_fixes(cwd, agent_dir, init_settings, fix_trust);
+    fixes = apply_doctor_fixes(cwd, agent_dir, init_settings, fix_trust, fix_settings);
   }
   auto report = collect_doctor(cwd, agent_dir);
   for (const auto& item : fixes) {

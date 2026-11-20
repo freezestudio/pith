@@ -644,6 +644,29 @@ void test_doctor() {
   check(pi::cli::apply_doctor_fixes(fix_dir.path, fix_agent, false, true).empty(),
         "doctor fix: 有效信任库不重复修复");
 
+  // --fix-settings：损坏 settings.json 备份后重建；有效文件不动。
+  {
+    TempDir broken_dir;
+    const auto broken_agent = broken_dir.path / "agent";
+    std::filesystem::create_directories(broken_agent / "sessions");
+    {
+      std::ofstream out(broken_agent / "settings.json", std::ios::binary | std::ios::trunc);
+      out << "{broken";
+    }
+    const auto broken_report = pi::cli::collect_doctor(broken_dir.path, broken_agent);
+    check(broken_report.errors >= 1 &&
+              broken_report.text.find("settings.json 解析失败") != std::string::npos,
+          "doctor fix: 检测损坏 settings");
+    auto settings_fix =
+        pi::cli::apply_doctor_fixes(broken_dir.path, broken_agent, false, false, true);
+    check(settings_fix.size() == 2, "doctor fix: 备份并重建 settings");
+    const auto repaired = pi::context::load_settings(broken_agent);
+    check(repaired.loaded && repaired.default_model == "deepseek-flash",
+          "doctor fix: 重建 settings 可加载");
+    check(pi::cli::apply_doctor_fixes(broken_dir.path, broken_agent, false, false, true).empty(),
+          "doctor fix: 有效 settings 不重复修复");
+  }
+
   std::vector<std::string> bad_args{"doctor", "--init-settings"};
   std::vector<char*> bad_argv;
   for (auto& arg : bad_args) {
@@ -659,6 +682,14 @@ void test_doctor() {
   check(pi::cli::run_doctor_command(static_cast<int>(bad_trust_argv.size()),
                                     bad_trust_argv.data()) == 2,
         "doctor fix: --fix-trust 必须配合 --fix");
+  std::vector<std::string> bad_settings{"doctor", "--fix-settings"};
+  std::vector<char*> bad_settings_argv;
+  for (auto& arg : bad_settings) {
+    bad_settings_argv.push_back(arg.data());
+  }
+  check(pi::cli::run_doctor_command(static_cast<int>(bad_settings_argv.size()),
+                                    bad_settings_argv.data()) == 2,
+        "doctor fix: --fix-settings 必须配合 --fix");
 
   TempDir cmd_dir;
   std::string saved_agent = std::getenv("PITH_AGENT_DIR") == nullptr

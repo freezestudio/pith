@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `pith doctor` 检测 settings.json 语法错误；`--fix --fix-settings` 备份并重建。
 - `pith doctor --fix --fix-trust`：损坏的 `plugin-keys.json` 备份为
   `.bak-<epoch>` 后重建空信任库；有效文件不动。
 - RPC 实时 `plugin_hook` 通知：钩子的插件/动作/字段/耗时以事件流推送。
