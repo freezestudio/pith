@@ -891,7 +891,10 @@ void App::run_branch_switch(std::string target_id, bool summarize) {
   }
   running_ = false;
   prompt_dirty_.store(true, std::memory_order_relaxed);
-  notify_plugins("session_tree", provider::Json{{"targetId", target_id}});
+  notify_plugins("session_tree",
+                 provider::Json{{"newLeafId", target_id},
+                                {"oldLeafId", from_id},
+                                {"summaryEntry", summary.summarized}});
   wake_main();
 }
 

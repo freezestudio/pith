@@ -49,4 +49,10 @@ for std in $stds; do
   "$dir/pith" --selftest >/dev/null
 done
 
+# Python RPC SDK 的离线冒烟测试（不依赖网络或模型）。
+if command -v python3 >/dev/null 2>&1; then
+  echo "== python rpc sdk =="
+  python3 "$root/sdk/python/test_pith_rpc.py"
+fi
+
 echo "ci: ok (standards: $stds)"

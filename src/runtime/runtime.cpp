@@ -1196,9 +1196,19 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
             }
           };
     }
-    if (plugins->has_event_subscribers("before_provider_request")) {
+    if (plugins->has_event_subscribers("before_provider_request") ||
+        plugins->has_event_subscribers("context_with_system")) {
       runtime.agent_options.before_provider_request =
           [plugins](provider::ChatRequest& request) {
+            if (plugins->has_event_subscribers("context_with_system")) {
+              plugins->notify(
+                  "context_with_system",
+                  provider::Json{{"system", request.system},
+                                 {"messages", provider::Json(request.messages)}});
+            }
+            if (!plugins->has_event_subscribers("before_provider_request")) {
+              return;
+            }
             const provider::Json payload = provider::chat_request_to_json(request);
             const provider::Json updated = plugins->intercept_provider_request(payload);
             provider::apply_chat_request_json(updated, request);

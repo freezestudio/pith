@@ -158,6 +158,7 @@ MCP 详见 `docs/17-mcp模块.md`。
 模块化、现代 C++ 与插件化重构方案见 `docs/27-重构与现代C++方案.md`。
 插件 C ABI 与清单协议见 `docs/28-插件SDK-v1.md`。
 JSON/RPC 字段对拍与 golden 见 `docs/31-JSON与RPC对拍.md`。
+Python RPC SDK 见 `sdk/python/README.md`。
 
 `cmake/Dependencies.cmake` 默认通过 `PICPP_GITHUB_MIRROR` 走镜像拉取 stdexec。
 置空可直连：`-DPICPP_GITHUB_MIRROR=`。

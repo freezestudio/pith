@@ -52,6 +52,11 @@ std::optional<provider::Json> App::intercept_plugin_event(std::string_view event
 
 Result<provider::Json> App::handle_plugin_ui_request(const provider::Json& request) {
   const std::string kind = request.value("kind", "");
+  if (kind != "confirm" && kind != "select" && kind != "input") {
+    return fail("不支持的插件 UI 请求: " + kind);
+  }
+  // 串行化：第二个插件 UI 请求会等前一个对话结束，而不是覆盖状态。
+  std::lock_guard serial(plugin_ui_serial_mutex_);
   notify_plugins("ui_prompt_start", provider::Json{{"kind", kind}});
   if (kind == "confirm") {
     const std::string text = request.value("text", "插件请求确认");
@@ -59,8 +64,11 @@ Result<provider::Json> App::handle_plugin_ui_request(const provider::Json& reque
     notify_plugins("ui_prompt_end", provider::Json{{"kind", kind}, {"cancelled", !allowed}});
     return provider::Json{{"value", allowed}};
   }
-  if (kind != "select" && kind != "input") {
-    return fail("不支持的插件 UI 请求: " + kind);
+
+  std::int64_t timeout_ms = 0;
+  if (const auto value = request.find("timeout");
+      value != request.end() && value->is_number_integer()) {
+    timeout_ms = std::max<std::int64_t>(0, value->get<std::int64_t>());
   }
 
   {
@@ -76,6 +84,8 @@ Result<provider::Json> App::handle_plugin_ui_request(const provider::Json& reque
       plugin_ui_.items = parse_items(request);
       if (plugin_ui_.items.empty()) {
         plugin_ui_.active = false;
+        notify_plugins("ui_prompt_end",
+                       provider::Json{{"kind", kind}, {"cancelled", true}});
         return fail("select 请求缺少 items");
       }
       plugin_ui_.visible = plugin_ui_.items;
@@ -91,12 +101,25 @@ Result<provider::Json> App::handle_plugin_ui_request(const provider::Json& reque
   wake_main();
 
   Result<provider::Json> answer;
+  bool timed_out = false;
   {
     std::unique_lock wait(plugin_ui_mutex_);
+    const auto deadline = timeout_ms > 0
+                              ? std::chrono::steady_clock::now() +
+                                    std::chrono::milliseconds(timeout_ms)
+                              : std::chrono::steady_clock::time_point::max();
     while (!plugin_ui_done_) {
+      if (std::chrono::steady_clock::now() >= deadline) {
+        timed_out = true;
+        break;
+      }
       plugin_ui_cv_.wait_for(wait, std::chrono::milliseconds(50));
     }
-    answer = std::move(plugin_ui_answer_);
+    if (timed_out) {
+      answer = fail("插件 UI 请求超时");
+    } else {
+      answer = std::move(plugin_ui_answer_);
+    }
   }
   plugin_ui_pending_.store(false, std::memory_order_relaxed);
   {

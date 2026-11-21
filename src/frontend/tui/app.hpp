@@ -276,6 +276,8 @@ private:
   // 插件 UI 请求（select/input）。pending 供主循环判断；字段由 io_ 保护。
   PluginUiState plugin_ui_;
   std::atomic_bool plugin_ui_pending_{false};
+  // 同一时间只允许一个插件 UI 对话；其余请求排队等待。
+  std::mutex plugin_ui_serial_mutex_;
   std::mutex plugin_ui_mutex_;
   std::condition_variable plugin_ui_cv_;
   bool plugin_ui_done_ = false;
