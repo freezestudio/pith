@@ -28,6 +28,7 @@ SUPPORTED_APIS = {
     "anthropic-messages",
     "openai-responses",
     "google-generative-ai",
+    "bedrock-converse-stream",
 }
 
 # models.json 解析器认识的字段；其余（type/headers 之外的运行时字段）丢弃。

@@ -361,6 +361,11 @@ void AnthropicStreamParser::parse_usage(const Json& usage) {
       it != usage.end() && it->is_number_integer()) {
     result_.usage.cache_write_tokens = it->get<std::int64_t>();
   }
+  if (const auto creation = usage.find("cache_creation");
+      creation != usage.end() && creation->is_object()) {
+    result_.usage.cache_write_1h_tokens =
+        creation->value("ephemeral_1h_input_tokens", std::int64_t{0});
+  }
   if (const auto it = usage.find("output_tokens"); it != usage.end() && it->is_number_integer()) {
     result_.usage.output_tokens = it->get<std::int64_t>();
   }

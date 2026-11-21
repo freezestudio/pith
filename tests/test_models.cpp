@@ -450,6 +450,16 @@ void test_catalog() {
   check(gemini.model != nullptr && gemini.model->api == "google-generative-ai",
         "catalog: google api");
 
+  check(registry.all().size() >= 1500, "catalog: 含 Bedrock 目录");
+  const auto nova = registry.resolve("amazon-bedrock/amazon.nova-2-lite-v1:0", "");
+  check(nova.model != nullptr && nova.model->api == "bedrock-converse-stream",
+        "catalog: bedrock api");
+  check(nova.model != nullptr &&
+            nova.model->base_url.find("bedrock-runtime.") != std::string::npos,
+        "catalog: bedrock baseUrl");
+  check(nova.model != nullptr && nova.model->max_tokens == 65'535,
+        "catalog: bedrock maxTokens");
+
   const auto grok = registry.resolve("xai/grok-4.3", "");
   check(grok.model != nullptr && grok.model->api == "openai-responses", "catalog: xai api");
   check(grok.model != nullptr && !grok.model->cost_tiers.empty(), "catalog: xai 阶梯价");

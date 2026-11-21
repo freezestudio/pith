@@ -56,6 +56,8 @@ struct Usage {
   std::int64_t output_tokens = 0;
   std::int64_t cache_read_tokens = 0;
   std::int64_t cache_write_tokens = 0;
+  // cacheWrite 中按 1h TTL 写入的部分（Anthropic 按 2× input 计价）。
+  std::int64_t cache_write_1h_tokens = 0;
   std::int64_t reasoning_tokens = 0;
   std::int64_t total_tokens = 0;
   // 目录价估算（USD）；cost 为四项之和。
@@ -99,6 +101,8 @@ struct ToolCall {
   std::string name;
   // 模型返回的原始 JSON 文本（流式增量拼接后的结果）。
   std::string arguments;
+  // Gemini / Vertex 的 thought signature，回放工具调用时必须原样带回。
+  std::string thought_signature;
 
   // 解析失败时返回 {"__raw": "..."}，交由工具层报错，不在这里抛异常。
   [[nodiscard]] Json parsed_arguments() const;
@@ -129,6 +133,8 @@ struct ChatRequest {
   std::vector<ToolSpec> tools;
 
   bool thinking = true;
+  // 当前模型是否支持 reasoning；用于 Gemini thinkingConfig 等协议分支。
+  bool reasoning_model = false;
   // low / high / max；空串表示不发送。
   std::string effort = "high";
   // 用户选择的原始级别（off/minimal/.../max），用于 samplingParamsByThinkingLevel。
@@ -144,6 +150,8 @@ struct ChatResult {
   std::string text;
   std::string thinking;
   std::string thinking_signature;
+  // Gemini 文本块的 thoughtSignature（非 thinking 内容）。
+  std::string text_signature;
   std::vector<ToolCall> tool_calls;
   Usage usage;
   std::string stop_reason;

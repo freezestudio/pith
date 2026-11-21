@@ -303,8 +303,10 @@ void OpenAiStreamParser::parse_usage(const Json& usage) {
   const auto completion = usage.value("completion_tokens", std::int64_t{0});
 
   std::int64_t cached = usage.value("prompt_cache_hit_tokens", std::int64_t{0});
+  std::int64_t cache_write = 0;
   if (const auto it = usage.find("prompt_tokens_details"); it != usage.end() && it->is_object()) {
     cached = it->value("cached_tokens", cached);
+    cache_write = it->value("cache_write_tokens", std::int64_t{0});
   }
 
   std::int64_t reasoning = 0;
@@ -313,9 +315,10 @@ void OpenAiStreamParser::parse_usage(const Json& usage) {
     reasoning = it->value("reasoning_tokens", std::int64_t{0});
   }
 
-  result_.usage.input_tokens = prompt - cached;
+  result_.usage.input_tokens = std::max<std::int64_t>(0, prompt - cached - cache_write);
   result_.usage.output_tokens = completion;
   result_.usage.cache_read_tokens = cached;
+  result_.usage.cache_write_tokens = cache_write;
   result_.usage.reasoning_tokens = reasoning;
   result_.usage.total_tokens =
       usage.value("total_tokens", result_.usage.input_tokens + cached + completion);
@@ -377,15 +380,23 @@ void OpenAiStreamParser::handle_sse(pi::sse::Event&& event) {
     }
   }
 
-  if (const auto it = delta.find("reasoning_content"); it != delta.end() && it->is_string()) {
-    std::string piece = it->get<std::string>();
-    if (!piece.empty()) {
-      result_.thinking += piece;
-      StreamEvent ev;
-      ev.kind = StreamEvent::Kind::ThinkingDelta;
-      ev.text = std::move(piece);
-      emit(ev);
+  // 不同 OpenAI 兼容端点使用 reasoning_content / reasoning / reasoning_text；
+  // 每个 chunk 只取第一个非空字段，避免 chutes 这类同时返回两份的端点重复。
+  for (const char* field : {"reasoning_content", "reasoning", "reasoning_text"}) {
+    const auto it = delta.find(field);
+    if (it == delta.end() || !it->is_string()) {
+      continue;
     }
+    std::string piece = it->get<std::string>();
+    if (piece.empty()) {
+      continue;
+    }
+    result_.thinking += piece;
+    StreamEvent ev;
+    ev.kind = StreamEvent::Kind::ThinkingDelta;
+    ev.text = std::move(piece);
+    emit(ev);
+    break;
   }
 
   const auto calls_it = delta.find("tool_calls");

@@ -301,6 +301,19 @@ Result<ProviderBuild> prepare_provider(const Options& options, const provider::M
   }
   out.config.api_key = std::move(api_key);
   out.config.region = model.region;
+  if (uses_aws && out.config.region.empty()) {
+    // 目录里的 bedrock baseUrl 形如 https://bedrock-runtime.us-east-1.amazonaws.com。
+    constexpr std::string_view marker = "bedrock-runtime.";
+    if (const auto start = out.config.base_url.find(marker);
+        start != std::string::npos) {
+      const auto begin = start + marker.size();
+      const auto end = out.config.base_url.find('.', begin);
+      if (end != std::string::npos && end > begin) {
+        out.config.region =
+            out.config.base_url.substr(begin, end - begin);
+      }
+    }
+  }
   out.config.model = model.id;
   out.config.provider = model.provider;
   out.config.max_retries = options.max_retries;
@@ -929,6 +942,7 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
   agent::AgentOptions agent_options;
   agent_options.system = prompt.render();
   agent_options.thinking = thinking.thinking;
+  agent_options.model_reasoning = runtime.model.reasoning;
   agent_options.effort = thinking.effort;
   agent_options.thinking_level = thinking.level;
   // 请求级输出上限：Anthropic 必填，其他协议用于约束生成长度。
@@ -1250,6 +1264,7 @@ Result<provider::ModelInfo> Runtime::switch_model(const std::string& pattern,
       provider::resolve_thinking(model, level, thinking_enabled);
 
   loop_options.thinking = thinking.thinking;
+  loop_options.model_reasoning = model.reasoning;
   loop_options.effort = thinking.effort;
   loop_options.thinking_level = thinking.level;
   loop_options.supports_images = model.image_input;

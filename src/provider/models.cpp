@@ -31,7 +31,7 @@ std::string lowercase(std::string_view text) {
 bool is_supported_api(const std::string& api) {
   return api == "openai-completions" || api == "anthropic-messages" || api == "openai-responses" ||
          api == "google-generative-ai" || api == "azure-openai-completions" ||
-         api == "azure-openai-responses";
+         api == "azure-openai-responses" || api == "bedrock-converse-stream";
 }
 
 // baseUrl 里的 {ENV_NAME} 占位符（Cloudflare 等）。

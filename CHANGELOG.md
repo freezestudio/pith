@@ -33,6 +33,18 @@
 - auto-retry 不再重试 401/400；`AGENTS.md`/`CLAUDE.md` 不再被 project trust
   门控，只有 `.pith`/`.agents/skills` 等项目资源需要信任。
 
+### 协议与成本（M19 部分）
+
+- Gemini：请求按 thinking level 发送 `thinkingConfig`（`includeThoughts`、
+  `MINIMAL/LOW/MEDIUM/HIGH`，关闭时 `thinkingBudget: 0`）；解析并回放
+  `thoughtSignature`（text/thinking/toolCall），`thoughtsTokenCount` 计入 output。
+- OpenAI 兼容：reasoning 字段兼容 `reasoning_content`/`reasoning`/`reasoning_text`，
+  每个 chunk 只取第一个非空值；usage 解析 `cache_write_tokens` 并从 input 扣除。
+- Anthropic：解析 `cache_creation.ephemeral_1h_input_tokens`，1h cache write 按
+  2× input 计价。
+- 模型目录重新生成：新增 `bedrock-converse-stream` 的 208 个模型（共 1555 个 /
+  40 provider）；运行时从 bedrock baseUrl 推导 region。
+
 ### 构建与发布
 
 - 修复 C++26 在 libc++ 下 `std::expected` 与 nlohmann 比较约束递归导致的编译失败；

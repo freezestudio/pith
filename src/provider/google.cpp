@@ -49,12 +49,21 @@ Json build_parts(const Json& content, bool assistant) {
     if (type == "text") {
       const std::string text = block.value("text", "");
       if (!text.empty()) {
-        parts.push_back(text_part(text));
+        Json part = text_part(text);
+        if (block.contains("textSignature") && block["textSignature"].is_string()) {
+          part["thoughtSignature"] = block["textSignature"];
+        }
+        parts.push_back(std::move(part));
       }
     } else if (type == "thinking" && assistant) {
       const std::string text = block.value("thinking", "");
       if (!text.empty()) {
-        parts.push_back(Json{{"text", text}, {"thought", true}});
+        Json part = Json{{"text", text}, {"thought", true}};
+        if (const auto sig = block.find("thinkingSignature");
+            sig != block.end() && sig->is_string()) {
+          part["thoughtSignature"] = *sig;
+        }
+        parts.push_back(std::move(part));
       }
     } else if (type == "image" && !assistant) {
       parts.push_back(Json{{"inlineData", Json{{"mimeType", block.value("mimeType", "image/png")},
@@ -64,8 +73,13 @@ Json build_parts(const Json& content, bool assistant) {
       if (!args.is_object()) {
         args = Json::parse(R"({})");
       }
-      parts.push_back(Json{
-          {"functionCall", Json{{"name", block.value("name", "")}, {"args", std::move(args)}}}});
+      Json part =
+          Json{{"functionCall", Json{{"name", block.value("name", "")}, {"args", std::move(args)}}}};
+      if (const auto sig = block.find("thoughtSignature");
+          sig != block.end() && sig->is_string()) {
+        part["thoughtSignature"] = *sig;
+      }
+      parts.push_back(std::move(part));
     }
   }
   return parts;
@@ -189,6 +203,22 @@ Json build_google_body(const Config& config, const ChatRequest& request) {
   if (request.temperature) {
     generation["temperature"] = *request.temperature;
   }
+  if (request.reasoning_model) {
+    if (request.thinking) {
+      std::string level = "HIGH";
+      if (request.thinking_level == "minimal") {
+        level = "MINIMAL";
+      } else if (request.thinking_level == "low") {
+        level = "LOW";
+      } else if (request.thinking_level == "medium") {
+        level = "MEDIUM";
+      }
+      generation["thinkingConfig"] =
+          Json{{"includeThoughts", true}, {"thinkingLevel", level}};
+    } else {
+      generation["thinkingConfig"] = Json{{"thinkingBudget", 0}};
+    }
+  }
   if (!generation.empty()) {
     body["generationConfig"] = std::move(generation);
   }
@@ -215,10 +245,13 @@ void GoogleStreamParser::parse_usage(const Json& usage) {
   // promptTokenCount 含缓存命中；与 pi 一致，input 只保留未缓存部分。
   const auto prompt = usage.value("promptTokenCount", std::int64_t{0});
   const auto cached = usage.value("cachedContentTokenCount", std::int64_t{0});
-  result_.usage.input_tokens = std::max(std::int64_t{0}, prompt - cached);
+  const auto thoughts = usage.value("thoughtsTokenCount", std::int64_t{0});
+  result_.usage.input_tokens = std::max<std::int64_t>(0, prompt - cached);
   result_.usage.cache_read_tokens = cached;
-  result_.usage.output_tokens = usage.value("candidatesTokenCount", std::int64_t{0});
-  result_.usage.reasoning_tokens = usage.value("thoughtsTokenCount", std::int64_t{0});
+  // Gemini 的 candidatesTokenCount 不含 thoughts；计费时 thinking 按 output 计价。
+  result_.usage.output_tokens =
+      usage.value("candidatesTokenCount", std::int64_t{0}) + thoughts;
+  result_.usage.reasoning_tokens = thoughts;
   result_.usage.total_tokens = usage.value("totalTokenCount", std::int64_t{0});
   if (result_.usage.total_tokens == 0) {
     result_.usage.total_tokens =
@@ -269,8 +302,16 @@ void GoogleStreamParser::handle_sse(pi::sse::Event&& event) {
           delta.text = text->get<std::string>();
           if (thought) {
             result_.thinking += delta.text;
+            if (const auto sig = part.find("thoughtSignature");
+                sig != part.end() && sig->is_string()) {
+              result_.thinking_signature = sig->get<std::string>();
+            }
           } else {
             result_.text += delta.text;
+            if (const auto sig = part.find("thoughtSignature");
+                sig != part.end() && sig->is_string()) {
+              result_.text_signature = sig->get<std::string>();
+            }
           }
           emit(delta);
         }
@@ -281,6 +322,10 @@ void GoogleStreamParser::handle_sse(pi::sse::Event&& event) {
           const auto args = call->find("args");
           tool.arguments = args != call->end() ? args->dump() : "{}";
           tool.id = call->value("id", "call_google_" + std::to_string(tool.index));
+          if (const auto sig = part.find("thoughtSignature");
+              sig != part.end() && sig->is_string()) {
+            tool.thought_signature = sig->get<std::string>();
+          }
           result_.tool_calls.push_back(tool);
 
           StreamEvent delta;

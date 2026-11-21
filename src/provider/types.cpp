@@ -80,7 +80,13 @@ void apply_cost(Usage& usage, const CostRates& rates) {
   usage.cost_input = static_cast<double>(usage.input_tokens) * input / kMillion;
   usage.cost_output = static_cast<double>(usage.output_tokens) * output / kMillion;
   usage.cost_cache_read = static_cast<double>(usage.cache_read_tokens) * cache_read / kMillion;
-  usage.cost_cache_write = static_cast<double>(usage.cache_write_tokens) * cache_write / kMillion;
+  const std::int64_t long_write =
+      std::min(usage.cache_write_1h_tokens, usage.cache_write_tokens);
+  const std::int64_t short_write = usage.cache_write_tokens - long_write;
+  usage.cost_cache_write =
+      (static_cast<double>(short_write) * cache_write +
+       static_cast<double>(long_write) * input * 2.0) /
+      kMillion;
   usage.cost =
       usage.cost_input + usage.cost_output + usage.cost_cache_read + usage.cost_cache_write;
 }
@@ -174,6 +180,9 @@ Json usage_to_json(const Usage& usage) {
   out["output"] = usage.output_tokens;
   out["cacheRead"] = usage.cache_read_tokens;
   out["cacheWrite"] = usage.cache_write_tokens;
+  if (usage.cache_write_1h_tokens > 0) {
+    out["cacheWrite1h"] = usage.cache_write_1h_tokens;
+  }
   out["reasoning"] = usage.reasoning_tokens;
   out["totalTokens"] = usage.total_tokens;
   out["cost"] = Json{{"input", usage.cost_input},
@@ -212,6 +221,9 @@ Json ChatResult::to_session_message(std::int64_t timestamp_ms) const {
     Json block = Json::object();
     block["type"] = "text";
     block["text"] = text;
+    if (!text_signature.empty()) {
+      block["textSignature"] = text_signature;
+    }
     content.push_back(std::move(block));
   }
 
@@ -221,6 +233,9 @@ Json ChatResult::to_session_message(std::int64_t timestamp_ms) const {
     block["id"] = call.id;
     block["name"] = call.name;
     block["arguments"] = call.parsed_arguments();
+    if (!call.thought_signature.empty()) {
+      block["thoughtSignature"] = call.thought_signature;
+    }
     content.push_back(std::move(block));
   }
 

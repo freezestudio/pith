@@ -78,6 +78,8 @@ using AgentEventCallback = std::function<void(const AgentEvent&)>;
 struct AgentOptions {
   std::string system;
   bool thinking = true;
+  // 当前模型是否支持 reasoning（用于 provider 的 thinking 开关）。
+  bool model_reasoning = false;
   std::string effort = "high";
   // 用户选择的原始 thinking 级别（用于状态栏/RPC），effort 为 provider 映射值。
   std::string thinking_level = "high";

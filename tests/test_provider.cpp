@@ -249,9 +249,9 @@ private:
 };
 
 constexpr const char* kGoogleStream =
-    R"(data: {"candidates":[{"content":{"parts":[{"text":"你好"},{"text":"想","thought":true}]},"index":0}]})"
+    R"(data: {"candidates":[{"content":{"parts":[{"text":"你好","thoughtSignature":"sig-text"},{"text":"想","thought":true,"thoughtSignature":"sig-th"}]},"index":0}]})"
     "\n\n"
-    R"(data: {"candidates":[{"content":{"parts":[{"functionCall":{"name":"get_weather","args":{"city":"北京"}}}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":10,"candidatesTokenCount":5,"totalTokenCount":15,"cachedContentTokenCount":2,"thoughtsTokenCount":1}})"
+    R"(data: {"candidates":[{"content":{"parts":[{"functionCall":{"name":"get_weather","args":{"city":"北京"}},"thoughtSignature":"sig-tool"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":10,"candidatesTokenCount":5,"totalTokenCount":15,"cachedContentTokenCount":2,"thoughtsTokenCount":1}})"
     "\n\n";
 
 constexpr const char* kResponsesStream =
@@ -284,6 +284,13 @@ void test_google_parser() {
   check(result.stop_reason == "toolUse", "google: stop reason");
   check(result.usage.total_tokens == 15 && result.usage.cache_read_tokens == 2, "google: usage");
   check(result.usage.input_tokens == 8, "google: input 不含缓存命中");
+  check(result.usage.output_tokens == 6 && result.usage.reasoning_tokens == 1,
+        "google: thoughts 计入 output");
+  check(result.thinking_signature == "sig-th", "google: thinking signature");
+  check(result.text_signature == "sig-text", "google: text signature");
+  check(result.tool_calls.size() == 1 &&
+            result.tool_calls[0].thought_signature == "sig-tool",
+        "google: tool thought signature");
   check(count_kind(events, StreamEvent::Kind::TextDelta) == 1, "google: text delta");
   check(count_kind(events, StreamEvent::Kind::ThinkingDelta) == 1, "google: thinking delta");
   check(count_kind(events, StreamEvent::Kind::ToolCallDelta) == 1, "google: tool delta");
@@ -344,6 +351,14 @@ void test_cost_helpers() {
   check(near(json["cost"].value("cacheWrite", 0.0), 0.002), "cost: json cacheWrite");
   check(near(json["cost"].value("total", 0.0), 2.777), "cost: json total");
 
+  Usage long_write;
+  long_write.input_tokens = 1'000'000;
+  long_write.cache_write_tokens = 10'000;
+  long_write.cache_write_1h_tokens = 4'000;
+  pi::provider::apply_cost(long_write, CostRates{1.5, 2.5, 0.1, 0.2});
+  check(near(long_write.cost_cache_write, (6'000 * 0.2 + 4'000 * 1.5 * 2) / 1'000'000.0),
+        "cost: 1h cache write 2× input");
+
   Usage free;
   free.input_tokens = 100;
   free.output_tokens = 100;
@@ -378,10 +393,12 @@ void test_google_body() {
   Json assistant = Json::object();
   assistant["role"] = "assistant";
   assistant["content"] = Json::array(
-      {Json{{"type", "text"}, {"text", "ok"}}, Json{{"type", "toolCall"},
-                                                    {"id", "call_1"},
-                                                    {"name", "get_weather"},
-                                                    {"arguments", Json{{"city", "北京"}}}}});
+      {Json{{"type", "text"}, {"text", "ok"}, {"textSignature", "text-sig"}},
+       Json{{"type", "toolCall"},
+            {"id", "call_1"},
+            {"name", "get_weather"},
+            {"arguments", Json{{"city", "北京"}}},
+            {"thoughtSignature", "tool-sig"}}});
   request.messages.push_back(assistant);
   Json tool = Json::object();
   tool["role"] = "toolResult";
@@ -395,6 +412,9 @@ void test_google_body() {
   spec.parameters = Json::parse(
       R"({"type":"object","properties":{"city":{"type":"string"}},"required":["city"]})");
   request.tools.push_back(spec);
+  request.reasoning_model = true;
+  request.thinking = true;
+  request.thinking_level = "medium";
 
   const Json body = pi::provider::build_google_body(config, request);
   check(body["systemInstruction"]["parts"][0]["text"] == "SYS", "google body: system");
@@ -404,6 +424,20 @@ void test_google_body() {
   check(body["contents"][2]["parts"][0]["functionResponse"]["name"] == "get_weather",
         "google body: functionResponse");
   check(body["tools"][0]["functionDeclarations"][0]["name"] == "get_weather", "google body: tools");
+  check(body["generationConfig"]["thinkingConfig"]["includeThoughts"] == true,
+        "google body: includeThoughts");
+  check(body["generationConfig"]["thinkingConfig"]["thinkingLevel"] == "MEDIUM",
+        "google body: thinkingLevel");
+  check(body["contents"][1]["parts"][0]["thoughtSignature"] == "text-sig",
+        "google body: 回放 text signature");
+  check(body["contents"][1]["parts"][1]["thoughtSignature"] == "tool-sig",
+        "google body: 回放 tool signature");
+
+  ChatRequest off = request;
+  off.thinking = false;
+  const Json off_body = pi::provider::build_google_body(config, off);
+  check(off_body["generationConfig"]["thinkingConfig"]["thinkingBudget"] == 0,
+        "google body: 关闭 thinking");
 }
 
 void test_responses_body() {
@@ -474,6 +508,25 @@ void test_openai_parser() {
   check(count_kind(events, StreamEvent::Kind::ThinkingDelta) == 1, "openai: thinking 事件");
   check(count_kind(events, StreamEvent::Kind::ToolCallDelta) == 4, "openai: tool 增量事件");
   check(count_kind(events, StreamEvent::Kind::Stop) == 1, "openai: stop 事件");
+}
+
+void test_openai_reasoning_variants() {
+  OpenAiStreamParser parser;
+  parser.feed(
+      R"(data: {"choices":[{"index":0,"delta":{"reasoning":"先想"}}]})" "\n\n");
+  parser.feed(
+      R"(data: {"choices":[{"index":0,"delta":{"reasoning":"一下","reasoning_content":"一下"}}]})"
+      "\n\n");
+  parser.feed(
+      R"(data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":100,"completion_tokens":10,"total_tokens":110,"prompt_tokens_details":{"cached_tokens":20,"cache_write_tokens":5}}})"
+      "\n\n");
+  parser.feed("data: [DONE]\n\n");
+  parser.finish();
+  const auto& result = parser.result();
+  check(result.thinking == "先想一下", "openai reasoning: reasoning 字段");
+  check(result.usage.cache_write_tokens == 5, "openai usage: cache_write_tokens");
+  check(result.usage.input_tokens == 75, "openai usage: input 扣除 read/write");
+  check(result.usage.cache_read_tokens == 20, "openai usage: cache read");
 }
 
 void test_openai_parser_chunked() {
@@ -1792,6 +1845,7 @@ void test_session_affinity_http() {
 
 int main() {
   test_openai_parser();
+  test_openai_reasoning_variants();
   test_cost_helpers();
   test_google_parser();
   test_responses_parser();

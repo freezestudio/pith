@@ -373,6 +373,7 @@ provider::ChatRequest AgentLoop::build_request() const {
   request.model = options_.model;
   request.system = options_.system;
   request.thinking = options_.thinking;
+  request.reasoning_model = options_.model_reasoning;
   request.effort = options_.effort;
   request.thinking_level = options_.thinking_level;
   request.max_tokens = options_.max_tokens;
