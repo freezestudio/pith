@@ -117,7 +117,7 @@ bool is_empty_assistant(const Json& message) {
 
 } // namespace
 
-Json to_openai_message(const Json& pi_message) {
+Json to_openai_message(const Json& pi_message, bool requires_reasoning_content) {
   const std::string role = pi_message.value("role", "");
   const Json content = pi_message.value("content", Json::array());
 
@@ -129,7 +129,7 @@ Json to_openai_message(const Json& pi_message) {
     out["content"] = text.empty() ? Json(nullptr) : Json(text);
 
     const std::string thinking = blocks_thinking(content);
-    if (!thinking.empty()) {
+    if (!thinking.empty() || requires_reasoning_content) {
       out["reasoning_content"] = thinking;
     }
 
@@ -186,19 +186,31 @@ Json build_openai_body(const Config& config, const ChatRequest& request) {
     if (is_empty_assistant(message)) {
       continue;
     }
-    messages.push_back(to_openai_message(message));
+    messages.push_back(to_openai_message(message, config.requires_reasoning_content));
   }
 
   Json body = Json::object();
   body["model"] = config.model;
   body["messages"] = std::move(messages);
   body["stream"] = true;
-  body["thinking"] = Json{{"type", request.thinking ? "enabled" : "disabled"}};
-  if (request.thinking && !request.effort.empty()) {
-    body["reasoning_effort"] = request.effort;
+  if (config.thinking_format == "openrouter") {
+    body["reasoning"] =
+        Json{{"effort", request.thinking ? (request.effort.empty() ? "medium" : request.effort)
+                                         : std::string{"none"}}};
+  } else if (config.thinking_format == "openai") {
+    if (request.thinking && !request.effort.empty() && config.supports_reasoning_effort) {
+      body["reasoning_effort"] = request.effort;
+    }
+  } else {
+    // 空格式保留历史行为（DeepSeek/兼容服务）；deepseek 显式走 thinking 对象。
+    body["thinking"] = Json{{"type", request.thinking ? "enabled" : "disabled"}};
+    if (request.thinking && !request.effort.empty() && config.supports_reasoning_effort) {
+      body["reasoning_effort"] = request.effort;
+    }
   }
   if (request.max_tokens > 0) {
-    body["max_tokens"] = request.max_tokens;
+    body[config.max_tokens_field.empty() ? "max_tokens" : config.max_tokens_field] =
+        request.max_tokens;
   }
   if (request.temperature.has_value()) {
     body["temperature"] = *request.temperature;

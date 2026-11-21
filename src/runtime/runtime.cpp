@@ -93,16 +93,6 @@ bool cache_warming_enabled(const Options& options, const context::Settings& sett
   return mode != "off";
 }
 
-std::string normalize_thinking_effort(std::string_view level) {
-  if (level == "minimal" || level == "low") {
-    return "low";
-  }
-  if (level == "xhigh" || level == "max") {
-    return "max";
-  }
-  return std::string{level};
-}
-
 std::optional<std::pair<std::string, std::string>>
 last_model_change(const session::Session& session) {
   const auto branch = session.active_branch();
@@ -280,6 +270,10 @@ Result<ProviderBuild> prepare_provider(const Options& options, const provider::M
   out.config.model = model.id;
   out.config.provider = model.provider;
   out.config.max_retries = options.max_retries;
+  out.config.supports_reasoning_effort = model.compat.supports_reasoning_effort;
+  out.config.max_tokens_field = model.compat.max_tokens_field;
+  out.config.requires_reasoning_content = model.compat.requires_reasoning_content;
+  out.config.thinking_format = model.compat.thinking_format;
   return out;
 }
 
@@ -825,19 +819,18 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
     level = resolved.thinking_level;
     thinking_enabled = level != "off";
   }
-  const std::string effort = normalize_thinking_effort(level);
-  bool thinking = thinking_enabled && runtime.model.reasoning && level != "off";
+  const provider::ThinkingSelection thinking =
+      provider::resolve_thinking(runtime.model, level, thinking_enabled);
 
-  const std::string thinking_level = thinking ? level : "off";
   context::ensure_selection(*runtime.session, runtime.model.provider, runtime.model.id,
-                            thinking_level);
+                            thinking.level);
   context::ensure_system_prompt(*runtime.session, prompt, tool_specs);
 
   agent::AgentOptions agent_options;
   agent_options.system = prompt.render();
-  agent_options.thinking = thinking;
-  agent_options.effort = effort;
-  agent_options.thinking_level = thinking_level;
+  agent_options.thinking = thinking.thinking;
+  agent_options.effort = thinking.effort;
+  agent_options.thinking_level = thinking.level;
   agent_options.max_turns = options.max_turns;
   agent_options.on_tools_changed = [session = runtime.session.get(),
                                     tools = runtime.tools.get(), prompt = runtime.prompt]() {
@@ -1089,17 +1082,17 @@ Result<provider::ModelInfo> Runtime::switch_model(const std::string& pattern,
   api = provider_chain->api_name;
 
   std::string level = loop_options.thinking ? loop_options.thinking_level : "off";
-  std::string effort = loop_options.effort;
+  bool thinking_enabled = loop_options.thinking;
   if (!resolved.thinking_level.empty()) {
     level = resolved.thinking_level;
-    effort = normalize_thinking_effort(level);
+    thinking_enabled = level != "off";
   }
-  bool thinking = level != "off" && model.reasoning;
+  const provider::ThinkingSelection thinking =
+      provider::resolve_thinking(model, level, thinking_enabled);
 
-  const std::string thinking_level = thinking ? level : "off";
-  loop_options.thinking = thinking;
-  loop_options.effort = effort;
-  loop_options.thinking_level = thinking_level;
+  loop_options.thinking = thinking.thinking;
+  loop_options.effort = thinking.effort;
+  loop_options.thinking_level = thinking.level;
   loop_options.supports_images = model.image_input;
   loop_options.provider = model.provider;
   loop_options.model = model.id;
@@ -1114,7 +1107,7 @@ Result<provider::ModelInfo> Runtime::switch_model(const std::string& pattern,
   loop_options.compaction.context_window =
       options.context_window_set ? options.context_window : model.context_window;
 
-  context::ensure_selection(*session, model.provider, model.id, thinking_level);
+  context::ensure_selection(*session, model.provider, model.id, thinking.level);
 
   if (plugins) {
     provider::Json payload =

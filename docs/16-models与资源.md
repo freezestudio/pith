@@ -47,9 +47,20 @@
   `google-generative-ai`、`azure-openai-completions`、`azure-openai-responses`、
   `bedrock-converse-stream`；其他值会跳过并打印警告。
 - provider 无 `models` 时，只覆盖已知 provider 的 `baseUrl` / `apiKey`。
-- `apiKey` 支持字面量、`$ENV`、`${ENV}`；不支持 `!command`。
+- `apiKey` 支持字面量、`$ENV`、`${ENV}` 与 `!command`（执行命令取 stdout，
+  去掉行尾换行；与本地配置同等信任级别）。
 - 模型字段：`id`、`name`、`api`、`baseUrl`、`reasoning`、`contextWindow`、`maxTokens`、
-  `input`（text/image）、`cost`、`promptCache`。
+  `input`（text/image）、`cost`、`promptCache`、`thinkingLevelMap`、`compat`。
+- `thinkingLevelMap` 把用户级别映射为 provider effort；值为 `null` 表示该级别不启用
+  thinking：
+  ```json
+  "thinkingLevelMap": {"minimal": null, "low": "low", "medium": null,
+                       "high": "high", "xhigh": null, "max": "max"}
+  ```
+- `compat` 支持会影响请求形状的子集：`supportsReasoningEffort`、
+  `maxTokensField`（`max_tokens` / `max_completion_tokens`）、
+  `requiresReasoningContentOnAssistantMessages`、`thinkingFormat`
+  （`openai` / `deepseek` / `openrouter`）。
 - 未知字段忽略；不支持的 api 模型不进入注册表。
 
 ### 虚拟模型（别名）
@@ -245,7 +256,8 @@ ctest --test-dir build --output-on-failure
 ## 五、限制
 
 - 浏览器 PKCE OAuth、更多专用 provider API、虚拟模型/别名、provider composer 未实现。
-- models.json 的 `modelOverrides`、`compat`、`thinkingLevelMap`、阶梯价与 `!command` 未实现。
+- models.json 的 `modelOverrides`、阶梯价与更完整的 `compat`（store/usage streaming/
+  tool history 等）未实现。
 - 已有 `--models` 循环（TUI Ctrl+P）与 `/model`/RPC `set_model` 热切换。
 - skills/templates 不跟随 Pi packages；没有 `/reload`。
 - 项目 `.pith` 资源（`--inherit-pi-resources` 时可只读继承 `.pi`）已接入 trust 门控。

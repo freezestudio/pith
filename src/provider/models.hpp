@@ -7,11 +7,22 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 
 namespace pi::provider {
+
+// models.json 的 compat 子集：只承载会影响请求形状的字段。
+struct ModelCompat {
+  bool supports_reasoning_effort = true;
+  std::string max_tokens_field = "max_tokens";
+  bool requires_reasoning_content = false;
+  // openai / deepseek / openrouter；空表示沿用历史行为。
+  std::string thinking_format;
+};
 
 struct ModelInfo {
   std::string id;
@@ -33,7 +44,23 @@ struct ModelInfo {
   // promptCache：缓存条目存活时间（秒）。0 表示该档位不可用。
   std::int64_t prompt_cache_short = 0;
   std::int64_t prompt_cache_long = 0;
+  // thinkingLevelMap：用户级别 -> provider effort；nullopt 表示该级别不支持。
+  std::unordered_map<std::string, std::optional<std::string>> thinking_level_map;
+  ModelCompat compat;
 };
+
+struct ThinkingSelection {
+  bool thinking = false;
+  // 实际生效的级别（不支持时为 off）。
+  std::string level = "off";
+  // 传给 provider 的 effort。
+  std::string effort;
+};
+
+// 按模型 thinkingLevelMap 把用户级别解析为 thinking + effort。
+[[nodiscard]] ThinkingSelection resolve_thinking(const ModelInfo& model,
+                                                 std::string_view requested_level,
+                                                 bool enabled);
 
 struct ModelResolveResult {
   const ModelInfo* model = nullptr;

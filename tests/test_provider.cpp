@@ -546,6 +546,30 @@ void test_openai_request() {
   const Json thinking_body = pi::provider::build_openai_body(config, request);
   check(thinking_body["thinking"]["type"] == "enabled", "openai body: thinking enabled");
   check(thinking_body["reasoning_effort"] == "max", "openai body: reasoning_effort");
+
+  Config compat = config;
+  compat.max_tokens_field = "max_completion_tokens";
+  compat.thinking_format = "openai";
+  compat.supports_reasoning_effort = false;
+  compat.requires_reasoning_content = true;
+  const Json compat_body = pi::provider::build_openai_body(compat, request);
+  check(compat_body["max_completion_tokens"] == 64, "openai compat: maxTokensField");
+  check(!compat_body.contains("max_tokens"), "openai compat: 不写 max_tokens");
+  check(!compat_body.contains("thinking"), "openai compat: 不写 thinking");
+  check(!compat_body.contains("reasoning_effort"), "openai compat: 关闭 reasoning_effort");
+  const Json empty_assistant = Json::parse(R"({"role":"assistant","content":[]})");
+  const Json converted_empty = pi::provider::to_openai_message(empty_assistant, true);
+  check(converted_empty["reasoning_content"] == "", "openai compat: 空 reasoning_content");
+
+  compat.thinking_format = "deepseek";
+  compat.supports_reasoning_effort = true;
+  const Json deepseek_body = pi::provider::build_openai_body(compat, request);
+  check(deepseek_body["thinking"]["type"] == "enabled", "openai compat: deepseek thinking");
+  check(deepseek_body["reasoning_effort"] == "max", "openai compat: deepseek effort");
+
+  compat.thinking_format = "openrouter";
+  const Json openrouter_body = pi::provider::build_openai_body(compat, request);
+  check(openrouter_body["reasoning"]["effort"] == "max", "openai compat: openrouter reasoning");
 }
 
 void test_anthropic_request() {

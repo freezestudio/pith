@@ -15,7 +15,8 @@
 namespace pi::provider {
 
 // 把 pi 会话 message 转成 OpenAI 消息对象。
-[[nodiscard]] Json to_openai_message(const Json& pi_message);
+[[nodiscard]] Json to_openai_message(const Json& pi_message,
+                                    bool requires_reasoning_content = false);
 
 [[nodiscard]] Json build_openai_body(const Config& config, const ChatRequest& request);
 

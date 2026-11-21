@@ -61,9 +61,29 @@ void test_models() {
             "reasoning": true,
             "input": ["text", "image"],
             "cost": {"input": 1.5, "output": 2.5, "cacheRead": 0.1, "cacheWrite": 0.2},
-            "promptCache": {"short": 300, "long": 3600}
+            "promptCache": {"short": 300, "long": 3600},
+            "thinkingLevelMap": {
+              "minimal": null,
+              "low": "low",
+              "medium": null,
+              "high": "high",
+              "xhigh": null,
+              "max": "max"
+            },
+            "compat": {
+              "supportsReasoningEffort": false,
+              "maxTokensField": "max_completion_tokens",
+              "requiresReasoningContentOnAssistantMessages": true,
+              "thinkingFormat": "openai"
+            }
           }
         ]
+      },
+      "command": {
+        "baseUrl": "http://localhost:1/v1",
+        "api": "openai-completions",
+        "apiKey": "!printf command-key",
+        "models": [{"id": "cmd-model"}]
       },
       "deepseek": {
         "baseUrl": "https://proxy.example.com",
@@ -102,13 +122,33 @@ void test_models() {
     check(ollama.model->prompt_cache_short == 300, "models: promptCache short");
     check(ollama.model->prompt_cache_long == 3600, "models: promptCache long");
     check(ollama.thinking_level.empty(), "models: 非 thinking 后缀");
+    check(ollama.model->thinking_level_map.size() == 6, "models: thinkingLevelMap");
+    check(!ollama.model->compat.supports_reasoning_effort, "models: compat reasoning effort");
+    check(ollama.model->compat.max_tokens_field == "max_completion_tokens",
+          "models: compat maxTokensField");
+    check(ollama.model->compat.requires_reasoning_content, "models: compat reasoning content");
+    check(ollama.model->compat.thinking_format == "openai", "models: compat thinkingFormat");
+
+    const auto high = pi::provider::resolve_thinking(*ollama.model, "high", true);
+    check(high.thinking && high.level == "high" && high.effort == "high",
+          "models: thinkingLevelMap 命中");
+    const auto medium = pi::provider::resolve_thinking(*ollama.model, "medium", true);
+    check(!medium.thinking && medium.level == "off", "models: thinkingLevelMap null 关闭");
+    const auto disabled = pi::provider::resolve_thinking(*ollama.model, "high", false);
+    check(!disabled.thinking && disabled.level == "off", "models: thinking 显式关闭");
   }
+
+  const auto command = registry.resolve("command/cmd-model", "");
+  check(command.model != nullptr && command.model->api_key == "command-key",
+        "models: !command apiKey");
 
   const auto deepseek = registry.resolve("deepseek-flash", "");
   check(deepseek.model != nullptr, "models: 内置默认模型");
   if (deepseek.model != nullptr) {
     check(deepseek.model->base_url == "https://proxy.example.com", "models: provider baseUrl 覆盖");
     check(deepseek.model->api_key == "secret-key", "models: $ENV apiKey");
+    const auto minimal = pi::provider::resolve_thinking(*deepseek.model, "minimal", true);
+    check(minimal.thinking && minimal.effort == "low", "models: 无 map 时保持旧映射");
   }
 
   const auto thinking = registry.resolve("deepseek-flash:high", "");

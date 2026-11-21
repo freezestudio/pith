@@ -139,6 +139,12 @@ struct Config {
   std::vector<std::string> headers;
   // Anthropic Messages：用 Authorization: Bearer 代替 x-api-key（OAuth）。
   bool bearer_auth = false;
+  // models.json compat 子集（主要影响 OpenAI Chat Completions）。
+  bool supports_reasoning_effort = true;
+  std::string max_tokens_field = "max_tokens";
+  bool requires_reasoning_content = false;
+  // openai / deepseek / openrouter；空表示沿用历史行为。
+  std::string thinking_format;
   // 响应头到达时回调（含非 2xx）；插件 after_provider_response 使用。
   ResponseCallback on_response;
   // AWS Bedrock

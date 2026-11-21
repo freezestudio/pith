@@ -37,6 +37,27 @@ std::string resolve_secret(std::string value) {
   if (value.starts_with("$$")) {
     return "$" + value.substr(2);
   }
+  if (value.starts_with("!")) {
+    // 凭证代理：命令由用户自己的 models.json 提供，等同本地配置的信任级别。
+    const std::string command = value.substr(1);
+    if (command.empty()) {
+      return {};
+    }
+    FILE* pipe = popen(command.c_str(), "r");
+    if (pipe == nullptr) {
+      return {};
+    }
+    std::string output;
+    char buffer[256];
+    while (std::fgets(buffer, sizeof(buffer), pipe) != nullptr) {
+      output += buffer;
+    }
+    pclose(pipe);
+    while (!output.empty() && (output.back() == '\n' || output.back() == '\r')) {
+      output.pop_back();
+    }
+    return output;
+  }
   if (value.starts_with("${") && value.ends_with("}")) {
     const std::string name = value.substr(2, value.size() - 3);
     const char* env = std::getenv(name.c_str());
@@ -62,6 +83,16 @@ double double_or(const Json& object, const char* key, double fallback) {
 std::string string_or(const Json& object, const char* key, std::string fallback = {}) {
   const auto it = object.find(key);
   return it != object.end() && it->is_string() ? it->get<std::string>() : std::move(fallback);
+}
+
+std::string normalize_effort(std::string_view level) {
+  if (level == "minimal" || level == "low") {
+    return "low";
+  }
+  if (level == "xhigh" || level == "max") {
+    return "max";
+  }
+  return std::string{level};
 }
 
 struct ProviderDefaults {
@@ -157,6 +188,26 @@ ModelInfo model_from_json(const Json& value, const std::string& provider,
   if (const auto cache = value.find("promptCache"); cache != value.end() && cache->is_object()) {
     model.prompt_cache_short = number_or(*cache, "short", 0);
     model.prompt_cache_long = number_or(*cache, "long", 0);
+  }
+  if (const auto levels = value.find("thinkingLevelMap");
+      levels != value.end() && levels->is_object()) {
+    for (const auto& [level, mapped] : levels->items()) {
+      if (mapped.is_string()) {
+        model.thinking_level_map[level] = mapped.get<std::string>();
+      } else if (mapped.is_null()) {
+        model.thinking_level_map[level] = std::nullopt;
+      }
+    }
+  }
+  if (const auto compat = value.find("compat"); compat != value.end() && compat->is_object()) {
+    model.compat.supports_reasoning_effort =
+        compat->value("supportsReasoningEffort", model.compat.supports_reasoning_effort);
+    model.compat.max_tokens_field =
+        string_or(*compat, "maxTokensField", model.compat.max_tokens_field);
+    model.compat.requires_reasoning_content = compat->value(
+        "requiresReasoningContentOnAssistantMessages", model.compat.requires_reasoning_content);
+    model.compat.thinking_format = string_or(*compat, "thinkingFormat",
+                                             model.compat.thinking_format);
   }
   if (!is_supported_api(model.api)) {
     warnings.push_back("models.json: 跳过 " + provider + "/" + model.id +
@@ -277,6 +328,30 @@ void apply_provider_file(std::vector<ModelInfo>& models,
 }
 
 } // namespace
+
+ThinkingSelection resolve_thinking(const ModelInfo& model, std::string_view requested_level,
+                                   bool enabled) {
+  ThinkingSelection selection;
+  if (!enabled || !model.reasoning || requested_level.empty() || requested_level == "off") {
+    return selection;
+  }
+  selection.level = std::string{requested_level};
+  if (!model.thinking_level_map.empty()) {
+    const auto it = model.thinking_level_map.find(selection.level);
+    if (it != model.thinking_level_map.end()) {
+      if (!it->second) {
+        selection.level = "off";
+        return selection;
+      }
+      selection.thinking = true;
+      selection.effort = *it->second;
+      return selection;
+    }
+  }
+  selection.thinking = true;
+  selection.effort = normalize_effort(requested_level);
+  return selection;
+}
 
 ModelRegistry ModelRegistry::load(const std::filesystem::path& agent_dir,
                                   const std::filesystem::path& project_dir,
