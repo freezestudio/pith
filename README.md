@@ -28,7 +28,7 @@ pi（https://pi.dev）核心功能的 C++ 移植版。可执行文件名为 `pit
 - [x] 图片输入（CLI `@image`、TUI `/image`、read 图片、vision provider image block，含单测与真实编码验证）
 - [x] TUI 主题（内置 dark/light、JSON 主题、`--theme/--use-theme`、settings/trust）
 - [x] 环境体检：`pith doctor [--json] [--strict] [--fix]`（路径/设置/信任/凭据/模型/MCP/插件/资源），默认只读，`--fix` 创建缺失目录，`--fix --init-settings` 可写最小默认 settings 模板，`--fix-all` 一次修复目录与损坏的 settings/信任库（保留 `.bak-*`）
-- [x] auth.json 与 `pith auth list/check/login/refresh/logout`（GitHub Copilot 设备码 + OAuth 自动刷新）
+- [x] auth.json 与 `pith auth list/check/login/refresh/logout`（GitHub Copilot 设备码、Anthropic 浏览器 PKCE + OAuth 自动刷新）
 - [x] CLI（print / json、`@file`、会话续写、`-r` 会话选择器、SIGINT 中止）
 - [x] CLI / RPC 导出（`--export`、RPC `export_html`，自包含 HTML）
 - [x] RPC 模式（JSONL stdio，prompt/steer/abort/会话切换/fork/clone/bash/export/模型与 thinking 控制/自动重试，含单测与真实冒烟）
@@ -163,7 +163,7 @@ src/
 ├── base/      基础库：JSON、SSE、UTF-8、图片、glob、加密、特性宏
 ├── async/     stdexec 封装（唯一允许直接使用 stdexec 的地方）
 ├── config/    运行配置：Options、路径、工具过滤、@file 展开
-├── auth/      凭据存储、OAuth 设备码与刷新
+├── auth/      凭据存储、OAuth 设备码/PKCE 与刷新
 ├── tool_api/  Tool 接口 / ToolRegistry / sandbox 声明（不依赖业务模块）
 ├── session/   JSONL 会话树
 ├── provider/  OpenAI / Anthropic / Google / Azure / Bedrock 等适配

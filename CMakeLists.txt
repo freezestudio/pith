@@ -123,7 +123,9 @@ pith_add_module(pith_protocol STATIC
 pith_add_module(pith_auth STATIC
   SOURCES
     src/auth/auth.cpp
+    src/auth/callback_server.cpp
     src/auth/oauth.cpp
+    src/auth/pkce.cpp
   DEPS
     pith_base
     pith_config

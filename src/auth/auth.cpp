@@ -1,5 +1,6 @@
 #include "auth/auth.hpp"
 
+#include "auth/callback_server.hpp"
 #include "auth/oauth.hpp"
 #include "config/paths.hpp"
 #include "provider/types.hpp"
@@ -11,6 +12,7 @@
 #include <cstdlib>
 #include <fstream>
 #include <iostream>
+#include <memory>
 #include <system_error>
 #include <vector>
 
@@ -23,7 +25,7 @@ using Json = provider::Json;
 const char* kUsage = "用法:\n"
                      "  pith auth list\n"
                      "  pith auth check [provider]\n"
-                     "  pith auth login <provider>     # github-copilot 使用设备码\n"
+                     "  pith auth login <provider>     # github-copilot 设备码；anthropic 浏览器 PKCE\n"
                      "  pith auth refresh <provider>\n"
                      "  pith auth logout <provider>\n";
 
@@ -322,6 +324,85 @@ int run_auth_command(int argc, char** argv) {
       std::cout << "saved " << provider << " (oauth) to " << path.native() << '\n';
       return 0;
     }
+    if (provider == "anthropic" || provider == "claude") {
+      AnthropicOAuth config;
+      if (const char* env = std::getenv("PITH_ANTHROPIC_TOKEN_URL"); env != nullptr) {
+        config.token_url = env;
+      }
+      if (const char* env = std::getenv("PITH_ANTHROPIC_AUTHORIZE_URL"); env != nullptr) {
+        config.authorize_url = env;
+      }
+      const bool paste_only = [] {
+        const char* env = std::getenv("PITH_OAUTH_PASTE");
+        return env != nullptr && *env != '\0' && std::string_view{env} != "0";
+      }();
+
+      std::unique_ptr<OAuthCallbackServer> server;
+      if (!paste_only) {
+        auto started = OAuthCallbackServer::start("/callback", config.callback_port);
+        if (!started) {
+          started = OAuthCallbackServer::start("/callback", 0);
+        }
+        if (started) {
+          server = std::move(*started);
+        }
+      }
+      const AnthropicLoginStart start =
+          server ? anthropic_login_start(config, server->redirect_uri())
+                 : anthropic_login_start(config,
+                                         "https://platform.claude.com/oauth/code/callback");
+      std::cout << "在浏览器打开以下地址完成登录：\n" << start.url << "\n\n";
+      if (server) {
+        std::cout << "等待本地回调 " << start.redirect_uri << "（Ctrl+C 取消）\n";
+      } else {
+        std::cout << "无法启动本地回调服务器，请粘贴 Anthropic 显示的授权码：\n";
+      }
+      std::cout.flush();
+
+      std::string code;
+      std::string state = start.state;
+      if (server) {
+        auto callback = server->wait(5 * 60 * 1000);
+        if (!callback) {
+          std::cerr << "pith: " << callback.error().message << '\n';
+          return 1;
+        }
+        if (!callback->error.empty()) {
+          std::cerr << "pith: 授权失败: " << callback->error;
+          if (!callback->error_description.empty()) {
+            std::cerr << " (" << callback->error_description << ")";
+          }
+          std::cerr << '\n';
+          return 1;
+        }
+        code = callback->code;
+        state = callback->state;
+      } else {
+        std::string input;
+        if (!std::getline(std::cin, input) || input.empty()) {
+          std::cerr << "pith: 授权码为空\n";
+          return 1;
+        }
+        const AnthropicLoginStart parsed = anthropic_parse_redirect(start, input);
+        code = parsed.code;
+        state = parsed.state;
+      }
+
+      auto credential = anthropic_exchange_code(config, start, code, state);
+      if (!credential) {
+        std::cerr << "pith: " << credential.error().message << '\n';
+        return 1;
+      }
+      auth["anthropic"] = *credential;
+      std::string error;
+      if (!write_auth(path, auth, error)) {
+        std::cerr << "pith: " << error << '\n';
+        return 1;
+      }
+      std::cout << "saved anthropic (oauth) to " << path.native() << '\n';
+      return 0;
+    }
+
     const char* from_env = std::getenv("PITH_API_KEY");
     std::string key = from_env == nullptr ? std::string{} : std::string{from_env};
     if (key.empty()) {

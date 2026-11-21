@@ -4,8 +4,11 @@
 
 #include "provider/http.hpp"
 
+#include <algorithm>
+#include <cctype>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
 
 namespace pi::provider {
@@ -248,8 +251,25 @@ Json build_anthropic_body(const Config& config, const ChatRequest& request) {
   if (request.thinking && !request.effort.empty()) {
     body["output_config"] = Json{{"effort", request.effort}};
   }
-  if (!system.empty()) {
-    if (cache_control.is_null()) {
+  if (!system.empty() || config.oauth_identity) {
+    // OAuth（Claude Pro/Max）必须带上 Claude Code 身份块，否则会被拒绝。
+    if (config.oauth_identity) {
+      Json blocks = Json::array();
+      Json identity{{"type", "text"},
+                    {"text", "You are Claude Code, Anthropic's official CLI for Claude."}};
+      if (!cache_control.is_null()) {
+        identity["cache_control"] = cache_control;
+      }
+      blocks.push_back(std::move(identity));
+      if (!system.empty()) {
+        Json prompt{{"type", "text"}, {"text", std::move(system)}};
+        if (!cache_control.is_null()) {
+          prompt["cache_control"] = cache_control;
+        }
+        blocks.push_back(std::move(prompt));
+      }
+      body["system"] = std::move(blocks);
+    } else if (cache_control.is_null()) {
       body["system"] = std::move(system);
     } else {
       body["system"] = Json::array(
@@ -488,6 +508,27 @@ public:
         "Content-Type: application/json",
         "Accept: text/event-stream",
     };
+    if (config_.oauth_identity) {
+      const auto has_beta = std::any_of(
+          config_.headers.begin(), config_.headers.end(), [](const std::string& header) {
+            constexpr std::string_view kName = "anthropic-beta:";
+            if (header.size() < kName.size()) {
+              return false;
+            }
+            for (std::size_t i = 0; i < kName.size(); ++i) {
+              if (std::tolower(static_cast<unsigned char>(header[i])) != kName[i]) {
+                return false;
+              }
+            }
+            return true;
+          });
+      if (!has_beta) {
+        headers.emplace_back("anthropic-beta: claude-code-20250219,oauth-2025-04-20");
+      }
+      headers.emplace_back("user-agent: claude-cli/2.0.0 (external, cli)");
+      headers.emplace_back("x-app: cli");
+      headers.emplace_back("anthropic-dangerous-direct-browser-access: true");
+    }
     headers.insert(headers.end(), config_.headers.begin(), config_.headers.end());
 
     for (int attempt = 0;; ++attempt) {

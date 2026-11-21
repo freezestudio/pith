@@ -660,6 +660,17 @@ void test_anthropic_request() {
         "anthropic cache: 最后一条 user 消息");
   check(cached_body["tools"].back().contains("cache_control"), "anthropic cache: 最后一个工具");
 
+  Config oauth = config;
+  oauth.oauth_identity = true;
+  const Json oauth_body = pi::provider::build_anthropic_body(oauth, request);
+  check(oauth_body["system"].is_array() && oauth_body["system"].size() == 2,
+        "anthropic oauth: system 两段");
+  check(oauth_body["system"][0]["text"] ==
+            "You are Claude Code, Anthropic's official CLI for Claude.",
+        "anthropic oauth: Claude Code 身份");
+  check(oauth_body["system"][1]["text"] == "你是助手\n\n补充规则",
+        "anthropic oauth: 保留 system prompt");
+
   cached.cache_retention = pi::provider::CacheRetention::Long;
   const Json long_body = pi::provider::build_anthropic_body(config, cached);
   check(long_body["system"][0]["cache_control"]["ttl"] == "1h", "anthropic cache: long ttl");

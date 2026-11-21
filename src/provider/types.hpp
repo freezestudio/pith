@@ -161,6 +161,8 @@ struct Config {
   std::vector<std::string> headers;
   // Anthropic Messages：用 Authorization: Bearer 代替 x-api-key（OAuth）。
   bool bearer_auth = false;
+  // Anthropic OAuth（Claude Pro/Max）：追加 Claude Code 身份 system 块与 beta 头。
+  bool oauth_identity = false;
   // models.json compat 子集（主要影响 OpenAI Chat Completions）。
   bool supports_reasoning_effort = true;
   std::string max_tokens_field = "max_tokens";

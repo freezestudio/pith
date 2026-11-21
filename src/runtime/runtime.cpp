@@ -221,11 +221,20 @@ Result<ProviderBuild> prepare_provider(const Options& options, const provider::M
       api_key = auth_credential->key;
     }
   }
+  bool bearer_from_env = false;
   if (!uses_aws && api_key.empty()) {
     std::vector<std::string> env_names;
     const std::string provider_env = provider::provider_env_key(model.provider);
+    const bool anthropic_api = model.provider == "anthropic" || api == "anthropic-messages";
+    if (anthropic_api) {
+      // 与 pi 一致：ANTHROPIC_AUTH_TOKEN 走 Bearer，优先于 API key。
+      env_names.push_back("ANTHROPIC_AUTH_TOKEN");
+    }
     if (!provider_env.empty()) {
       env_names.push_back(provider_env);
+    }
+    if (anthropic_api) {
+      env_names.push_back("ANTHROPIC_OAUTH_TOKEN");
     }
     if (api == "google-generative-ai") {
       // 历史变量名 GOOGLE_API_KEY 与 pi 的 GEMINI_API_KEY 都接受。
@@ -242,6 +251,7 @@ Result<ProviderBuild> prepare_provider(const Options& options, const provider::M
     for (const auto& name : env_names) {
       if (const char* env = std::getenv(name.c_str()); env != nullptr && *env != '\0') {
         api_key = env;
+        bearer_from_env = name == "ANTHROPIC_AUTH_TOKEN";
         break;
       }
     }
@@ -265,7 +275,15 @@ Result<ProviderBuild> prepare_provider(const Options& options, const provider::M
     return fail("provider " + model.provider + " 的 baseUrl 缺少环境变量: " +
                 out.config.base_url);
   }
-  out.config.bearer_auth = model.bearer_auth;
+  // OAuth access token 以 sk-ant-oat 开头（与 pi 的 isOAuthToken 一致）。
+  const bool anthropic_oauth_token =
+      (model.provider == "anthropic" || api == "anthropic-messages") &&
+      api_key.find("sk-ant-oat") != std::string::npos;
+  const bool anthropic_oauth_account = auth_credential && auth_credential->oauth &&
+                                       model.provider == "anthropic";
+  out.config.bearer_auth = model.bearer_auth || bearer_from_env || anthropic_oauth_token ||
+                           anthropic_oauth_account;
+  out.config.oauth_identity = anthropic_oauth_token || anthropic_oauth_account;
   out.config.headers = model.headers;
   if (auth_credential && auth_credential->oauth &&
       (model.provider == "github-copilot" || model.provider == "copilot")) {

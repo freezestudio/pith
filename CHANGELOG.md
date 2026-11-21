@@ -37,6 +37,9 @@
   Anthropic/MiniMax/OpenRouter 等兼容端点；Gemini 兼容带 `/v1beta` 的 baseUrl。
 - `--list-models` 列宽自适应；Ctrl+P 未配置 models 时只循环可用模型
   （auth.json / 环境变量 / 自定义 apiKey / 本地 Ollama、LM Studio）。
+- 新增 Anthropic（Claude Pro/Max）浏览器 OAuth：PKCE S256、本地回调服务器
+  （端口占用自动回退）、复制码模式（`PITH_OAUTH_PASTE=1`）、token 交换与
+  自动刷新；运行时使用 Bearer + Claude Code 身份头与 system 块。
 
 ## 0.1.11 — 2026-11-20
 
