@@ -561,6 +561,55 @@ void test_find() {
         "find: 非目录报错");
 }
 
+void test_find_ancestor_gitignore() {
+  TempDir repo;
+  pi::tool::FindTool find;
+
+  // repo 是 git 仓库根；从子目录搜索时应继承根 .gitignore。
+  write_file(repo.path / ".git/HEAD", "ref: refs/heads/main\n");
+  write_file(repo.path / ".gitignore", "*.log\n/src/generated/\n!keep.log\n");
+  write_file(repo.path / "src/main.cpp", "");
+  write_file(repo.path / "src/debug.log", "");
+  write_file(repo.path / "src/keep.log", "");
+  write_file(repo.path / "src/generated/gen.cpp", "");
+  write_file(repo.path / "src/nested/other.log", "");
+  write_file(repo.path / "src/nested/nested.txt", "");
+
+  // 嵌套仓库：父仓库 .gitignore 不应进入 lib。
+  write_file(repo.path / "lib/.git/HEAD", "ref: refs/heads/main\n");
+  write_file(repo.path / "lib/.gitignore", "*.tmp\n");
+  write_file(repo.path / "lib/app.log", "");
+  write_file(repo.path / "lib/cache.tmp", "");
+
+  ToolContext src_ctx = context_for(repo.path);
+  auto result = find.execute(Json::parse(R"({"pattern":"*.cpp","path":"src"})"), src_ctx);
+  check(!result.is_error && result.text == "main.cpp",
+        "find ancestor: 锚定祖先规则屏蔽目录");
+
+  result = find.execute(Json::parse(R"({"pattern":"*.log","path":"src"})"), src_ctx);
+  check(!result.is_error && result.text == "keep.log",
+        "find ancestor: 继承 *.log 与 !keep.log");
+
+  result = find.execute(Json::parse(R"({"pattern":"*.log","path":"src/nested"})"), src_ctx);
+  check(!result.is_error && result.text == "No files found matching pattern",
+        "find ancestor: 子目录继承未锚定规则");
+
+  result = find.execute(Json::parse(R"({"pattern":"*.log","path":"lib"})"), src_ctx);
+  check(!result.is_error && result.text == "app.log",
+        "find ancestor: 嵌套仓库隔离父规则");
+
+  result = find.execute(Json::parse(R"({"pattern":"*.tmp","path":"lib"})"), src_ctx);
+  check(!result.is_error && result.text == "No files found matching pattern",
+        "find ancestor: 嵌套仓库自身规则生效");
+
+  result = find.execute(Json::parse(R"({"pattern":"*.log"})"), src_ctx);
+  check(!result.is_error && result.text.find("lib/app.log") != std::string::npos &&
+            result.text.find("src/keep.log") != std::string::npos &&
+            result.text.find("src/debug.log") == std::string::npos &&
+            result.text.find("src/nested/other.log") == std::string::npos,
+        "find ancestor: 仓库根遍历与嵌套边界");
+}
+
 void test_ls() {
   TempDir dir;
   pi::tool::LsTool ls;
@@ -830,6 +879,7 @@ int main() {
   test_bash_streaming();
   test_glob();
   test_find();
+  test_find_ancestor_gitignore();
   test_ls();
   test_grep();
   test_live_agent();

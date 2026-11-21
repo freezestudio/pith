@@ -20,6 +20,9 @@ namespace pi::tool {
 class IgnoreRules {
 public:
   void add_file(const std::filesystem::path& file, std::string_view base);
+  // 祖先目录（遍历根之上）的 .gitignore。prefix 为遍历根相对该祖先的路径，
+  // 例如根为 /repo/src 时，/repo/.gitignore 的 prefix 是 "src"。
+  void add_ancestor_file(const std::filesystem::path& file, std::string_view prefix);
   void add_line(std::string_view line, std::string_view base);
 
   // relative_path 为相对遍历根的 POSIX 路径。
@@ -29,12 +32,18 @@ public:
 private:
   struct Rule {
     std::string base;
+    // 非空表示规则来自遍历根的祖先目录；sub 需先拼上该前缀。
+    std::string ancestor_prefix;
     Glob glob;
     bool negated = false;
     bool dir_only = false;
     bool anchored = false;
   };
 
+  void add_file_impl(const std::filesystem::path& file, std::string_view base,
+                     std::string_view ancestor_prefix);
+  void add_line_impl(std::string_view line, std::string_view base,
+                     std::string_view ancestor_prefix);
   std::vector<Rule> rules_;
 };
 

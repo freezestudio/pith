@@ -32,6 +32,39 @@ struct WalkState {
 
 using Visit = std::function<bool(const std::filesystem::path&, bool)>;
 
+bool has_git_entry(const std::filesystem::path& dir) {
+  std::error_code ec;
+  return std::filesystem::exists(dir / ".git", ec) && !ec;
+}
+
+// 从遍历根的父目录向上收集 .gitignore，直到最近的 git 仓库根（含）。
+// 遍历根本身是仓库根时不继承祖先规则；不在任何仓库内时按 fd
+// --no-require-git 的行为一直向上收集。
+std::vector<std::pair<std::filesystem::path, std::string>>
+ancestor_gitignores(const std::filesystem::path& root) {
+  std::vector<std::pair<std::filesystem::path, std::string>> out;
+  if (has_git_entry(root)) {
+    return out;
+  }
+  std::filesystem::path current = root;
+  for (;;) {
+    const std::filesystem::path parent = current.parent_path();
+    if (parent.empty() || parent == current) {
+      break;
+    }
+    const auto prefix = root.lexically_relative(parent);
+    if (!prefix.empty()) {
+      out.emplace_back(parent, prefix.generic_string());
+    }
+    if (has_git_entry(parent)) {
+      break;
+    }
+    current = parent;
+  }
+  std::reverse(out.begin(), out.end());
+  return out;
+}
+
 bool run_walk(const std::filesystem::path& dir, const std::filesystem::path& relative,
               IgnoreRules rules, const WalkOptions& options, const Visit& visit,
               const std::atomic_bool* abort, WalkState& state) {
@@ -41,6 +74,10 @@ bool run_walk(const std::filesystem::path& dir, const std::filesystem::path& rel
   }
 
   if (options.respect_gitignore) {
+    // 嵌套仓库边界：祖先/外层仓库的 .gitignore 不进入子仓库。
+    if (!relative.empty() && has_git_entry(dir)) {
+      rules = IgnoreRules{};
+    }
     std::error_code ec;
     const auto ignore_file = dir / ".gitignore";
     if (std::filesystem::is_regular_file(ignore_file, ec) && !ec) {
@@ -111,6 +148,16 @@ bool run_walk(const std::filesystem::path& dir, const std::filesystem::path& rel
 } // namespace
 
 void IgnoreRules::add_file(const std::filesystem::path& file, std::string_view base) {
+  add_file_impl(file, base, {});
+}
+
+void IgnoreRules::add_ancestor_file(const std::filesystem::path& file,
+                                    std::string_view prefix) {
+  add_file_impl(file, {}, prefix);
+}
+
+void IgnoreRules::add_file_impl(const std::filesystem::path& file, std::string_view base,
+                                std::string_view ancestor_prefix) {
   std::error_code ec;
   const auto size = std::filesystem::file_size(file, ec);
   if (ec || size > kMaxIgnoreFileBytes) {
@@ -133,7 +180,7 @@ void IgnoreRules::add_file(const std::filesystem::path& file, std::string_view b
     if (!line.empty() && line.back() == '\r') {
       line.remove_suffix(1);
     }
-    add_line(line, base);
+    add_line_impl(line, base, ancestor_prefix);
     if (end == text.size()) {
       break;
     }
@@ -142,6 +189,11 @@ void IgnoreRules::add_file(const std::filesystem::path& file, std::string_view b
 }
 
 void IgnoreRules::add_line(std::string_view line, std::string_view base) {
+  add_line_impl(line, base, {});
+}
+
+void IgnoreRules::add_line_impl(std::string_view line, std::string_view base,
+                                std::string_view ancestor_prefix) {
   if (line.empty()) {
     return;
   }
@@ -162,6 +214,7 @@ void IgnoreRules::add_line(std::string_view line, std::string_view base) {
 
   Rule rule;
   rule.base = std::string{base};
+  rule.ancestor_prefix = std::string{ancestor_prefix};
 
   std::string_view view = pattern;
   if (!view.empty() && view[0] == '!') {
@@ -196,8 +249,16 @@ void IgnoreRules::add_line(std::string_view line, std::string_view base) {
 bool IgnoreRules::ignored(std::string_view relative_path, bool is_directory) const {
   bool result = false;
   for (const auto& rule : rules_) {
+    std::string composed;
     std::string_view sub = relative_path;
-    if (!rule.base.empty()) {
+    if (!rule.ancestor_prefix.empty()) {
+      composed = rule.ancestor_prefix;
+      if (!relative_path.empty()) {
+        composed.push_back('/');
+        composed.append(relative_path);
+      }
+      sub = composed;
+    } else if (!rule.base.empty()) {
       if (sub.size() <= rule.base.size() || sub.compare(0, rule.base.size(), rule.base) != 0 ||
           sub[rule.base.size()] != '/') {
         continue;
@@ -220,8 +281,14 @@ bool walk_tree(
     const std::filesystem::path& root,
     const std::function<bool(const std::filesystem::path& relative_path, bool is_directory)>& visit,
     const WalkOptions& options, const std::atomic_bool* abort) {
+  IgnoreRules rules;
+  if (options.respect_gitignore) {
+    for (const auto& [dir, prefix] : ancestor_gitignores(root)) {
+      rules.add_ancestor_file(dir / ".gitignore", prefix);
+    }
+  }
   WalkState state;
-  run_walk(root, std::filesystem::path{}, IgnoreRules{}, options, visit, abort, state);
+  run_walk(root, std::filesystem::path{}, std::move(rules), options, visit, abort, state);
   return !state.aborted;
 }
 
