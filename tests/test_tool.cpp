@@ -610,6 +610,65 @@ void test_find_ancestor_gitignore() {
         "find ancestor: 仓库根遍历与嵌套边界");
 }
 
+void test_ignore_files() {
+  TempDir repo;
+  pi::tool::FindTool find;
+
+  write_file(repo.path / ".git/HEAD", "ref: refs/heads/main\n");
+  write_file(repo.path / ".git/info/exclude", "excluded.txt\n");
+  write_file(repo.path / ".gitignore", "*.log\n");
+  write_file(repo.path / ".ignore", "!keep.log\n!fd.log\n*.tmp\n");
+  write_file(repo.path / ".fdignore", "fd.log\n");
+  write_file(repo.path / "src/debug.log", "");
+  write_file(repo.path / "src/keep.log", "");
+  write_file(repo.path / "src/fd.log", "");
+  write_file(repo.path / "src/nested.log", "");
+  write_file(repo.path / "src/excluded.txt", "");
+  write_file(repo.path / "src/cache.tmp", "");
+  write_file(repo.path / "src/normal.txt", "");
+
+  write_file(repo.path / "lib/.git/HEAD", "ref: refs/heads/main\n");
+  write_file(repo.path / "lib/.gitignore", "local.log\n");
+  write_file(repo.path / "lib/app.log", "");
+  write_file(repo.path / "lib/local.log", "");
+  write_file(repo.path / "lib/cache.tmp", "");
+
+  const ToolContext ctx = context_for(repo.path);
+
+  auto result = find.execute(Json::parse(R"({"pattern":"*","path":"src"})"), ctx);
+  check(!result.is_error && result.text == "keep.log\nnormal.txt",
+        "ignore files: gitignore < ignore < fdignore 与 info/exclude");
+
+  result = find.execute(Json::parse(R"({"pattern":"*.tmp","path":"src"})"), ctx);
+  check(!result.is_error && result.text == "No files found matching pattern",
+        "ignore files: 祖先 .ignore 继承");
+
+  result = find.execute(Json::parse(R"({"pattern":"fd.log","path":"src"})"), ctx);
+  check(!result.is_error && result.text == "No files found matching pattern",
+        "ignore files: 祖先 .fdignore 继承");
+
+  result = find.execute(Json::parse(R"({"pattern":"excluded.txt","path":"src"})"), ctx);
+  check(!result.is_error && result.text == "No files found matching pattern",
+        "ignore files: 祖先 .git/info/exclude 继承");
+
+  result = find.execute(Json::parse(R"({"pattern":"*.log","path":"lib"})"), ctx);
+  check(!result.is_error && result.text == "app.log",
+        "ignore files: 外层 .gitignore 不进入嵌套仓库");
+
+  result = find.execute(Json::parse(R"({"pattern":"*.tmp","path":"lib"})"), ctx);
+  check(!result.is_error && result.text == "No files found matching pattern",
+        "ignore files: 外层 .ignore 仍作用于嵌套仓库");
+
+  result = find.execute(Json::parse(R"({"pattern":"*.log"})"), ctx);
+  check(!result.is_error && result.text.find("src/keep.log") != std::string::npos &&
+            result.text.find("lib/app.log") != std::string::npos &&
+            result.text.find("src/debug.log") == std::string::npos &&
+            result.text.find("src/fd.log") == std::string::npos &&
+            result.text.find("src/nested.log") == std::string::npos &&
+            result.text.find("lib/local.log") == std::string::npos,
+        "ignore files: 仓库根遍历综合");
+}
+
 void test_ls() {
   TempDir dir;
   pi::tool::LsTool ls;
@@ -880,6 +939,7 @@ int main() {
   test_glob();
   test_find();
   test_find_ancestor_gitignore();
+  test_ignore_files();
   test_ls();
   test_grep();
   test_live_agent();

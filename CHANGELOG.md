@@ -48,8 +48,9 @@
   新增 zai / qwen / together / ant-ling / string-thinking 思考格式。
 - Anthropic compat 新增 `forceAdaptiveThinking`（adaptive thinking）与
   `supportsTemperature`（thinking 开启或模型不支持时不发 temperature）。
-- `find` / `grep` 的 `.gitignore` 支持从搜索目录向上继承到最近 git 仓库根，
-  并在嵌套仓库边界隔离父仓库规则。
+- `find` / `grep` 的忽略规则支持 `.gitignore`、`.ignore`、`.fdignore` 与
+  `.git/info/exclude`，从搜索目录向上继承到最近 git 仓库根；嵌套仓库只隔离
+  外层 git 规则，`.ignore`/`.fdignore` 仍然生效。
 - models.json compat 新增 `sendSessionAffinityHeaders` / `sessionAffinityFormat`
   （`openai` / `openai-nosession` / `openrouter`）：OpenAI Chat、Responses 与
   Anthropic 请求按 pi 语义携带会话亲和头，默认仅 OpenRouter 开启；会话 ID

@@ -17,17 +17,26 @@
 
 namespace pi::tool {
 
+// 规则来源。嵌套 git 仓库只隔离 git 规则，.ignore/.fdignore 仍然生效。
+enum class IgnoreSource { GitIgnore, GitExclude, IgnoreFile, FdIgnore };
+
 class IgnoreRules {
 public:
-  void add_file(const std::filesystem::path& file, std::string_view base);
-  // 祖先目录（遍历根之上）的 .gitignore。prefix 为遍历根相对该祖先的路径，
+  void add_file(const std::filesystem::path& file, std::string_view base,
+                IgnoreSource source = IgnoreSource::GitIgnore);
+  // 祖先目录（遍历根之上）的忽略文件。prefix 为遍历根相对该祖先的路径，
   // 例如根为 /repo/src 时，/repo/.gitignore 的 prefix 是 "src"。
-  void add_ancestor_file(const std::filesystem::path& file, std::string_view prefix);
-  void add_line(std::string_view line, std::string_view base);
+  void add_ancestor_file(const std::filesystem::path& file, std::string_view prefix,
+                         IgnoreSource source = IgnoreSource::GitIgnore);
+  void add_line(std::string_view line, std::string_view base,
+                IgnoreSource source = IgnoreSource::GitIgnore);
 
   // relative_path 为相对遍历根的 POSIX 路径。
   [[nodiscard]] bool ignored(std::string_view relative_path, bool is_directory) const;
   [[nodiscard]] bool empty() const noexcept { return rules_.empty(); }
+
+  // 进入嵌套 git 仓库时移除外层仓库的 git 规则（保留 .ignore/.fdignore）。
+  void remove_git_rules();
 
 private:
   struct Rule {
@@ -35,15 +44,16 @@ private:
     // 非空表示规则来自遍历根的祖先目录；sub 需先拼上该前缀。
     std::string ancestor_prefix;
     Glob glob;
+    IgnoreSource source = IgnoreSource::GitIgnore;
     bool negated = false;
     bool dir_only = false;
     bool anchored = false;
   };
 
   void add_file_impl(const std::filesystem::path& file, std::string_view base,
-                     std::string_view ancestor_prefix);
+                     std::string_view ancestor_prefix, IgnoreSource source);
   void add_line_impl(std::string_view line, std::string_view base,
-                     std::string_view ancestor_prefix);
+                     std::string_view ancestor_prefix, IgnoreSource source);
   std::vector<Rule> rules_;
 };
 

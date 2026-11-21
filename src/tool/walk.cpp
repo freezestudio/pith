@@ -1,7 +1,9 @@
 #include "tool/walk.hpp"
 
 #include <algorithm>
+#include <array>
 #include <fstream>
+#include <optional>
 #include <string>
 #include <system_error>
 #include <utility>
@@ -37,15 +39,70 @@ bool has_git_entry(const std::filesystem::path& dir) {
   return std::filesystem::exists(dir / ".git", ec) && !ec;
 }
 
-// 从遍历根的父目录向上收集 .gitignore，直到最近的 git 仓库根（含）。
-// 遍历根本身是仓库根时不继承祖先规则；不在任何仓库内时按 fd
-// --no-require-git 的行为一直向上收集。
-std::vector<std::pair<std::filesystem::path, std::string>>
-ancestor_gitignores(const std::filesystem::path& root) {
-  std::vector<std::pair<std::filesystem::path, std::string>> out;
-  if (has_git_entry(root)) {
-    return out;
+std::optional<std::filesystem::path> find_repo_root(const std::filesystem::path& root) {
+  std::filesystem::path current = root;
+  for (;;) {
+    if (has_git_entry(current)) {
+      return current;
+    }
+    const std::filesystem::path parent = current.parent_path();
+    if (parent.empty() || parent == current) {
+      return std::nullopt;
+    }
+    current = parent;
   }
+}
+
+struct IgnoreFile {
+  const char* name;
+  IgnoreSource source;
+};
+
+// 同一目录内的优先级：.gitignore < .ignore < .fdignore（后者覆盖前者）。
+constexpr std::array<IgnoreFile, 3> kIgnoreFiles{{
+    {".gitignore", IgnoreSource::GitIgnore},
+    {".ignore", IgnoreSource::IgnoreFile},
+    {".fdignore", IgnoreSource::FdIgnore},
+}};
+
+void add_regular_file(IgnoreRules& rules, const std::filesystem::path& file,
+                      std::string_view base, std::string_view ancestor_prefix,
+                      IgnoreSource source) {
+  std::error_code ec;
+  if (!std::filesystem::is_regular_file(file, ec) || ec) {
+    return;
+  }
+  if (ancestor_prefix.empty()) {
+    rules.add_file(file, base, source);
+  } else {
+    rules.add_ancestor_file(file, ancestor_prefix, source);
+  }
+}
+
+// 加载目录自身的忽略文件，以及该目录为仓库根时的 .git/info/exclude。
+void load_dir_ignores(IgnoreRules& rules, const std::filesystem::path& dir,
+                      const std::filesystem::path& relative) {
+  const std::string base = relative.native();
+  for (const auto& file : kIgnoreFiles) {
+    add_regular_file(rules, dir / file.name, base, {}, file.source);
+  }
+  if (has_git_entry(dir)) {
+    add_regular_file(rules, dir / ".git" / "info" / "exclude", base, {},
+                     IgnoreSource::GitExclude);
+  }
+}
+
+bool is_within(const std::filesystem::path& child, const std::filesystem::path& ancestor) {
+  const auto relative = child.lexically_relative(ancestor);
+  return !relative.empty() && *relative.begin() != "..";
+}
+
+// 祖先规则：info/exclude → 每层 .gitignore → .ignore → .fdignore。
+// .gitignore 只在最近 git 仓库根及其下生效；.ignore/.fdignore 按 fd 语义
+// 可以跨仓库边界继续向上。
+void load_ancestor_ignores(IgnoreRules& rules, const std::filesystem::path& root,
+                           const std::optional<std::filesystem::path>& repo_root) {
+  std::vector<std::pair<std::filesystem::path, std::string>> dirs;
   std::filesystem::path current = root;
   for (;;) {
     const std::filesystem::path parent = current.parent_path();
@@ -54,15 +111,30 @@ ancestor_gitignores(const std::filesystem::path& root) {
     }
     const auto prefix = root.lexically_relative(parent);
     if (!prefix.empty()) {
-      out.emplace_back(parent, prefix.generic_string());
-    }
-    if (has_git_entry(parent)) {
-      break;
+      dirs.emplace_back(parent, prefix.generic_string());
     }
     current = parent;
   }
-  std::reverse(out.begin(), out.end());
-  return out;
+  std::reverse(dirs.begin(), dirs.end());
+
+  const bool git_rules_enabled = !repo_root.has_value() || *repo_root != root;
+  if (repo_root.has_value() && *repo_root != root) {
+    const auto prefix = root.lexically_relative(*repo_root);
+    if (!prefix.empty()) {
+      add_regular_file(rules, *repo_root / ".git" / "info" / "exclude", {},
+                       prefix.generic_string(), IgnoreSource::GitExclude);
+    }
+  }
+
+  for (const auto& [dir, prefix] : dirs) {
+    const bool git_rules = git_rules_enabled &&
+                           (!repo_root.has_value() || is_within(dir, *repo_root));
+    if (git_rules) {
+      add_regular_file(rules, dir / ".gitignore", {}, prefix, IgnoreSource::GitIgnore);
+    }
+    add_regular_file(rules, dir / ".ignore", {}, prefix, IgnoreSource::IgnoreFile);
+    add_regular_file(rules, dir / ".fdignore", {}, prefix, IgnoreSource::FdIgnore);
+  }
 }
 
 bool run_walk(const std::filesystem::path& dir, const std::filesystem::path& relative,
@@ -74,15 +146,11 @@ bool run_walk(const std::filesystem::path& dir, const std::filesystem::path& rel
   }
 
   if (options.respect_gitignore) {
-    // 嵌套仓库边界：祖先/外层仓库的 .gitignore 不进入子仓库。
+    // 嵌套仓库边界：只隔离外层仓库的 git 规则，.ignore/.fdignore 保留。
     if (!relative.empty() && has_git_entry(dir)) {
-      rules = IgnoreRules{};
+      rules.remove_git_rules();
     }
-    std::error_code ec;
-    const auto ignore_file = dir / ".gitignore";
-    if (std::filesystem::is_regular_file(ignore_file, ec) && !ec) {
-      rules.add_file(ignore_file, relative.native());
-    }
+    load_dir_ignores(rules, dir, relative);
   }
 
   std::vector<std::filesystem::directory_entry> entries;
@@ -147,17 +215,18 @@ bool run_walk(const std::filesystem::path& dir, const std::filesystem::path& rel
 
 } // namespace
 
-void IgnoreRules::add_file(const std::filesystem::path& file, std::string_view base) {
-  add_file_impl(file, base, {});
+void IgnoreRules::add_file(const std::filesystem::path& file, std::string_view base,
+                           IgnoreSource source) {
+  add_file_impl(file, base, {}, source);
 }
 
 void IgnoreRules::add_ancestor_file(const std::filesystem::path& file,
-                                    std::string_view prefix) {
-  add_file_impl(file, {}, prefix);
+                                    std::string_view prefix, IgnoreSource source) {
+  add_file_impl(file, {}, prefix, source);
 }
 
 void IgnoreRules::add_file_impl(const std::filesystem::path& file, std::string_view base,
-                                std::string_view ancestor_prefix) {
+                                std::string_view ancestor_prefix, IgnoreSource source) {
   std::error_code ec;
   const auto size = std::filesystem::file_size(file, ec);
   if (ec || size > kMaxIgnoreFileBytes) {
@@ -180,7 +249,7 @@ void IgnoreRules::add_file_impl(const std::filesystem::path& file, std::string_v
     if (!line.empty() && line.back() == '\r') {
       line.remove_suffix(1);
     }
-    add_line_impl(line, base, ancestor_prefix);
+    add_line_impl(line, base, ancestor_prefix, source);
     if (end == text.size()) {
       break;
     }
@@ -188,12 +257,13 @@ void IgnoreRules::add_file_impl(const std::filesystem::path& file, std::string_v
   }
 }
 
-void IgnoreRules::add_line(std::string_view line, std::string_view base) {
-  add_line_impl(line, base, {});
+void IgnoreRules::add_line(std::string_view line, std::string_view base,
+                           IgnoreSource source) {
+  add_line_impl(line, base, {}, source);
 }
 
 void IgnoreRules::add_line_impl(std::string_view line, std::string_view base,
-                                std::string_view ancestor_prefix) {
+                                std::string_view ancestor_prefix, IgnoreSource source) {
   if (line.empty()) {
     return;
   }
@@ -215,6 +285,7 @@ void IgnoreRules::add_line_impl(std::string_view line, std::string_view base,
   Rule rule;
   rule.base = std::string{base};
   rule.ancestor_prefix = std::string{ancestor_prefix};
+  rule.source = source;
 
   std::string_view view = pattern;
   if (!view.empty() && view[0] == '!') {
@@ -277,15 +348,22 @@ bool IgnoreRules::ignored(std::string_view relative_path, bool is_directory) con
   return result;
 }
 
+void IgnoreRules::remove_git_rules() {
+  rules_.erase(std::remove_if(rules_.begin(), rules_.end(),
+                              [](const Rule& rule) {
+                                return rule.source == IgnoreSource::GitIgnore ||
+                                       rule.source == IgnoreSource::GitExclude;
+                              }),
+               rules_.end());
+}
+
 bool walk_tree(
     const std::filesystem::path& root,
     const std::function<bool(const std::filesystem::path& relative_path, bool is_directory)>& visit,
     const WalkOptions& options, const std::atomic_bool* abort) {
   IgnoreRules rules;
   if (options.respect_gitignore) {
-    for (const auto& [dir, prefix] : ancestor_gitignores(root)) {
-      rules.add_ancestor_file(dir / ".gitignore", prefix);
-    }
+    load_ancestor_ignores(rules, root, find_repo_root(root));
   }
   WalkState state;
   run_walk(root, std::filesystem::path{}, std::move(rules), options, visit, abort, state);
