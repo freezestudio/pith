@@ -26,6 +26,7 @@
 #include <cctype>
 #include <cerrno>
 #include <chrono>
+#include <cmath>
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
@@ -47,66 +48,191 @@ namespace {
 
 // pith 图形 mark：左侧复用 pi 的 4×2 半块 “Pi”，右侧追加同风格的
 // “t”“h”，整体视觉读作 “Pith”。品牌色固定（珊瑚/蓝/黄）。
-constexpr const char* kCoral = "\x1b[38;2;228;138;122m";
-constexpr const char* kYellow = "\x1b[38;2;234;182;93m";
-constexpr const char* kBlue = "\x1b[38;2;79;142;179m";
-constexpr const char* kBlueBg = "\x1b[48;2;79;142;179m";
-constexpr const char* kLogoReset = "\x1b[0m";
+struct Rgb {
+  int r;
+  int g;
+  int b;
+};
+
+constexpr Rgb kCoralRgb{228, 138, 122};
+constexpr Rgb kBlueRgb{79, 142, 179};
+constexpr Rgb kYellowRgb{234, 182, 93};
+
+std::string lower_ascii(std::string_view text) {
+  std::string out{text};
+  for (char& c : out) {
+    c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+  }
+  return out;
+}
+
+// 与 pi 的 rgbToAnsi256 一致：优先 6×6×6 色立方，灰阶更接近时用灰阶。
+int rgb_to_ansi256(Rgb color) {
+  static constexpr int kCube[] = {0, 95, 135, 175, 215, 255};
+  const auto closest = [](const int* values, int count, int target) {
+    int best = 0;
+    int best_distance = std::abs(values[0] - target);
+    for (int i = 1; i < count; ++i) {
+      const int distance = std::abs(values[i] - target);
+      if (distance < best_distance) {
+        best = i;
+        best_distance = distance;
+      }
+    }
+    return best;
+  };
+  const int ri = closest(kCube, 6, color.r);
+  const int gi = closest(kCube, 6, color.g);
+  const int bi = closest(kCube, 6, color.b);
+  const int cube_index = 16 + 36 * ri + 6 * gi + bi;
+  const Rgb cube{kCube[ri], kCube[gi], kCube[bi]};
+
+  const int gray_index = closest(
+      [] {
+        static constexpr int kGray[] = {8,  18,  28,  38,  48,  58,  68,  78,
+                                        88, 98,  108, 118, 128, 138, 148, 158,
+                                        168, 178, 188, 198, 208, 218, 228, 238};
+        return kGray;
+      }(),
+      24,
+      static_cast<int>(std::lround(0.299 * color.r + 0.587 * color.g + 0.114 * color.b)));
+  const Rgb gray{8 + gray_index * 10, 8 + gray_index * 10, 8 + gray_index * 10};
+  const auto distance = [](Rgb a, Rgb b) {
+    const double dr = a.r - b.r;
+    const double dg = a.g - b.g;
+    const double db = a.b - b.b;
+    return dr * dr * 0.299 + dg * dg * 0.587 + db * db * 0.114;
+  };
+  const int spread = std::max({color.r, color.g, color.b}) - std::min({color.r, color.g, color.b});
+  if (spread < 10 && distance(color, gray) < distance(color, cube)) {
+    return 232 + gray_index;
+  }
+  return cube_index;
+}
+
+std::string ansi_color(Rgb color, bool background, bool truecolor) {
+  const int prefix = background ? 48 : 38;
+  if (truecolor) {
+    return "\x1b[" + std::to_string(prefix) + ";2;" + std::to_string(color.r) + ";" +
+           std::to_string(color.g) + ";" + std::to_string(color.b) + "m";
+  }
+  return "\x1b[" + std::to_string(prefix) + ";5;" + std::to_string(rgb_to_ansi256(color)) +
+         "m";
+}
+
+// 与 pi 的终端能力检测保持一致：未知终端保守使用 256 色。
+bool terminal_truecolor() {
+  if (const char* override = std::getenv("PI_TRUE_COLOR");
+      override != nullptr && *override != '\0') {
+    if (std::strcmp(override, "1") == 0) {
+      return true;
+    }
+    if (std::strcmp(override, "0") == 0) {
+      return false;
+    }
+  }
+  const std::string color_term =
+      lower_ascii(std::getenv("COLORTERM") == nullptr ? "" : std::getenv("COLORTERM"));
+  if (color_term == "truecolor" || color_term == "24bit") {
+    return true;
+  }
+  const std::string term =
+      lower_ascii(std::getenv("TERM") == nullptr ? "" : std::getenv("TERM"));
+  if (term.ends_with("-direct")) {
+    return true;
+  }
+  const std::string program =
+      lower_ascii(std::getenv("TERM_PROGRAM") == nullptr ? "" : std::getenv("TERM_PROGRAM"));
+  if (program == "ghostty" || program == "kitty" || program == "wezterm" ||
+      program == "iterm.app" || program == "vscode" || program == "zed" ||
+      program == "alacritty" || program == "warpterminal" || program == "rex") {
+    return true;
+  }
+  return std::getenv("KITTY_WINDOW_ID") != nullptr ||
+         std::getenv("WEZTERM_PANE") != nullptr ||
+         std::getenv("ITERM_SESSION_ID") != nullptr ||
+         std::getenv("WT_SESSION") != nullptr ||
+         std::getenv("ALACRITTY_WINDOW_ID") != nullptr ||
+         std::getenv("GHOSTTY_RESOURCES_DIR") != nullptr ||
+         std::getenv("WARP_SESSION_ID") != nullptr;
+}
+
+struct LogoPalette {
+  bool enabled = false;
+  std::string coral;
+  std::string blue;
+  std::string yellow;
+  std::string blue_bg;
+  std::string reset = "\x1b[0m";
+};
+
+LogoPalette make_logo_palette(bool color, bool truecolor) {
+  LogoPalette palette;
+  if (!color) {
+    return palette;
+  }
+  palette.enabled = true;
+  palette.coral = ansi_color(kCoralRgb, false, truecolor);
+  palette.blue = ansi_color(kBlueRgb, false, truecolor);
+  palette.yellow = ansi_color(kYellowRgb, false, truecolor);
+  palette.blue_bg = ansi_color(kBlueRgb, true, truecolor);
+  return palette;
+}
 
 // pi 原始 logo 的两行（4 格宽）。
-std::string pi_logo_top(bool color) {
-  if (!color) {
+std::string pi_logo_top(const LogoPalette& palette) {
+  if (!palette.enabled) {
     return "\u2580\u2580\u2588 ";
   }
-  return std::string{kCoral} + kBlueBg + "\u2580" + kLogoReset + kCoral + "\u2580\u2588" +
-         kLogoReset + " ";
+  return palette.coral + palette.blue_bg + "\u2580" + palette.reset + palette.coral +
+         "\u2580\u2588" + palette.reset + " ";
 }
 
-std::string pi_logo_bottom(bool color) {
-  if (!color) {
+std::string pi_logo_bottom(const LogoPalette& palette) {
+  if (!palette.enabled) {
     return "\u2588\u2580 \u2588";
   }
-  return std::string{kBlue} + "\u2588\u2580" + kLogoReset + " " + kYellow + "\u2588" +
-         kLogoReset;
+  return palette.blue + "\u2588\u2580" + palette.reset + " " + palette.yellow + "\u2588" +
+         palette.reset;
 }
 
-// “t”：上横线 + 竖干，底部右侧带短脚（4×4 像素）。
-std::string t_top(bool color) {
-  if (!color) {
-    return "\u2584\u2588\u2584 ";
+// “t”：上横线 + 竖干，底部带短脚（4×4 像素）。
+std::string t_top(const LogoPalette& palette) {
+  if (!palette.enabled) {
+    return "\u2584\u2588\u2584";
   }
-  return std::string{kCoral} + "\u2584\u2588\u2584" + kLogoReset + " ";
+  return palette.coral + "\u2584\u2588\u2584" + palette.reset;
 }
 
-std::string t_bottom(bool color) {
-  if (!color) {
-    return " \u2588\u2584 ";
+std::string t_bottom(const LogoPalette& palette) {
+  if (!palette.enabled) {
+    return " \u2588\u2584";
   }
-  return std::string{" "} + kCoral + "\u2588\u2584" + kLogoReset + " ";
+  return " " + palette.coral + "\u2588\u2584" + palette.reset;
 }
 
 // “h”：左竖干 + 肩部 + 右竖干（4×4 像素）。
-std::string h_top(bool color) {
-  if (!color) {
+std::string h_top(const LogoPalette& palette) {
+  if (!palette.enabled) {
     return "\u2588\u2584\u2584";
   }
-  return std::string{kBlue} + "\u2588\u2584\u2584" + kLogoReset;
+  return palette.blue + "\u2588\u2584\u2584" + palette.reset;
 }
 
-std::string h_bottom(bool color) {
-  if (!color) {
+std::string h_bottom(const LogoPalette& palette) {
+  if (!palette.enabled) {
     return "\u2588 \u2588";
   }
-  return std::string{kBlue} + "\u2588 \u2588" + kLogoReset;
+  return palette.blue + "\u2588 \u2588" + palette.reset;
 }
 
-std::string pith_logo_top(bool color) {
-  // 与 pi 一样保留 1 格左边距；各字形之间统一 1 格间距。
-  return " " + pi_logo_top(color) + t_top(color) + h_top(color) + " ";
+std::string pith_logo_top(const LogoPalette& palette) {
+  // 与 pi 一样保留 1 格左边距；t/h 直接相接，不留字间距。
+  return " " + pi_logo_top(palette) + t_top(palette) + h_top(palette) + " ";
 }
 
-std::string pith_logo_bottom(bool color) {
-  return " " + pi_logo_bottom(color) + t_bottom(color) + h_bottom(color) + " ";
+std::string pith_logo_bottom(const LogoPalette& palette) {
+  return " " + pi_logo_bottom(palette) + t_bottom(palette) + h_bottom(palette) + " ";
 }
 
 // Apple Terminal 对半块字符的行间对齐有间隙，退回文字标识。
@@ -115,12 +241,12 @@ bool supports_pixel_logo() {
   return program == nullptr || std::strcmp(program, "Apple_Terminal") != 0;
 }
 
-std::string pith_wordmark(bool color) {
-  if (!color) {
+std::string pith_wordmark(const LogoPalette& palette) {
+  if (!palette.enabled) {
     return "pith";
   }
-  return std::string{kCoral} + "p" + kLogoReset + kYellow + "i" + kLogoReset + kBlue + "t" +
-         kLogoReset + kCoral + "h" + kLogoReset;
+  return palette.coral + "p" + palette.reset + palette.yellow + "i" + palette.reset +
+         palette.blue + "t" + palette.reset + palette.coral + "h" + palette.reset;
 }
 
 } // namespace
@@ -328,7 +454,8 @@ void App::print_startup() {
       "Esc 中止  \u00b7  Ctrl-C 清空  \u00b7  Ctrl-D 退出  \u00b7  / 命令  \u00b7  "
       "@ 文件  \u00b7  ! bash";
   const bool pixel_logo = supports_pixel_logo();
-  std::string header = pixel_logo ? pith_logo_top(color_) : pith_wordmark(color_);
+  const LogoPalette palette = make_logo_palette(color_, terminal_truecolor());
+  std::string header = pixel_logo ? pith_logo_top(palette) : pith_wordmark(palette);
   header += paint(" v" PITH_VERSION "  \u00b7  ", c_dim()) +
             paint(runtime_.model.provider + "/" + model_, c_dim()) +
             paint("  \u00b7  ", c_dim()) + cwd_.native();
@@ -337,9 +464,9 @@ void App::print_startup() {
     header += paint("  \u00b7  ", c_dim()) + name;
   }
   emit_line(header);
-  // logo 含边距共 13 格（回退 wordmark 为 4 格）；提示行与版本列对齐。
+  // logo 含边距共 12 格（回退 wordmark 为 4 格）；提示行与版本列对齐。
   if (pixel_logo) {
-    emit_line(pith_logo_bottom(color_) + " " + paint(hints, c_dim()));
+    emit_line(pith_logo_bottom(palette) + " " + paint(hints, c_dim()));
   } else {
     emit_line("     " + paint(hints, c_dim()));
   }
