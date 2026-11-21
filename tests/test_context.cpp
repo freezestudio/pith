@@ -358,8 +358,11 @@ void test_settings_and_trust() {
         "trust: inherited .pi/skills 触发");
   std::filesystem::remove_all(project / ".pi");
   write_file(project / "AGENTS.md", "rule\n");
+  check(!pi::context::project_has_local_resources(project, project / ".pith"),
+        "trust: AGENTS.md 不触发");
+  std::filesystem::create_directories(project / ".agents" / "skills" / "demo");
   check(pi::context::project_has_local_resources(project, project / ".pith"),
-        "trust: AGENTS.md 触发");
+        "trust: .agents/skills 触发");
 }
 
 int main() {

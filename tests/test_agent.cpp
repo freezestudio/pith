@@ -497,7 +497,7 @@ void test_clear_queue() {
   check(loop.queued_count() == 0, "queue: 清空");
 }
 
-void test_steering_interrupts_tools() {
+void test_steering_does_not_interrupt_tools() {
   TempDir dir;
   auto session = pi::session::Session::create(dir.path / "steer.jsonl", "/tmp");
   ToolRegistry tools;
@@ -518,19 +518,26 @@ void test_steering_interrupts_tools() {
   };
 
   AgentLoop loop(provider, session, tools);
-  echo_raw->hook = [&loop] { loop.steer("换个方向"); };
+  bool steered = false;
+  echo_raw->hook = [&loop, &steered] {
+    if (steered) {
+      return;
+    }
+    steered = true;
+    loop.steer("换个方向");
+  };
 
   const auto result = loop.run("开始", {});
 
   check(result.completed, "steer: 完成");
-  check(echo_raw->calls == 1, "steer: 第二个工具被中断");
+  check(echo_raw->calls == 2, "steer: 当前工具批完整执行");
   check(session.size() == 6, "steer: user/assistant/2×toolResult/steer/assistant");
 
   const auto branch = session.active_branch();
   if (branch.size() == 6) {
     check(branch[2]->message().text() == "echo: 一", "steer: 第一个工具结果");
-    check(branch[3]->message().is_error(), "steer: 第二个工具标记中断");
-    check(branch[3]->message().text().find("steering") != std::string::npos, "steer: 中断原因");
+    check(!branch[3]->message().is_error(), "steer: 第二个工具不中断");
+    check(branch[3]->message().text() == "echo: 二", "steer: 第二个工具结果");
     check(branch[4]->message().role() == "user", "steer: steering 消息");
     check(branch[4]->message().text() == "换个方向", "steer: steering 内容");
   }
@@ -624,6 +631,23 @@ void test_auto_retry() {
     const auto result = loop.run("hi");
     check(!result.completed && result.error == "boom", "retry: 关闭时不重试");
     check(provider.requests.size() == 1, "retry: 关闭时一次请求");
+  }
+
+  {
+    auto session = pi::session::Session::create(dir.path / "bad-request.jsonl", "/tmp");
+    ToolRegistry tools;
+    MockProvider provider;
+    provider.handler = [](const ChatRequest&, const std::atomic_bool*) -> ChatResult {
+      throw pi::provider::ProviderError{pi::provider::ErrorKind::BadRequest, "bad request"};
+    };
+    AgentOptions options;
+    options.auto_retry = true;
+    options.auto_retry_base_ms = 1;
+    AgentLoop loop(provider, session, tools, options);
+    const auto result = loop.run("hi");
+    check(!result.completed && result.error.find("bad request") != std::string::npos,
+          "retry: 400 直接失败");
+    check(provider.requests.size() == 1, "retry: 400 不重试");
   }
 
   {
@@ -1437,6 +1461,86 @@ void test_aborted_stop_reason_emits_turn_end() {
   check(count_events(events, AgentEvent::Kind::TurnEnd) == 1, "aborted stop: 补 turn_end");
 }
 
+void test_session_message_projection() {
+  TempDir dir;
+  auto session = pi::session::Session::create(dir.path / "projection.jsonl", "/tmp");
+  const std::string user_id = session.append_message(Json{
+      {"role", "user"},
+      {"content", Json::array({Json{{"type", "text"}, {"text", "原始问题"}}})},
+      {"timestamp", 1}});
+  session.append(Json{{"type", "custom_message"},
+                      {"customType", "note"},
+                      {"content", "扩展注入"},
+                      {"display", false}});
+  session.append(Json{{"type", "context_edit"},
+                      {"targetId", user_id},
+                      {"replacement", Json{{"content", Json::array({Json{{"type", "text"},
+                                                                       {"text", "改写后"}}})}}}});
+  session.append_message(Json{{"role", "bashExecution"},
+                              {"command", "ls"},
+                              {"output", "a.txt"},
+                              {"exitCode", 0},
+                              {"cancelled", false},
+                              {"truncated", false},
+                              {"timestamp", 2}});
+  session.append_message(Json{
+      {"role", "assistant"},
+      {"content", Json::array({Json{{"type", "text"}, {"text", "上一条回答"}}})},
+      {"timestamp", 3}});
+
+  ToolRegistry tools;
+  MockProvider provider;
+  provider.handler = [](const ChatRequest&, const std::atomic_bool*) {
+    return text_reply("继续");
+  };
+  AgentLoop loop(provider, session, tools, AgentOptions{});
+  const auto result = loop.run("新问题");
+  check(result.completed, "projection: 完成");
+  check(provider.requests.size() == 1, "projection: 一次请求");
+  const auto& messages = provider.requests[0].messages;
+  check(messages.size() == 5, "projection: user/custom/bash/assistant/user");
+  if (messages.size() == 5) {
+    check(messages[0]["content"][0]["text"] == "改写后", "projection: context_edit 改写 user");
+    check(messages[1]["role"] == "user" && messages[1]["content"][0]["text"] == "扩展注入",
+          "projection: custom_message → user");
+    check(messages[2]["role"] == "user" &&
+              messages[2]["content"][0]["text"].get<std::string>().find("Ran `ls`") == 0,
+          "projection: bashExecution → user 文本");
+    check(messages[2]["content"][0]["text"].get<std::string>().find("a.txt") !=
+              std::string::npos,
+          "projection: bash 输出进入上下文");
+    check(messages[3]["role"] == "assistant", "projection: assistant 保留");
+    check(messages[4]["role"] == "user" && messages[4]["content"][0]["text"] == "新问题",
+          "projection: 新 user 在末尾");
+  }
+}
+
+void test_context_edit_remove() {
+  TempDir dir;
+  auto session = pi::session::Session::create(dir.path / "edit-remove.jsonl", "/tmp");
+  const std::string user_id = session.append_message(Json{
+      {"role", "user"},
+      {"content", Json::array({Json{{"type", "text"}, {"text", "删掉我"}}})},
+      {"timestamp", 1}});
+  session.append(Json{{"type", "context_edit"},
+                      {"targetId", user_id},
+                      {"replacement", nullptr}});
+
+  ToolRegistry tools;
+  MockProvider provider;
+  provider.handler = [](const ChatRequest&, const std::atomic_bool*) {
+    return text_reply("ok");
+  };
+  AgentLoop loop(provider, session, tools, AgentOptions{});
+  (void)loop.run("新问题");
+  check(provider.requests.size() == 1, "context_edit remove: 一次请求");
+  if (!provider.requests.empty()) {
+    check(provider.requests[0].messages.size() == 1, "context_edit remove: 移除目标 user");
+    check(provider.requests[0].messages[0]["content"][0]["text"] == "新问题",
+          "context_edit remove: 只留下新 user");
+  }
+}
+
 void test_usage_cost() {
   TempDir dir;
   auto session = pi::session::Session::create(dir.path / "cost.jsonl", "/tmp");
@@ -1708,7 +1812,7 @@ int main() {
   test_unknown_tool();
   test_bad_arguments();
   test_clear_queue();
-  test_steering_interrupts_tools();
+  test_steering_does_not_interrupt_tools();
   test_steering_after_text_turn();
   test_steering_before_follow_up();
   test_image_input();
@@ -1727,6 +1831,8 @@ int main() {
   test_content_filter_stop_reason();
   test_truncated_tool_calls_not_executed();
   test_aborted_stop_reason_emits_turn_end();
+  test_session_message_projection();
+  test_context_edit_remove();
   test_usage_cost();
   test_tool_updates();
   test_permission_gate();

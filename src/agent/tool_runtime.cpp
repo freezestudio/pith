@@ -245,11 +245,9 @@ void ToolRuntime::execute_batch_sequential(const std::vector<provider::ToolCall>
                                               const ToolContext& context, int turn,
                                               const AgentEventCallback& on_event) {
   for (std::size_t i = 0; i < calls.size(); ++i) {
-    // 每个工具前检查 abort/steering；未执行的调用补错误结果。
-    const bool aborted = abort_.load(std::memory_order_relaxed);
-    if (aborted || steering_waiting_()) {
-      const std::string reason = aborted ? "已中止" : "被 steering 中断";
-      skip_remaining_tools(calls, i, reason, on_event);
+    // 每个工具前只检查 abort；steering 与 pi 一致，等当前批跑完再进下一轮。
+    if (abort_.load(std::memory_order_relaxed)) {
+      skip_remaining_tools(calls, i, "已中止", on_event);
       return;
     }
 
@@ -309,11 +307,9 @@ void ToolRuntime::execute_batch_parallel(const std::vector<provider::ToolCall>& 
   std::vector<PendingCall> pending;
   pending.reserve(calls.size());
 
-  // 并发批只在派发前检查一次 abort/steering；准备阶段不再中途放弃，
-  // 否则已准备但未执行的调用会缺少 toolResult。
-  if (const bool aborted = abort_.load(std::memory_order_relaxed); aborted || steering_waiting_()) {
-    const std::string reason = aborted ? "已中止" : "被 steering 中断";
-    skip_remaining_tools(calls, 0, reason, on_event);
+  // 并发批只在派发前检查一次 abort；steering 等当前批跑完再进下一轮。
+  if (abort_.load(std::memory_order_relaxed)) {
+    skip_remaining_tools(calls, 0, "已中止", on_event);
     return;
   }
 

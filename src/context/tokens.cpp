@@ -157,7 +157,8 @@ ContextEstimate estimate_context_tokens(const std::vector<provider::Json>& messa
 
   ContextEstimate estimate;
   if (last_usage_index < messages.size()) {
-    std::int64_t trailing = prefix;
+    // usage 已包含当时的 system + tools；再叠加 prefix 会重复计费。
+    std::int64_t trailing = 0;
     for (std::size_t i = last_usage_index + 1; i < messages.size(); ++i) {
       trailing += estimate_message_tokens(messages[i]);
     }

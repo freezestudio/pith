@@ -501,6 +501,21 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
     return std::nullopt;
   }
 
+  // 与 pi 一致：resume/打开旧会话时采用 header 里的 cwd，而不是当前目录。
+  // 目录已被移动/删除时退回当前目录，避免工具路径全部失效。
+  if (const std::string session_cwd = runtime.session->header().cwd;
+      !session_cwd.empty() && std::filesystem::path{session_cwd} != runtime.cwd) {
+    std::error_code cwd_ec;
+    if (std::filesystem::is_directory(session_cwd, cwd_ec)) {
+      runtime.cwd = std::filesystem::path{session_cwd};
+      runtime.project_dir = runtime.cwd / (options.compat_pi ? ".pi" : ".pith");
+      std::fprintf(stderr, "pith: 已切换到会话目录 %s\n", runtime.cwd.c_str());
+    } else {
+      std::fprintf(stderr, "pith: 会话目录不存在（%s），继续使用当前目录 %s\n",
+                   session_cwd.c_str(), runtime.cwd.c_str());
+    }
+  }
+
   if (options.session_name_set && runtime.session->session_name() != options.session_name) {
     try {
       runtime.session->append_session_info(options.session_name);
@@ -871,7 +886,8 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
   prompt_options.custom_prompt = options.system_prompt;
   prompt_options.append_system = options.system;
   prompt_options.load_context_files = options.load_context_files;
-  prompt_options.load_project_context = runtime.project_trusted;
+  // AGENTS.md/CLAUDE.md 是项目指令，不属于 .pith 资源，不能被 project trust 门控。
+  prompt_options.load_project_context = true;
   prompt_options.tools = context::tool_infos(tool_specs);
   for (const auto& skill : runtime.resources.skills) {
     prompt_options.skills.push_back(

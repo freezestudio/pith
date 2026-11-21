@@ -18,9 +18,65 @@ namespace pi::agent {
 namespace {
 
 // 已知的正常停止原因；其余（error/content_filter/refusal/未知值）按错误处理。
+bool is_retryable_failure(const std::exception& error) {
+  if (const auto* provider_error = dynamic_cast<const provider::ProviderError*>(&error)) {
+    switch (provider_error->kind) {
+    case provider::ErrorKind::Aborted:
+    case provider::ErrorKind::Auth:
+    case provider::ErrorKind::BadRequest:
+      return false;
+    default:
+      break;
+    }
+  }
+  return true;
+}
+
 bool is_error_stop_reason(std::string_view reason) {
   return !(reason.empty() || reason == "stop" || reason == "toolUse" || reason == "length" ||
            reason == "aborted");
+}
+
+Json text_block(std::string_view text) {
+  return Json{{"type", "text"}, {"text", std::string{text}}};
+}
+
+// 把 string / array / null content 统一成块数组。
+Json normalize_content(const Json& content) {
+  if (content.is_null()) {
+    return Json::array();
+  }
+  if (content.is_string()) {
+    return Json::array({text_block(content.get<std::string>())});
+  }
+  if (content.is_array()) {
+    return content;
+  }
+  return Json::array();
+}
+
+// pi 的 bashExecution → user 文本格式。
+std::string bash_execution_text(const Json& message) {
+  std::string text = "Ran `" + message.value("command", "") + "`\n";
+  const std::string output = message.value("output", "");
+  if (output.empty()) {
+    text += "(no output)";
+  } else {
+    text += "```\n" + output + "\n```";
+  }
+  if (message.value("cancelled", false)) {
+    text += "\n\n(command cancelled)";
+  } else if (const auto exit = message.find("exitCode");
+             exit != message.end() && exit->is_number_integer() && exit->get<int>() != 0) {
+    text += "\n\nCommand exited with code " + std::to_string(exit->get<int>());
+  }
+  if (message.value("truncated", false)) {
+    if (const auto full = message.find("fullOutputPath");
+        full != message.end() && full->is_string()) {
+      text += "\n\n[Output truncated. Full output: " + full->get<std::string>() + "]";
+    }
+  }
+  return text;
 }
 
 // 按模型 inputLimits.images.resize 缩放请求里的图片块。
@@ -321,7 +377,21 @@ provider::ChatRequest AgentLoop::build_request() const {
   request.thinking_level = options_.thinking_level;
   request.max_tokens = options_.max_tokens;
 
-  for (const auto* entry : session_.context_path()) {
+  const std::vector<const session::Entry*> path = session_.context_path();
+
+  // 先收集 context_edit：同一 target 以路径上最后一条为准。
+  std::unordered_map<std::string, const session::Entry*> edits;
+  for (const auto* entry : path) {
+    if (!entry->is("context_edit")) {
+      continue;
+    }
+    const auto target = entry->raw().find("targetId");
+    if (target != entry->raw().end() && target->is_string()) {
+      edits[target->get<std::string>()] = entry;
+    }
+  }
+
+  for (const auto* entry : path) {
     if (entry->is("compaction")) {
       const std::string summary = entry->raw().value("summary", "");
       if (summary.empty()) {
@@ -350,14 +420,80 @@ provider::ChatRequest AgentLoop::build_request() const {
       request.messages.push_back(std::move(message));
       continue;
     }
+    if (entry->is("custom_message")) {
+      // 扩展注入的消息参与模型上下文，投影为 user。
+      const auto& raw = entry->raw();
+      Json message = Json::object();
+      message["role"] = "user";
+      message["content"] = normalize_content(raw.value("content", Json::array()));
+      message["timestamp"] = raw.value("timestamp", Json{});
+      request.messages.push_back(std::move(message));
+      continue;
+    }
     if (!entry->is_message()) {
       continue;
     }
+    const std::string_view role = entry->message().role();
     // system prompt 通过 request.system 发送；会话里的 system 消息用于回放/迁移。
-    if (entry->message().role() == "system") {
+    if (role == "system") {
       continue;
     }
-    request.messages.push_back(entry->message().raw());
+
+    Json message = entry->message().raw();
+
+    // 扩展的 append-only 上下文改写：null 表示从模型上下文移除。
+    if (const auto edit_it = edits.find(std::string{entry->id()}); edit_it != edits.end()) {
+      const auto replacement = edit_it->second->raw().find("replacement");
+      if (replacement == edit_it->second->raw().end() || replacement->is_null()) {
+        continue;
+      }
+      if (replacement->is_object()) {
+        const auto content = replacement->find("content");
+        if (content != replacement->end()) {
+          message["content"] = normalize_content(*content);
+        }
+      }
+    }
+
+    if (role == "bashExecution") {
+      if (message.value("excludeFromContext", false)) {
+        continue;
+      }
+      Json projected = Json::object();
+      projected["role"] = "user";
+      projected["content"] = Json::array({text_block(bash_execution_text(message))});
+      projected["timestamp"] = message.value("timestamp", Json{});
+      request.messages.push_back(std::move(projected));
+      continue;
+    }
+    if (role == "custom") {
+      Json projected = Json::object();
+      projected["role"] = "user";
+      projected["content"] = normalize_content(message.value("content", Json::array()));
+      projected["timestamp"] = message.value("timestamp", Json{});
+      request.messages.push_back(std::move(projected));
+      continue;
+    }
+    if (role == "branchSummary" || role == "compactionSummary") {
+      const std::string summary = message.value("summary", "");
+      if (summary.empty()) {
+        continue;
+      }
+      const bool branch = role == "branchSummary";
+      Json projected = Json::object();
+      projected["role"] = "user";
+      projected["content"] = Json::array({text_block(
+          (branch ? std::string{kBranchSummaryPrefix} : std::string{kCompactionPrefix}) + summary +
+          (branch ? std::string{kBranchSummarySuffix} : std::string{kCompactionSuffix}))});
+      projected["timestamp"] = message.value("timestamp", Json{});
+      request.messages.push_back(std::move(projected));
+      continue;
+    }
+
+    if (message.contains("content") && message["content"].is_null()) {
+      message["content"] = Json::array();
+    }
+    request.messages.push_back(std::move(message));
   }
   request.tools = tools_.specs();
   request.cache_retention = options_.cache_retention;
@@ -706,7 +842,8 @@ RunResult AgentLoop::run_loop(const AgentEventCallback& on_event) {
           }
         }
         // provider 内部重试耗尽后，agent 级自动重试（仅限尚未输出内容）。
-        if (!streamed && options_.auto_retry && retry_attempt < options_.auto_retry_max &&
+        if (!streamed && options_.auto_retry && is_retryable_failure(e) &&
+            retry_attempt < options_.auto_retry_max &&
             !abort_retry_.load(std::memory_order_relaxed)) {
           ++retry_attempt;
           std::int64_t delay = options_.auto_retry_base_ms;

@@ -34,9 +34,6 @@ bool read_json_file(const std::filesystem::path& path, Json& out) {
   return out.is_object();
 }
 
-const std::vector<std::string_view> kTrustedNames = {
-    "AGENTS.override.md", "AGENTS.md", "AGENTS.MD", "CLAUDE.md", "CLAUDE.MD", "SYSTEM.md"};
-
 } // namespace
 
 bool valid_thinking_level(std::string_view level) {
@@ -271,13 +268,13 @@ bool project_has_local_resources(const std::filesystem::path& cwd,
     }
   }
 
+  // AGENTS.md/CLAUDE.md 是项目指令，不受 project trust 门控（与 pi 一致）。
+  // 需要信任的是项目里的可执行资源，例如 .agents/skills。
   const auto cwd_norm = normalize_path(cwd);
   std::filesystem::path dir = cwd_norm;
   while (!dir.empty()) {
-    for (const auto name : kTrustedNames) {
-      if (std::filesystem::is_regular_file(dir / std::string{name}, ec)) {
-        return true;
-      }
+    if (std::filesystem::is_directory(dir / ".agents" / "skills", ec)) {
+      return true;
     }
     const auto parent = dir.parent_path();
     if (parent == dir) {

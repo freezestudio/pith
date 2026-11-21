@@ -118,7 +118,38 @@ void test_estimate() {
   messages.push_back(user_message("next"));
   const auto with_usage = pi::context::estimate_context_tokens(messages, "", {});
   check(with_usage.usage_tokens == 120, "estimate: 使用最近 usage");
-  check(with_usage.tokens > 120, "estimate: 加上 trailing");
+  check(with_usage.trailing_tokens == pi::context::estimate_message_tokens(messages.back()),
+        "estimate: trailing 不重复计 system/tools");
+  check(with_usage.tokens == 120 + with_usage.trailing_tokens, "estimate: usage + trailing");
+}
+
+void test_single_turn_split_compaction() {
+  TempDir dir;
+  auto session = pi::session::Session::create(dir.path / "single-turn.jsonl", dir.path.native());
+  session.append_message(user_message("一个很长的单轮任务"));
+  const std::string assistant_id = session.append_message(assistant_message("已经完成一半"));
+
+  ScriptedProvider provider;
+  provider.handler = [](const ChatRequest&) { return summary_result(); };
+  CompactionSettings settings;
+  settings.enabled = true;
+  settings.context_window = 10000;
+  settings.keep_recent_tokens = 1;
+
+  const auto result = pi::context::compact_session(session, provider, settings, "", 500);
+  check(result.compacted, "single-turn: 可以压缩");
+  check(result.first_kept_entry_id == assistant_id, "single-turn: 保留 assistant 起");
+  check(!result.summary.empty(), "single-turn: 有摘要");
+  check(provider.requests.size() == 1, "single-turn: 一次摘要请求");
+  if (!provider.requests.empty()) {
+    const std::string prompt =
+        provider.requests[0].messages.back()["content"][0]["text"].get<std::string>();
+    check(prompt.find("partially retained") != std::string::npos,
+          "single-turn: 摘要提示说明 split-turn");
+  }
+  check(session.size() == 3, "single-turn: 追加 compaction entry");
+  const auto path = session.context_path();
+  check(!path.empty() && path.front()->is("compaction"), "single-turn: 上下文以 compaction 开头");
 }
 
 void test_compact_session() {
@@ -383,6 +414,7 @@ void test_overflow_recovery() {
 
 int main() {
   test_estimate();
+  test_single_turn_split_compaction();
   test_compact_session();
   test_recompaction_with_previous_summary();
   test_compaction_event_will_retry();

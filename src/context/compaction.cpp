@@ -173,9 +173,10 @@ CompactionResult compact_session(session::Session& session, provider::Provider& 
     previous_summary = entries.front()->raw().value("summary", "");
   }
 
-  // 从末尾累计 token，找到第一个满足 keepRecentTokens 的 user message 切点。
+  // 从末尾累计 token，优先切在 user 边界（普通多轮任务）。
   std::int64_t accumulated = 0;
   std::size_t cut = entries.size();
+  bool split_turn = false;
   for (std::size_t i = entries.size(); i > 0; --i) {
     const session::Entry* entry = entries[i - 1];
     if (!entry->is_message()) {
@@ -189,6 +190,41 @@ CompactionResult compact_session(session::Session& session, provider::Provider& 
     if (accumulated >= settings.keep_recent_tokens && role == "user") {
       cut = i - 1;
       break;
+    }
+  }
+
+  // 单轮长任务没有第二个 user 边界：允许切在 assistant，保留其后半段，
+  // 把该轮前缀单独摘要（pi 的 split-turn 语义的 MVP）。
+  if (cut == 0 || cut >= entries.size()) {
+    accumulated = 0;
+    cut = entries.size();
+    for (std::size_t i = entries.size(); i > 0; --i) {
+      const session::Entry* entry = entries[i - 1];
+      if (!entry->is_message()) {
+        continue;
+      }
+      const std::string role = entry->message().raw().value("role", "");
+      if (role == "system") {
+        continue;
+      }
+      accumulated += message_tokens(entry);
+      if (accumulated >= settings.keep_recent_tokens && role == "assistant") {
+        cut = i - 1;
+        split_turn = true;
+        break;
+      }
+    }
+  }
+
+  // keepRecentTokens 比整轮还大时，至少保留最后一个 assistant 之后的内容。
+  if (cut == 0 || cut >= entries.size()) {
+    for (std::size_t i = 1; i < entries.size(); ++i) {
+      if (entries[i]->is_message() &&
+          entries[i]->message().raw().value("role", "") == "assistant") {
+        cut = i;
+        split_turn = true;
+        break;
+      }
     }
   }
 
@@ -209,6 +245,11 @@ CompactionResult compact_session(session::Session& session, provider::Provider& 
                        std::string{kSummarizationPrompt};
   if (!previous_summary.empty()) {
     prompt = "<previous-summary>\n" + previous_summary + "\n</previous-summary>\n\n" + prompt;
+  }
+  if (split_turn) {
+    prompt += "\n\nThis checkpoint covers the earlier part of a turn that is only partially "
+              "retained. Describe the user's request and progress so the retained later messages "
+              "make sense.";
   }
   if (!custom_instructions.empty()) {
     prompt += "\n\nAdditional focus: " + custom_instructions;

@@ -5,7 +5,9 @@
 #include <random>
 #include <stdexcept>
 #include <string>
+#include <unordered_set>
 #include <utility>
+#include <vector>
 
 namespace pi::session {
 
@@ -29,6 +31,75 @@ std::string require_string(const Json& obj, const char* key, const std::filesyst
     throw std::runtime_error(describe(path, line, std::string{"缺少字符串字段 "} + key));
   }
   return it->get<std::string>();
+}
+
+std::string unique_entry_id(std::unordered_set<std::string>& used) {
+  for (int attempt = 0; attempt < 100; ++attempt) {
+    std::string id = generate_entry_id();
+    if (!used.contains(id)) {
+      used.insert(id);
+      return id;
+    }
+  }
+  std::string id = generate_entry_id();
+  used.insert(id);
+  return id;
+}
+
+// v1 → v2：补 id/parentId 树结构，并把 firstKeptEntryIndex 换成 firstKeptEntryId。
+void migrate_v1_to_v2(std::vector<std::pair<Json, std::string>>& entries) {
+  std::unordered_set<std::string> used;
+  std::string previous;
+  for (auto& [entry, text] : entries) {
+    (void)text;
+    const std::string id = unique_entry_id(used);
+    entry["id"] = id;
+    entry["parentId"] = previous.empty() ? Json(nullptr) : Json(previous);
+    previous = id;
+  }
+  // 第二遍：此时所有 id 都已确定。
+  for (std::size_t i = 0; i < entries.size(); ++i) {
+    Json& entry = entries[i].first;
+    if (entry.value("type", "") != "compaction") {
+      continue;
+    }
+    const auto index_it = entry.find("firstKeptEntryIndex");
+    if (index_it == entry.end() || !index_it->is_number_integer()) {
+      continue;
+    }
+    const std::int64_t index = index_it->get<std::int64_t>();
+    entry.erase("firstKeptEntryIndex");
+    // pi 的索引包含 header；pith 的 entries 不含 header。
+    if (index >= 1 && static_cast<std::size_t>(index) <= entries.size()) {
+      const Json& target = entries[static_cast<std::size_t>(index) - 1].first;
+      if (const auto target_id = target.find("id");
+          target_id != target.end() && target_id->is_string()) {
+        entry["firstKeptEntryId"] = *target_id;
+      }
+    }
+  }
+}
+
+// v2 → v3：hookMessage 角色改名为 custom。
+void migrate_v2_to_v3(std::vector<std::pair<Json, std::string>>& entries) {
+  for (auto& [entry, text] : entries) {
+    (void)text;
+    if (entry.value("type", "") != "message") {
+      continue;
+    }
+    const auto message = entry.find("message");
+    if (message == entry.end() || !message->is_object()) {
+      continue;
+    }
+    if (message->value("role", "") == "hookMessage") {
+      (*message)["role"] = "custom";
+    }
+  }
+}
+
+void warn_skipped(const std::filesystem::path& path, std::size_t line, std::string_view message) {
+  std::fprintf(stderr, "pith: %s:%zu: %s，已跳过\n", path.c_str(), line,
+               std::string{message}.c_str());
 }
 
 std::string sanitize_name(std::string name) {
@@ -82,18 +153,22 @@ SessionHeader Session::parse_header(const Json& raw, const std::filesystem::path
     throw std::runtime_error(describe(path, 1, "首行不是 session header"));
   }
 
-  const auto version_it = raw.find("version");
-  if (version_it == raw.end() || !version_it->is_number_integer()) {
-    throw std::runtime_error(describe(path, 1, "header 缺少整数 version"));
+  // v1 没有 version 字段；其余版本必须是 1..kSessionVersion 的整数。
+  int version = 1;
+  if (const auto version_it = raw.find("version"); version_it != raw.end()) {
+    if (!version_it->is_number_integer()) {
+      throw std::runtime_error(describe(path, 1, "header 的 version 必须是整数"));
+    }
+    version = version_it->get<int>();
+    if (version < 1 || version > kSessionVersion) {
+      throw std::runtime_error(describe(path, 1,
+                                        "不支持的会话版本 " + std::to_string(version) +
+                                            "（支持 1.." + std::to_string(kSessionVersion) + "）"));
+    }
   }
 
   SessionHeader header;
-  header.version = version_it->get<int>();
-  if (header.version != kSessionVersion) {
-    throw std::runtime_error(describe(path, 1,
-                                      "不支持的会话版本 " + std::to_string(header.version) +
-                                          "（期望 " + std::to_string(kSessionVersion) + "）"));
-  }
+  header.version = version;
 
   header.id = require_string(raw, "id", path, 1);
   header.timestamp = require_string(raw, "timestamp", path, 1);
@@ -136,8 +211,9 @@ void Session::open_existing(const std::filesystem::path& path) {
   path_ = path;
 
   bool header_seen = false;
-  std::string line;
   std::size_t line_no = 0;
+  std::vector<std::pair<Json, std::string>> pending;
+  std::string line;
 
   while (std::getline(in, line)) {
     ++line_no;
@@ -152,7 +228,12 @@ void Session::open_existing(const std::filesystem::path& path) {
     try {
       raw = Json::parse(line);
     } catch (const std::exception& e) {
-      throw std::runtime_error(describe(path, line_no, std::string{"JSON 解析失败: "} + e.what()));
+      if (!header_seen) {
+        throw std::runtime_error(
+            describe(path, line_no, std::string{"header JSON 解析失败: "} + e.what()));
+      }
+      warn_skipped(path, line_no, "JSON 解析失败");
+      continue;
     }
 
     if (!header_seen) {
@@ -162,39 +243,87 @@ void Session::open_existing(const std::filesystem::path& path) {
     }
 
     if (!raw.is_object()) {
-      throw std::runtime_error(describe(path, line_no, "entry 不是 JSON 对象"));
+      warn_skipped(path, line_no, "entry 不是 JSON 对象");
+      continue;
     }
-
-    const auto type_it = raw.find("type");
-    if (type_it == raw.end() || !type_it->is_string() ||
-        type_it->get_ref<const std::string&>().empty()) {
-      throw std::runtime_error(describe(path, line_no, "entry 缺少非空 type"));
-    }
-
-    const std::string id = require_string(raw, "id", path, line_no);
-
-    const auto parent_it = raw.find("parentId");
-    if (parent_it != raw.end()) {
-      if (parent_it->is_string()) {
-        const std::string parent = parent_it->get<std::string>();
-        if (!index_.contains(parent)) {
-          throw std::runtime_error(
-              describe(path, line_no, "parentId 指向不存在的 entry: " + parent));
-        }
-      } else if (!parent_it->is_null()) {
-        throw std::runtime_error(describe(path, line_no, "parentId 必须是字符串或 null"));
-      }
-    }
-
-    if (index_.contains(id)) {
-      throw std::runtime_error(describe(path, line_no, "重复的 entry id: " + id));
-    }
-
-    index_entry(Entry{std::move(raw), line});
+    pending.emplace_back(std::move(raw), line);
   }
+  in.close();
 
   if (!header_seen) {
     throw std::runtime_error(describe(path, 0, "空文件或缺少 session header"));
+  }
+
+  bool migrated = false;
+  if (header_.version < kSessionVersion) {
+    if (header_.version < 2) {
+      migrate_v1_to_v2(pending);
+    }
+    if (header_.version < 3) {
+      migrate_v2_to_v3(pending);
+    }
+    header_.version = kSessionVersion;
+    header_.raw["version"] = kSessionVersion;
+    migrated = true;
+  }
+
+  // 先落盘迁移结果，再建立索引；否则 v1 会话会被继续追加 v3 entry。
+  if (migrated) {
+    const std::filesystem::path temp = path.string() + ".migrating";
+    {
+      std::ofstream out(temp, std::ios::binary | std::ios::trunc);
+      if (!out) {
+        throw std::runtime_error(describe(path, 0, "无法写入迁移后的会话文件"));
+      }
+      out << header_.raw.dump() << '\n';
+      for (const auto& [entry, text] : pending) {
+        (void)text;
+        out << entry.dump() << '\n';
+      }
+      out.flush();
+      if (!out) {
+        throw std::runtime_error(describe(path, 0, "写入迁移后的会话文件失败"));
+      }
+    }
+    std::error_code rename_ec;
+    std::filesystem::rename(temp, path, rename_ec);
+    if (rename_ec) {
+      throw std::runtime_error(describe(path, 0, "替换迁移后的会话文件失败: " +
+                                                   rename_ec.message()));
+    }
+  }
+
+  for (auto& [raw, text] : pending) {
+    const auto type_it = raw.find("type");
+    if (type_it == raw.end() || !type_it->is_string() ||
+        type_it->get_ref<const std::string&>().empty()) {
+      warn_skipped(path, 0, "entry 缺少非空 type");
+      continue;
+    }
+
+    const auto id_it = raw.find("id");
+    if (id_it == raw.end() || !id_it->is_string() || id_it->get_ref<const std::string&>().empty()) {
+      warn_skipped(path, 0, "entry 缺少非空 id");
+      continue;
+    }
+    const std::string id = id_it->get<std::string>();
+    if (index_.contains(id)) {
+      warn_skipped(path, 0, "重复的 entry id: " + id);
+      continue;
+    }
+
+    if (const auto parent_it = raw.find("parentId");
+        parent_it != raw.end() && parent_it->is_string()) {
+      const std::string parent = parent_it->get<std::string>();
+      if (!index_.contains(parent)) {
+        // pi 容忍孤儿：保留 entry，分支回溯到它时自然停止。
+        std::fprintf(stderr, "pith: %s: parentId 指向不存在的 entry: %s（保留为孤立分支）\n",
+                     path.c_str(), parent.c_str());
+      }
+    }
+
+    std::string entry_text = migrated ? raw.dump() : std::move(text);
+    index_entry(Entry{std::move(raw), std::move(entry_text)});
   }
 
   // 崩溃可能留下没有换行的尾部；补齐后再以追加模式打开，避免下一条 entry 粘行。

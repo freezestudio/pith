@@ -364,8 +364,11 @@ void test_errors(const std::filesystem::path& dir) {
                        "\n"
                        R"({"type":"message","id":"a","parentId":"ghost","timestamp":"t"})"
                        "\n");
-  check(throws_runtime_error([&] { (void)pi::session::Session::load(dangling); }),
-        "悬空 parentId 报错");
+  {
+    auto session = pi::session::Session::load(dangling);
+    check(session.size() == 1, "悬空 parentId: 保留 entry");
+    check(session.active_branch().size() == 1, "悬空 parentId: 分支在孤儿处停止");
+  }
 
   const auto duplicate = dir / "dup.jsonl";
   write_file(duplicate, R"({"type":"session","version":3,"id":"x","timestamp":"t","cwd":"/"})"
@@ -374,14 +377,60 @@ void test_errors(const std::filesystem::path& dir) {
                         "\n"
                         R"({"type":"model_change","id":"a","parentId":"a","timestamp":"t"})"
                         "\n");
-  check(throws_runtime_error([&] { (void)pi::session::Session::load(duplicate); }), "重复 id 报错");
+  {
+    auto session = pi::session::Session::load(duplicate);
+    check(session.size() == 1, "重复 id: 跳过后续重复 entry");
+  }
 
   const auto broken = dir / "broken.jsonl";
   write_file(broken, R"({"type":"session","version":3,"id":"x","timestamp":"t","cwd":"/"})"
                      "\n"
+                     R"({"type":"model_change","id":"a","parentId":null,"timestamp":"t"})"
+                     "\n"
                      R"({"type":"model_change",)"
                      "\n");
-  check(throws_runtime_error([&] { (void)pi::session::Session::load(broken); }), "坏 JSON 报错");
+  {
+    auto session = pi::session::Session::load(broken);
+    check(session.size() == 1, "坏 JSON: 跳过坏行保留其余 entry");
+  }
+
+  const auto v1 = dir / "v1.jsonl";
+  write_file(v1, R"({"type":"session","id":"v1-session","timestamp":"t","cwd":"/"})"
+                  "\n"
+                  R"({"type":"message","timestamp":"t","message":{"role":"user","content":[{"type":"text","text":"hi"}]}})"
+                  "\n"
+                  R"({"type":"message","timestamp":"t","message":{"role":"assistant","content":[{"type":"text","text":"yo"}]}})"
+                  "\n");
+  {
+    auto session = pi::session::Session::load(v1);
+    check(session.header().version == 3, "v1: header 迁移到 v3");
+    check(session.size() == 2, "v1: entry 保留");
+    if (session.size() == 2) {
+      check(session.entries()[0].id() != session.entries()[1].id(), "v1: 生成不同 id");
+      check(session.entries()[1].parent_id() == session.entries()[0].id(),
+            "v1: parentId 串成链");
+    }
+    check(session.active_branch().size() == 2, "v1: 分支完整");
+  }
+  {
+    std::ifstream in(v1);
+    std::string first;
+    std::getline(in, first);
+    check(first.find("\"version\":3") != std::string::npos, "v1: 文件重写为 v3");
+  }
+
+  const auto v2 = dir / "v2.jsonl";
+  write_file(v2, R"({"type":"session","version":2,"id":"v2-session","timestamp":"t","cwd":"/"})"
+                  "\n"
+                  R"({"type":"message","id":"a","parentId":null,"timestamp":"t","message":{"role":"hookMessage","content":[{"type":"text","text":"old"}]}})"
+                  "\n");
+  {
+    auto session = pi::session::Session::load(v2);
+    check(session.header().version == 3, "v2: header 迁移到 v3");
+    if (session.size() == 1) {
+      check(session.entries()[0].message().role() == "custom", "v2: hookMessage → custom");
+    }
+  }
 
   const auto empty = dir / "empty.jsonl";
   write_file(empty, "");
