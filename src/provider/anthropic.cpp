@@ -527,6 +527,28 @@ void AnthropicStreamParser::finish() {
 
 namespace {
 
+void append_beta_header(std::vector<std::string>& headers, std::string_view beta) {
+  constexpr std::string_view kName = "anthropic-beta:";
+  for (auto& header : headers) {
+    if (header.size() < kName.size()) {
+      continue;
+    }
+    bool matches = true;
+    for (std::size_t i = 0; i < kName.size(); ++i) {
+      if (std::tolower(static_cast<unsigned char>(header[i])) != kName[i]) {
+        matches = false;
+        break;
+      }
+    }
+    if (matches) {
+      header += ",";
+      header.append(beta);
+      return;
+    }
+  }
+  headers.emplace_back("anthropic-beta: " + std::string{beta});
+}
+
 std::uint64_t fnv1a(std::string_view text) {
   std::uint64_t hash = 1469598103934665603ULL;
   for (const char c : text) {
@@ -655,9 +677,10 @@ public:
                                     config_.send_session_affinity_headers,
                                     config_.session_affinity_format,
                                     SessionAffinityStyle::Anthropic);
+    headers.insert(headers.end(), config_.headers.begin(), config_.headers.end());
     if (config_.oauth_identity) {
-      const auto has_beta = std::any_of(
-          config_.headers.begin(), config_.headers.end(), [](const std::string& header) {
+      const bool has_beta = std::any_of(
+          headers.begin(), headers.end(), [](const std::string& header) {
             constexpr std::string_view kName = "anthropic-beta:";
             if (header.size() < kName.size()) {
               return false;
@@ -677,9 +700,8 @@ public:
       headers.emplace_back("anthropic-dangerous-direct-browser-access: true");
     }
     if (config_.supports_message_threads) {
-      headers.emplace_back("anthropic-beta: message-threads-2026-08-12");
+      append_beta_header(headers, "message-threads-2026-08-12");
     }
-    headers.insert(headers.end(), config_.headers.begin(), config_.headers.end());
 
     bool thread_retried = false;
     for (int attempt = 0;; ++attempt) {

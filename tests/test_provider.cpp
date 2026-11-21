@@ -970,6 +970,9 @@ void test_anthropic_threads() {
   Json body1 = requests1.empty() ? Json::object() : http_json_body(requests1[0]);
   check(body1["thread"]["type"] == "create", "threads: 首次 create");
   check(body1.contains("system") && body1.contains("tools"), "threads: 首次带 system/tools");
+  check(requests1[0].find("anthropic-beta: message-threads-2026-08-12") !=
+            std::string::npos,
+        "threads: beta 头");
 
   ChatRequest second;
   second.session_id = "session-1";
