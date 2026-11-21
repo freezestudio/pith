@@ -868,9 +868,21 @@ void Server::cmd_switch_session(const Json& command, const std::string& id) {
   }
   try {
     const auto probe = session::Session::load(path);
-    if (probe.header().cwd != meta_.cwd) {
-      respond_error(id, "switch_session", "会话 cwd 与当前不一致: " + probe.header().cwd);
-      return;
+    if (const std::string target_cwd = probe.header().cwd;
+        !target_cwd.empty() && target_cwd != meta_.cwd) {
+      std::error_code cwd_ec;
+      if (!std::filesystem::is_directory(target_cwd, cwd_ec)) {
+        respond_error(id, "switch_session", "会话目录不存在: " + target_cwd);
+        return;
+      }
+      // 与 pi 一致：切换会话同时切换工作目录。
+      meta_.cwd = target_cwd;
+      loop_.options().cwd = std::filesystem::path{target_cwd};
+      if (loop_.options().sandbox.workspace_only) {
+        std::error_code canonical_ec;
+        loop_.options().sandbox.root =
+            std::filesystem::weakly_canonical(target_cwd, canonical_ec);
+      }
     }
     session_.switch_to(path);
   } catch (const std::exception& e) {

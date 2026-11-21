@@ -19,6 +19,20 @@
 - 新增插件事件 `input`、`before_agent_start`（可改写/拒绝输入）、`user_bash`
   （TUI `!` 命令可审计/拒绝/改写）与 `agent_settled`。
 
+### 会话与长任务（M18）
+
+- 会话加载兼容 pi v1/v2：v1 自动补 `id`/`parentId`，`firstKeptEntryIndex` 转
+  `firstKeptEntryId`；v2 的 `hookMessage` 角色迁移为 `custom`；迁移结果原子重写。
+- 坏行、重复 id、悬空 `parentId` 改为跳过/保留并告警，不再拒绝整个会话。
+- 消息投影补齐 `context_edit`（改写或移除）、`custom_message`、`bashExecution`、
+  `custom` 与 summary 角色，旧会话可以正确进入模型上下文。
+- resume 与 RPC `switch_session` 采用会话 header 的 cwd，支持跨目录继续会话。
+- steering 与 pi 对齐：不再中断当前工具批，等批结束再进入下一轮。
+- 单轮长任务可在 assistant 边界做 split-turn 压缩；token 估算不再重复计
+  system/tools。
+- auto-retry 不再重试 401/400；`AGENTS.md`/`CLAUDE.md` 不再被 project trust
+  门控，只有 `.pith`/`.agents/skills` 等项目资源需要信任。
+
 ### 构建与发布
 
 - 修复 C++26 在 libc++ 下 `std::expected` 与 nlohmann 比较约束递归导致的编译失败；
