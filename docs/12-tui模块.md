@@ -34,7 +34,7 @@ pith @README.md "总结这个项目"
 
 ```text
 ▀▀█ ▄█▄ █▄▄  v0.1.11  ·  deepseek/deepseek-flash  ·  /path/to/repo
-█▀ █ █  █ █  Esc 中止  ·  Ctrl-C 清空  ·  Ctrl-D 退出  ·  / 命令  ·  @ 文件  ·  ! bash
+█▀ █  █  █ █  Esc 中止  ·  Ctrl-C 清空  ·  Ctrl-D 退出  ·  / 命令  ·  @ 文件  ·  ! bash
 
 [Context]
   ~/.pith/AGENTS.md

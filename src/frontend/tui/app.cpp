@@ -70,42 +70,42 @@ std::string pi_logo_bottom(bool color) {
          kLogoReset;
 }
 
-// “t”：4×4 像素，上横线 + 竖干。
+// “t”：3 格宽，上横线 + 竖干（4×4 像素）。
 std::string t_top(bool color) {
   if (!color) {
-    return "\u2584\u2588\u2584 ";
+    return "\u2584\u2588\u2584";
   }
-  return std::string{kCoral} + "\u2584\u2588\u2584" + kLogoReset + " ";
+  return std::string{kCoral} + "\u2584\u2588\u2584" + kLogoReset;
 }
 
 std::string t_bottom(bool color) {
   if (!color) {
-    return " \u2588  ";
+    return " \u2588 ";
   }
-  return std::string{" "} + kCoral + "\u2588" + kLogoReset + "  ";
+  return std::string{" "} + kCoral + "\u2588" + kLogoReset + " ";
 }
 
-// “h”：4×4 像素，左竖干 + 肩部 + 右竖干。
+// “h”：3 格宽，左竖干 + 肩部 + 右竖干（4×4 像素）。
 std::string h_top(bool color) {
   if (!color) {
-    return "\u2588\u2584\u2584 ";
+    return "\u2588\u2584\u2584";
   }
-  return std::string{kBlue} + "\u2588\u2584\u2584" + kLogoReset + " ";
+  return std::string{kBlue} + "\u2588\u2584\u2584" + kLogoReset;
 }
 
 std::string h_bottom(bool color) {
   if (!color) {
-    return "\u2588 \u2588 ";
+    return "\u2588 \u2588";
   }
-  return std::string{kBlue} + "\u2588 \u2588" + kLogoReset + " ";
+  return std::string{kBlue} + "\u2588 \u2588" + kLogoReset;
 }
 
 std::string pith_logo_top(bool color) {
-  return pi_logo_top(color) + t_top(color) + h_top(color);
+  return pi_logo_top(color) + t_top(color) + " " + h_top(color) + " ";
 }
 
 std::string pith_logo_bottom(bool color) {
-  return pi_logo_bottom(color) + t_bottom(color) + h_bottom(color);
+  return pi_logo_bottom(color) + t_bottom(color) + " " + h_bottom(color) + " ";
 }
 
 // Apple Terminal 对半块字符的行间对齐有间隙，退回文字标识。
