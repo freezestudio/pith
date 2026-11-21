@@ -678,6 +678,7 @@ public:
                                     config_.session_affinity_format,
                                     SessionAffinityStyle::Anthropic);
     headers.insert(headers.end(), config_.headers.begin(), config_.headers.end());
+    headers.insert(headers.end(), request.extra_headers.begin(), request.extra_headers.end());
     if (config_.oauth_identity) {
       const bool has_beta = std::any_of(
           headers.begin(), headers.end(), [](const std::string& header) {

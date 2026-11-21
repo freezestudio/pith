@@ -960,6 +960,7 @@ void test_anthropic_threads() {
   first.max_tokens = 2048;
   first.system = "SYS";
   first.messages = {user_text("hello")};
+  first.extra_headers = {"X-Trace: abc"};
   first.tools.push_back(pi::provider::ToolSpec{
       "probe", "probe", Json::parse(R"({"type":"object","properties":{}})")});
   const auto reply1 = provider->chat(first);
@@ -973,6 +974,8 @@ void test_anthropic_threads() {
   check(requests1[0].find("anthropic-beta: message-threads-2026-08-12") !=
             std::string::npos,
         "threads: beta 头");
+  check(requests1[0].find("X-Trace: abc") != std::string::npos,
+        "headers: extra_headers 透传");
 
   ChatRequest second;
   second.session_id = "session-1";

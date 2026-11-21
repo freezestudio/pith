@@ -48,6 +48,16 @@
   消息并带 `thread: continue`；前缀变化时新建 thread；`thread_not_found` 等
   错误自动重发一次，端点不支持时退回普通请求并关闭该会话的 threads。
 
+### 扩展（M20 部分）
+
+- 新增插件事件 `before_provider_headers`（可改写每个请求的 HTTP 头）、
+  `ui_prompt_start`/`ui_prompt_end`、`session_info_changed`、`project_trust`、
+  `session_compact`/`session_compact_failed`。
+- 修复 TUI 权限/插件 confirm 的“拒绝”路径：`permission_answer_` 改为
+  `optional<bool>`，按 `n`/Esc 不再等待到超时。
+- 请求头支持按请求追加（`ChatRequest.extra_headers`），覆盖 OpenAI/Anthropic/
+  Responses/Gemini/Azure/Bedrock。
+
 ### 构建与发布
 
 - 修复 C++26 在 libc++ 下 `std::expected` 与 nlohmann 比较约束递归导致的编译失败；

@@ -534,9 +534,10 @@ public:
     const std::string payload = body.dump();
 
     for (int attempt = 0;; ++attempt) {
-      const std::vector<std::string> headers = pi::aws::sign_v4(
+      std::vector<std::string> headers = pi::aws::sign_v4(
           "POST", url, payload, aws.region, "bedrock", aws.credentials,
           {"Content-Type: application/json", "Accept: application/vnd.amazon.eventstream"});
+      headers.insert(headers.end(), request.extra_headers.begin(), request.extra_headers.end());
       std::string response_body;
       bool too_large = false;
       const HttpResponse response = post_json_stream(

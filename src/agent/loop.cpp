@@ -705,6 +705,9 @@ RunResult AgentLoop::run_loop(const AgentEventCallback& on_event) {
     if (options_.supports_images && options_.image_resize.active()) {
       resize_request_images(request.messages, options_.image_resize);
     }
+    if (options_.before_provider_headers) {
+      options_.before_provider_headers(request.extra_headers);
+    }
     if (options_.before_provider_request) {
       options_.before_provider_request(request);
     }

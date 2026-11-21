@@ -640,6 +640,9 @@ void Server::cmd_set_session_name(const Json& command, const std::string& id) {
   if (session_.session_name() != name) {
     try {
       session_.append_session_info(name);
+      if (session_control_.notify) {
+        session_control_.notify("session_info_changed", Json{{"name", name}});
+      }
     } catch (const std::exception& e) {
       respond_error(id, "set_session_name", e.what());
       return;

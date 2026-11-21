@@ -162,6 +162,8 @@ struct ChatRequest {
   std::string thinking_level = "high";
   // 0 表示使用服务端默认值。
   std::int64_t max_tokens = 0;
+  // 每个请求追加的头（插件 before_provider_headers）。
+  std::vector<std::string> extra_headers;
   std::optional<double> temperature;
   // Anthropic 等支持显式 prompt cache 的 provider 使用；其他 provider 忽略。
   CacheRetention cache_retention = CacheRetention::None;

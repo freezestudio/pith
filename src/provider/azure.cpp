@@ -72,7 +72,8 @@ public:
     }
     const std::string url = azure_url(config_, "chat/completions");
     const Json body = build_openai_body(config_, request);
-    const auto headers = azure_headers(config_);
+    auto headers = azure_headers(config_);
+    headers.insert(headers.end(), request.extra_headers.begin(), request.extra_headers.end());
 
     for (int attempt = 0;; ++attempt) {
       OpenAiStreamParser parser(on_event);
@@ -117,7 +118,8 @@ public:
     }
     const std::string url = azure_url(config_, "responses");
     const Json body = build_responses_body(config_, request);
-    const auto headers = azure_headers(config_);
+    auto headers = azure_headers(config_);
+    headers.insert(headers.end(), request.extra_headers.begin(), request.extra_headers.end());
 
     for (int attempt = 0;; ++attempt) {
       ResponsesStreamParser parser(on_event);

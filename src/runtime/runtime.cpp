@@ -1121,6 +1121,21 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
         plugins->notify("agent_settled",
                         provider::Json{{"aborted", event.reason == "aborted"}});
       }
+      if (event.kind == agent::AgentEvent::Kind::CompactionEnd) {
+        if (event.error.empty() && !event.aborted) {
+          plugins->notify("session_compact",
+                          provider::Json{{"reason", event.reason},
+                                         {"summary", event.summary},
+                                         {"tokensBefore", event.tokens_before},
+                                         {"tokensAfter", event.tokens_after},
+                                         {"usage", event.usage}});
+        } else {
+          plugins->notify("session_compact_failed",
+                          provider::Json{{"reason", event.reason},
+                                         {"error", event.error},
+                                         {"aborted", event.aborted}});
+        }
+      }
     };
   } else {
     agent_options.before_tool = std::move(extension_before);
@@ -1146,6 +1161,40 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
           messages.push_back(std::move(message));
         }
       };
+    }
+    if (plugins->has_event_subscribers("before_provider_headers")) {
+      runtime.agent_options.before_provider_headers =
+          [plugins](std::vector<std::string>& headers) {
+            provider::Json map = provider::Json::object();
+            for (const auto& header : headers) {
+              const auto colon = header.find(':');
+              if (colon == std::string::npos) {
+                continue;
+              }
+              std::string name = header.substr(0, colon);
+              std::string value = header.substr(colon + 1);
+              while (!value.empty() && (value.front() == ' ' || value.front() == '\t')) {
+                value.erase(value.begin());
+              }
+              map[name] = value;
+            }
+            const plugin::SessionEventResult result =
+                plugins->intercept_session_event("before_provider_headers",
+                                                 provider::Json{{"headers", map}});
+            if (!result.allow) {
+              return;
+            }
+            const auto updated = result.payload.find("headers");
+            if (updated == result.payload.end() || !updated->is_object()) {
+              return;
+            }
+            headers.clear();
+            for (const auto& [name, value] : updated->items()) {
+              if (value.is_string()) {
+                headers.push_back(name + ": " + value.get<std::string>());
+              }
+            }
+          };
     }
     if (plugins->has_event_subscribers("before_provider_request")) {
       runtime.agent_options.before_provider_request =

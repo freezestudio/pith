@@ -775,7 +775,7 @@ bool App::confirm_tool_call(const std::string& tool, const provider::Json& args,
                             const std::string& reason, const std::atomic_bool* abort) {
   {
     std::lock_guard lock(permission_mutex_);
-    permission_answer_ = false;
+    permission_answer_.reset();
   }
   {
     std::lock_guard lock(io_);
@@ -788,14 +788,14 @@ bool App::confirm_tool_call(const std::string& tool, const provider::Json& args,
   wake_main();
 
   std::unique_lock wait_lock(permission_mutex_);
-  while (!permission_answer_) {
+  while (!permission_answer_.has_value()) {
     if (abort != nullptr && abort->load(std::memory_order_relaxed)) {
       break;
     }
     permission_cv_.wait_for(wait_lock, std::chrono::milliseconds(50));
   }
-  const bool allowed = permission_answer_;
-  permission_answer_ = false;
+  const bool allowed = permission_answer_.value_or(false);
+  permission_answer_.reset();
   wait_lock.unlock();
 
   permission_pending_.store(false, std::memory_order_relaxed);

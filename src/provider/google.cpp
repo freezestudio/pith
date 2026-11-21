@@ -387,12 +387,13 @@ public:
     const std::string url = google_stream_url(config_.base_url, config_.model);
     const Json body = build_google_body(config_, request);
 
-    const std::vector<std::string> headers{
+    std::vector<std::string> headers{
         "x-goog-api-key: " + config_.api_key,
         "Content-Type: application/json",
         "Accept: text/event-stream",
     };
 
+    headers.insert(headers.end(), request.extra_headers.begin(), request.extra_headers.end());
     for (int attempt = 0;; ++attempt) {
       GoogleStreamParser parser(on_event);
       const HttpResponse response = post_json_stream(

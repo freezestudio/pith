@@ -50,10 +50,13 @@ std::optional<provider::Json> App::intercept_plugin_event(std::string_view event
   return result.payload;
 }
 
-Result<provider::Json> App::handle_plugin_ui_request(const provider::Json& request) {  const std::string kind = request.value("kind", "");
+Result<provider::Json> App::handle_plugin_ui_request(const provider::Json& request) {
+  const std::string kind = request.value("kind", "");
+  notify_plugins("ui_prompt_start", provider::Json{{"kind", kind}});
   if (kind == "confirm") {
     const std::string text = request.value("text", "插件请求确认");
     const bool allowed = confirm_tool_call("plugin", request, text, &shell_abort_);
+    notify_plugins("ui_prompt_end", provider::Json{{"kind", kind}, {"cancelled", !allowed}});
     return provider::Json{{"value", allowed}};
   }
   if (kind != "select" && kind != "input") {
@@ -100,6 +103,8 @@ Result<provider::Json> App::handle_plugin_ui_request(const provider::Json& reque
     std::lock_guard lock(io_);
     plugin_ui_.active = false;
   }
+  notify_plugins("ui_prompt_end",
+                 provider::Json{{"kind", kind}, {"cancelled", !answer.has_value()}});
   return answer;
 }
 

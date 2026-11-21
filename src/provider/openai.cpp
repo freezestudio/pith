@@ -495,6 +495,7 @@ public:
                                     config_.session_affinity_format,
                                     SessionAffinityStyle::OpenAiChat);
     headers.insert(headers.end(), config_.headers.begin(), config_.headers.end());
+    headers.insert(headers.end(), request.extra_headers.begin(), request.extra_headers.end());
 
     for (int attempt = 0;; ++attempt) {
       OpenAiStreamParser parser(on_event);

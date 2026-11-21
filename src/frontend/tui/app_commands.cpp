@@ -410,6 +410,8 @@ bool App::handle_slash_command(const std::string& command) {
     const bool trusted = command == "/trust";
     const auto saved = context::save_project_trust(runtime_.agent_dir, runtime_.cwd, trusted);
     if (saved) {
+      notify_plugins("project_trust",
+                     provider::Json{{"trusted", trusted}, {"cwd", runtime_.cwd.native()}});
       emit_line(paint(trusted ? "\u2713 project trusted; restart to load project resources"
                               : "\u2713 project untrusted; restart to skip project resources",
                       c_success()));
@@ -427,6 +429,7 @@ bool App::handle_slash_command(const std::string& command) {
     } else {
       const std::string name = trim_copy(command.substr(6));
       session_.append_session_info(name);
+      notify_plugins("session_info_changed", provider::Json{{"name", name}});
       emit_line(
           paint(name.empty() ? "\u2713 session name cleared" : "\u2713 session name \u2192 " + name,
                 c_success()));

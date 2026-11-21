@@ -268,7 +268,8 @@ private:
   std::atomic_bool permission_pending_{false};
   std::mutex permission_mutex_;
   std::condition_variable permission_cv_;
-  bool permission_answer_ = false;
+  // nullopt = 未决定；false 是合法的“拒绝”。
+  std::optional<bool> permission_answer_;
   std::string permission_tool_;
   std::string permission_reason_;
   provider::Json permission_args_ = provider::Json::object();

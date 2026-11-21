@@ -1317,6 +1317,28 @@ void test_permission_ask() {
   check(result.completed && allowed_raw->calls == 1, "permission: ask 允许后执行");
 }
 
+void test_before_provider_headers_hook() {
+  TempDir dir;
+  auto session = pi::session::Session::create(dir.path / "headers.jsonl", "/tmp");
+  ToolRegistry tools;
+  MockProvider provider;
+  provider.handler = [](const ChatRequest&, const std::atomic_bool*) {
+    return text_reply("ok");
+  };
+  AgentOptions options;
+  options.before_provider_headers = [](std::vector<std::string>& headers) {
+    headers.push_back("X-Test: 1");
+  };
+  AgentLoop loop(provider, session, tools, options);
+  (void)loop.run("hi");
+  check(provider.requests.size() == 1, "headers: 一次请求");
+  if (!provider.requests.empty()) {
+    check(provider.requests[0].extra_headers.size() == 1 &&
+              provider.requests[0].extra_headers[0] == "X-Test: 1",
+          "headers: 回调注入请求头");
+  }
+}
+
 void test_before_agent_start_hook() {
   TempDir dir;
   auto session = pi::session::Session::create(dir.path / "before-start.jsonl", "/tmp");
@@ -1826,6 +1848,7 @@ int main() {
   test_unlimited_turns();
   test_tool_search_activation();
   test_nested_tool_calls();
+  test_before_provider_headers_hook();
   test_before_agent_start_hook();
   test_error_stop_reason();
   test_content_filter_stop_reason();
