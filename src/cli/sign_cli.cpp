@@ -11,6 +11,7 @@
 #include <filesystem>
 #include <optional>
 #include <fstream>
+#include <iostream>
 #include <iterator>
 #include <string>
 #include <string_view>
@@ -43,6 +44,26 @@ std::string base64_public_key(std::string_view seed) {
       std::string_view{reinterpret_cast<const char*>(key.data()), key.size()});
 }
 
+constexpr const char* kSignUsage = R"(用法: pith sign <file> (--key <key.json> | --seed <base64>) [选项]
+
+选项:
+  --key <key.json>      Ed25519 私钥文件（pith plugin keygen 生成）
+  --seed <base64>       32 字节 Ed25519 种子
+  --key-id <id>         签名 keyId
+  -o, --output <file>   输出 .sig.json（默认 <file>.sig.json）
+  -h, --help            显示帮助
+)";
+
+constexpr const char* kVerifyUsage = R"(用法: pith verify <file> [--sig <sig.json>] (--key <key.json|base64> | --key-id <id>)
+
+选项:
+  --sig <file>          签名文件（默认 <file>.sig.json）
+  --key <key.json|base64>
+                        公钥文件或 base64 公钥
+  --key-id <id>         从信任库按 keyId 查找公钥
+  -h, --help            显示帮助
+)";
+
 int run_sign(int argc, char** argv) {
   std::filesystem::path input;
   std::filesystem::path output;
@@ -51,6 +72,10 @@ int run_sign(int argc, char** argv) {
   std::string key_id;
   for (int i = 1; i < argc; ++i) {
     const std::string arg = argv[i];
+    if (arg == "--help" || arg == "-h") {
+      std::cout << kSignUsage;
+      return 0;
+    }
     auto take = [&](const char* name, std::string& out) -> int {
       const std::string_view view{name};
       if (arg == view) {
@@ -112,8 +137,7 @@ int run_sign(int argc, char** argv) {
     input = arg;
   }
   if (input.empty()) {
-    std::fprintf(stderr, "pith: 用法: pith sign <file> (--key <key.json> | --seed <base64>) "
-                         "[--key-id <id>] [-o <sig.json>]\n");
+    std::fputs(kSignUsage, stderr);
     return 2;
   }
 
@@ -242,6 +266,10 @@ int run_verify(int argc, char** argv) {
   std::string key_id;
   for (int i = 1; i < argc; ++i) {
     const std::string arg = argv[i];
+    if (arg == "--help" || arg == "-h") {
+      std::cout << kVerifyUsage;
+      return 0;
+    }
     auto take = [&](const char* name, std::string& out) -> int {
       const std::string_view view{name};
       if (arg == view) {
@@ -297,8 +325,7 @@ int run_verify(int argc, char** argv) {
     input = arg;
   }
   if (input.empty()) {
-    std::fprintf(stderr, "pith: 用法: pith verify <file> [--sig <sig.json>] "
-                         "(--key <key.json|base64> | --key-id <id>)\n");
+    std::fputs(kVerifyUsage, stderr);
     return 2;
   }
   if (sig_file.empty()) {

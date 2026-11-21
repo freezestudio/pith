@@ -14,6 +14,7 @@
 #include "tui/terminal_image.hpp"
 #include "base/image.hpp"
 #include "base/utf8.hpp"
+#include "base/version.hpp"
 
 #include <fcntl.h>
 #include <poll.h>
@@ -41,6 +42,24 @@
 namespace pi::tui {
 
 using namespace detail;
+
+namespace {
+
+// pi logo：4 格宽、2 行高；品牌色固定，不随主题变化。
+constexpr const char* kLogoTop =
+    "\x1b[38;2;228;138;122m\x1b[48;2;79;142;179m\u2580\x1b[0m"
+    "\x1b[38;2;228;138;122m\u2580\u2588\x1b[0m ";
+constexpr const char* kLogoBottom =
+    "\x1b[38;2;79;142;179m\u2588\u2580\x1b[0m "
+    "\x1b[38;2;234;182;93m\u2588\x1b[0m";
+
+// Apple Terminal 对半块字符的行间对齐有间隙，退回文字标识。
+bool supports_logo() {
+  const char* program = std::getenv("TERM_PROGRAM");
+  return program == nullptr || std::strcmp(program, "Apple_Terminal") != 0;
+}
+
+} // namespace
 
 App::App(agent::AgentLoop& loop, session::Session& session, runtime::Runtime& runtime,
          context::Resources resources, std::string model, std::filesystem::path cwd,
@@ -241,17 +260,24 @@ void App::print_resources() {
 }
 
 void App::print_startup() {
-  std::string header = paint("pith", c_accent()) + paint(" 0.1.0  \u00b7  ", c_dim()) +
-                       paint(runtime_.model.provider + "/" + model_, c_dim()) +
-                       paint("  \u00b7  ", c_dim()) + cwd_.native();
+  const bool logo = color_ && supports_logo();
+  const std::string hints =
+      "Esc 中止  \u00b7  Ctrl-C 清空  \u00b7  Ctrl-D 退出  \u00b7  / 命令  \u00b7  "
+      "@ 文件  \u00b7  ! bash";
+  std::string header = logo ? std::string{kLogoTop} : paint("pith", c_accent());
+  header += paint(" v" PITH_VERSION "  \u00b7  ", c_dim()) +
+            paint(runtime_.model.provider + "/" + model_, c_dim()) +
+            paint("  \u00b7  ", c_dim()) + cwd_.native();
   const std::string name = session_.session_name();
   if (!name.empty()) {
     header += paint("  \u00b7  ", c_dim()) + name;
   }
   emit_line(header);
-  emit_line(paint(
-      "Esc 中止  \u00b7  Ctrl-C 清空  \u00b7  Ctrl-D 退出  \u00b7  / 命令  \u00b7  @ 文件  \u00b7  ! bash",
-      c_dim()));
+  if (logo) {
+    emit_line(std::string{kLogoBottom} + " " + paint(hints, c_dim()));
+  } else {
+    emit_line(paint(hints, c_dim()));
+  }
   if (!runtime_.project_trusted && runtime_.project_has_local_resources && !trust_prompt_active_) {
     emit_line(paint("项目本地资源未信任，已跳过；执行 /trust 后重启生效", c_warning()));
   }

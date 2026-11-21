@@ -91,7 +91,7 @@ ParseResult parse_args(int argc, char** argv) {
       options.help = true;
       continue;
     }
-    if (arg == "--version") {
+    if (arg == "--version" || arg == "-v") {
       options.version = true;
       continue;
     }
@@ -738,98 +738,167 @@ ParseResult parse_args(int argc, char** argv) {
 }
 
 std::string help_text() {
-  return R"(pith —— pi 的 C++ 移植
+  return R"(pith —— pi 核心功能的 C++ 移植
 
-用法：
+用法:
   pith [选项] "prompt"
   pith [选项] @prompt.md "prompt"
   echo "prompt" | pith
-  pith --mode tui          # 交互界面（TTY 默认；-p 强制一次性）
+  pith [选项]                     # 交互界面（TTY 默认）
+  pith [选项] -- "以 - 开头的提示"
 
-选项：
-  -p, --print             一次性执行并输出最终回答（默认）
-  --mode <print|json|rpc|tui>
-                          输出模式；rpc/tui 分别见 docs/11、docs/12
-  --tui-mode <regular|fullscreen>
-                          TUI 模式，默认 fullscreen；settings.tuiMode 可覆盖
-  --api <openai|anthropic|openai-responses|google|azure-*|bedrock>
-                          协议，默认由模型决定
-  --provider <name>       provider 过滤（models.json / 内置）
-  --model <id|provider/id> 模型，支持 :thinking 后缀与模糊匹配
-  --models <patterns>     Ctrl+P 循环的模型（逗号分隔，支持通配/子串）
-  --list-models[=search]  列出模型
+命令:
+  pith auth <command>             登录/登出、查看凭据、检查 provider
+  pith mcp <command>              管理 MCP servers（list/tools/resources/call/add/remove）
+  pith migrate [选项]             从 pi 迁移 settings/models/mcp/trust/资源
+  pith plugin <command>           管理插件、生成密钥、签名与信任
+  pith doctor [选项]              环境体检（默认只读，支持 --fix）
+  pith sign <file> [选项]         用 Ed25519 签名发布产物
+  pith verify <file> [选项]       验证发布产物签名
+  pith <command> --help           查看子命令帮助
+
+输出与模式:
+  -p, --print                     一次性执行并输出最终回答
+  --mode <print|json|rpc|tui>     输出模式；rpc/tui 见 docs/11、docs/12
+  --tui-mode <regular|fullscreen> TUI 模式，默认 fullscreen
+  --list-models[=search]          列出模型（可选模糊搜索）
   --export, --export-html <session>
-                          导出会话为 HTML；位置参数可指定输出路径
-  --base-url <url>        API 地址（覆盖 models.json）
-  --api-key <key>         API key（覆盖 models.json / 环境变量）
-  --system-prompt <text>  替换默认 system preamble
-  --append-system-prompt <text>
-                          追加系统提示（可重复）
-  --system <text>         追加系统提示（--append-system-prompt 的别名）
-  --no-context-files, -nc 不加载 AGENTS.md / CLAUDE.md
-  --skill <path>          加载 skill 文件或目录（可重复）
-  --no-skills, -ns        关闭 skills 发现
-  --extension, -e <path>  加载 JSON 扩展（文件/目录，可重复）
-  --no-extensions, -ne    关闭扩展发现
-  --plugin <path>         加载进程外插件（可重复）
-  --allow-unsigned-plugin 允许未签名的 native 插件（默认拒绝）
-  --plugin-debug          输出插件钩子诊断（取消/改写/错误/耗时）
-  --no-plugins            关闭插件发现
-  --theme <path>          加载主题文件/目录（可重复）
-  --use-theme <name>      选择主题名（dark/light/自定义）
-  --no-themes             关闭主题目录发现
-  --keybindings <path>    加载 keybindings.json（可重复）
-  --no-keybindings        关闭 keybindings 发现
-  --prompt-template <path> 加载 prompt 模板（可重复）
-  --no-prompt-templates, -np
-                          关闭模板发现
-  --agent-dir <dir>       pith agent home，默认 ~/.pith（PITH_AGENT_DIR 可覆盖）
-  --compat-pi             使用 pi 的 ~/.pi/agent 与项目 .pi 目录（兼容旧行为）
-  --inherit-pi-resources  只读继承 pi 的 skills/prompts/themes/keybindings
-  --no-inherit-pi-resources
-                          关闭 settings.inheritPiResources
-  --no-mcp                不启动 MCP servers
-  --no-defer-mcp-tools    MCP 工具直接声明（默认由 tool_search 按需加载）
-  --approve, -a           信任本次运行的项目 .pith / AGENTS 资源（继承时含 .pi）
-  --no-approve, -na       忽略项目本地资源
-  --no-tools, -nt         禁用所有工具
-  --no-builtin-tools, -nbt
-                          禁用内置工具，保留 MCP/自定义工具
-  --tools, -t <list>      工具白名单（逗号分隔，支持 * ? 与 +name/-name）
-  --exclude-tools, -xt <list>
-                          工具黑名单（逗号分隔，作用于全部工具）
-  --tool-execution <mode>
-                          工具批次执行方式：parallel（默认）/ sequential；
-                          只有整批工具都声明为并行时才真正并发
-  --cache-retention <mode>
-                          prompt cache 档位：none/short/long；Anthropic 默认 short
-  --cache-warming <mode>  空闲缓存预热：off/idle，默认 idle
-  --permission-mode <mode>
-                          工具权限默认模式：allow/ask/deny，默认 allow
-  --sandbox <mode>        工作区沙箱：off/workspace；workspace 限制写路径与 bash
-  --no-thinking           关闭思考模式
-  --thinking <level>      off/minimal/low/medium/high/xhigh/max
-  --effort <level>        --thinking 的别名，默认 high
-  --max-turns <n>         最大轮数；0 表示不限，默认 0
-  --context-window <n>    上下文窗口 token 数，默认 1000000
-  --reserve-tokens <n>    压缩触发预留，默认 16384
-  --keep-recent-tokens <n>
-                          压缩后保留的近期 token，默认 20000
-  --no-auto-compact       关闭自动上下文压缩
-  --max-retries <n>       provider 重试次数，默认 3
-  --cwd <dir>             工具与相对路径的基准目录
-  --session <path|id>     指定会话（路径或文件名/ID 子串）
-  --session-id <id>       使用当前目录中指定 ID 的会话，不存在则创建
-  --name, -n <name>       设置会话显示名
-  -c, --continue          继续当前目录最近的会话
-  -r, --resume            交互式选择当前目录的会话
-  --fork <path|id>        复制会话到当前目录并继续
-  --no-session            不持久化会话（临时文件，退出删除）
-  --list-sessions         列出当前目录的会话
-  --session-dir <dir>     会话根目录，默认 <agent-dir>/sessions
-  --selftest              运行内部冒烟测试
-  -h, --help              显示帮助
-  --version               显示版本
+                                  导出会话为 HTML；位置参数指定输出路径
+  --selftest                      运行内部冒烟测试
+  -h, --help                      显示帮助
+  -v, --version                   显示版本
+
+模型与 provider:
+  --provider <name>               provider 过滤（models.json / 内置）
+  --model <id|provider/id>        模型，支持 :thinking 后缀与模糊匹配
+  --models <patterns>             Ctrl+P 循环的模型（逗号分隔，支持通配/子串）
+  --api <openai|anthropic|openai-responses|google|azure-*|bedrock>
+                                  协议，默认由模型决定
+  --base-url <url>                API 地址（覆盖 models.json）
+  --api-key <key>                 API key（覆盖 models.json / 环境变量）
+  --thinking <level>              off/minimal/low/medium/high/xhigh/max
+  --effort <level>                --thinking 的别名，默认 high
+  --no-thinking                   关闭思考模式
+  --cache-retention <mode>        prompt cache：none/short/long
+  --cache-warming <mode>          空闲缓存预热：off/idle，默认 idle
+  --max-retries <n>               provider 重试次数，默认 3
+
+会话:
+  --session <path|id>             指定会话（路径或文件名/ID 子串）
+  --session-id <id>               使用当前目录中指定 ID 的会话，不存在则创建
+  --name, -n <name>               设置会话显示名
+  -c, --continue                  继续当前目录最近的会话
+  -r, --resume                    交互式选择当前目录的会话
+  --fork <path|id>                复制会话到当前目录并继续
+  --no-session                    不持久化会话（临时文件，退出删除）
+  --list-sessions                 列出当前目录的会话
+  --session-dir <dir>             会话根目录，默认 <agent-dir>/sessions
+
+上下文与提示词:
+  --system-prompt <text>          替换默认 system preamble
+  --append-system-prompt <text>   追加系统提示（可重复）
+  --system <text>                 --append-system-prompt 的别名
+  --no-context-files, -nc         不加载 AGENTS.md / CLAUDE.md
+  --context-window <n>            上下文窗口 token 数，默认 1000000
+  --reserve-tokens <n>            压缩触发预留，默认 16384
+  --keep-recent-tokens <n>        压缩后保留的近期 token，默认 20000
+  --no-auto-compact               关闭自动上下文压缩
+  --max-turns <n>                 最大轮数；0 表示不限，默认 0
+  --skill <path>                  加载 skill 文件或目录（可重复）
+  --no-skills, -ns                关闭 skills 发现
+  --prompt-template <path>        加载 prompt 模板（可重复）
+  --no-prompt-templates, -np      关闭模板发现
+
+工具、权限与沙箱:
+  --no-tools, -nt                 禁用所有工具
+  --no-builtin-tools, -nbt        禁用内置工具，保留 MCP/自定义工具
+  --tools, -t <list>              工具白名单（逗号分隔，支持 * ? 与 +name/-name）
+  --exclude-tools, -xt <list>     工具黑名单（逗号分隔，作用于全部工具）
+  --tool-execution <mode>         parallel（默认）/ sequential
+  --permission-mode <mode>        工具权限默认模式：allow/ask/deny，默认 allow
+  --sandbox <mode>                工作区沙箱：off/workspace
+
+扩展、插件与资源:
+  --extension, -e <path>          加载 JSON 扩展（文件/目录，可重复）
+  --no-extensions, -ne            关闭扩展发现
+  --plugin <path>                 加载进程外插件（可重复）
+  --no-plugins                    关闭插件发现
+  --allow-unsigned-plugin         允许未签名的 native 插件（默认拒绝）
+  --plugin-debug                  输出插件钩子诊断
+  --theme <path>                  加载主题文件/目录（可重复）
+  --use-theme <name>              选择主题名（dark/light/自定义）
+  --no-themes                     关闭主题目录发现
+  --keybindings <path>            加载 keybindings.json（可重复）
+  --no-keybindings                关闭 keybindings 发现
+
+目录、兼容与 MCP:
+  --cwd <dir>                     工具与相对路径的基准目录
+  --agent-dir <dir>               pith agent home，默认 ~/.pith
+  --compat-pi                     使用 pi 的 ~/.pi/agent 与项目 .pi 目录
+  --inherit-pi-resources          只读继承 pi 的 skills/prompts/themes/keybindings
+  --no-inherit-pi-resources       关闭 settings.inheritPiResources
+  --approve, -a                   信任本次运行的项目 .pith / AGENTS 资源
+  --no-approve, -na               忽略项目本地资源
+  --no-mcp                        不启动 MCP servers
+  --no-defer-mcp-tools            MCP 工具直接声明（默认由 tool_search 按需加载）
+  --defer-mcp-tools               恢复 MCP 工具默认延迟声明
+  --                              结束选项解析，后续参数作为 prompt/@file
+
+示例:
+  pith                                    # 交互界面
+  pith "解释这个仓库的架构"
+  pith -p "列出 src 下的 .cpp 文件"
+  pith -p -- "- 总结这些要点"
+  pith @prompt.md @image.png "看图并实现"
+  pith -c "继续刚才的任务"
+  pith --model openai/gpt-5 "重构这个模块"
+  pith --model sonnet:high "解决这个复杂问题"
+  pith --tools read,grep,find,ls -p "只读审查 src"
+  pith --exclude-tools bash -p "不要执行命令"
+  pith --export ~/.pith/sessions/session.jsonl out.html
+  pith auth login anthropic
+  pith mcp list --tools
+  pith doctor --json --strict
+  pith plugin list --json
+  pith verify dist/pith.tar.gz --key-id pith-release-2026
+
+环境变量:
+  PITH_AGENT_DIR                  agent 目录（默认 ~/.pith）
+  PITH_PLUGIN_DEBUG=1             输出插件钩子诊断
+  PITH_TUI_STATS=1                TUI footer 显示帧耗时
+  PITH_OAUTH_PASTE=1              OAuth 使用复制码模式
+  NO_COLOR=1                      关闭 ANSI 颜色
+  DEEPSEEK_API_KEY                DeepSeek
+  OPENAI_API_KEY                  OpenAI
+  ANTHROPIC_API_KEY               Anthropic
+  ANTHROPIC_AUTH_TOKEN            Anthropic Bearer（优先于 API key）
+  GEMINI_API_KEY                  Google Gemini
+  OPENROUTER_API_KEY              OpenRouter
+  GROQ_API_KEY                    Groq
+  MISTRAL_API_KEY                 Mistral
+  XAI_API_KEY                     xAI
+  TOGETHER_API_KEY                Together
+  FIREWORKS_API_KEY               Fireworks
+  CEREBRAS_API_KEY                Cerebras
+  AZURE_OPENAI_API_KEY            Azure OpenAI
+  AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY / AWS_REGION
+                                  Amazon Bedrock
+  其它 provider 的环境变量见 models.json 与 docs/16
+
+内置工具:
+  read / write / edit / bash / grep / find / ls
+  tool_search                     按需激活 deferred 工具（如 MCP）
+
+文档:
+  docs/10-cli模块.md              CLI 与子命令
+  docs/11-rpc模块.md              RPC 协议
+  docs/12-tui模块.md              TUI 交互
+  docs/16-models与资源.md         模型、skills、prompt templates
+  docs/17-mcp模块.md              MCP
+  docs/21-权限与批准.md           权限策略
+  docs/22-沙箱.md                 工作区沙箱
+  docs/23-路径与迁移.md           路径、pi 兼容与迁移
+  docs/28-插件SDK-v1.md           插件 SDK
 )";
 }
 

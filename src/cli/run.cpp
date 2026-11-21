@@ -1,5 +1,7 @@
 #include "cli/run.hpp"
 
+#include "base/version.hpp"
+
 #include "agent/event_json.hpp"
 #include "agent/loop.hpp"
 #include "config/file_args.hpp"
@@ -117,9 +119,6 @@ int run_cli(const Options& options) {
     return 0;
   }
   if (options.version) {
-#ifndef PITH_VERSION
-#define PITH_VERSION "0.0.0"
-#endif
     std::cout << "pith " << PITH_VERSION << "\n";
     return 0;
   }

@@ -1,5 +1,6 @@
 #include "cli/doctor_cli.hpp"
 
+#include "base/version.hpp"
 #include "auth/auth.hpp"
 #include "config/paths.hpp"
 #include "context/resources.hpp"
@@ -14,14 +15,11 @@
 #include <cstdio>
 #include <fstream>
 #include <cstdlib>
+#include <iostream>
 #include <map>
 #include <string>
 #include <string_view>
 #include <vector>
-
-#ifndef PITH_VERSION
-#define PITH_VERSION "0.0.0"
-#endif
 
 namespace pi::cli {
 
@@ -429,6 +427,23 @@ std::vector<std::string> apply_doctor_fixes(const std::filesystem::path&,
   return fixes;
 }
 
+namespace {
+
+constexpr const char* kDoctorUsage = R"(用法: pith doctor [选项]
+
+选项:
+  --json            以 JSON 输出报告
+  --strict          警告也视为失败
+  --fix             创建缺失的 agent/session 目录
+  --init-settings   settings.json 缺失时写入最小默认模板（需 --fix）
+  --fix-settings    备份并重建损坏的 settings.json（需 --fix）
+  --fix-trust       备份并重建损坏的 plugin-keys.json（需 --fix）
+  --fix-all         目录 + settings + 信任库一次修复（需 --fix 或单独使用）
+  -h, --help        显示帮助
+)";
+
+} // namespace
+
 int run_doctor_command(int argc, char** argv) {
   bool json = false;
   bool strict = false;
@@ -453,8 +468,11 @@ int run_doctor_command(int argc, char** argv) {
       fix_settings = true;
     } else if (arg == "--fix-all") {
       fix_all = true;
+    } else if (arg == "--help" || arg == "-h") {
+      std::cout << kDoctorUsage;
+      return 0;
     } else {
-      std::fprintf(stderr, "pith: 未知参数: %s\n", arg.c_str());
+      std::fprintf(stderr, "pith: 未知参数: %s\n%s", arg.c_str(), kDoctorUsage);
       return 2;
     }
   }

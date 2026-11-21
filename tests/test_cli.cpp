@@ -817,6 +817,29 @@ void test_help() {
   const auto text = pi::cli::help_text();
   check(text.find("--mode") != std::string::npos, "help: 包含 --mode");
   check(text.find("--session") != std::string::npos, "help: 包含 --session");
+  check(text.find("命令:") != std::string::npos, "help: 包含命令列表");
+  check(text.find("pith doctor") != std::string::npos, "help: 包含 doctor");
+  check(text.find("示例:") != std::string::npos, "help: 包含示例");
+  check(text.find("环境变量:") != std::string::npos, "help: 包含环境变量");
+  check(text.find("内置工具:") != std::string::npos, "help: 包含内置工具");
+  check(text.find("-v, --version") != std::string::npos, "help: 包含 -v");
+
+  const auto version = parse({"-v"});
+  check(version.error.empty() && version.options.version, "help: -v 解析");
+}
+
+void test_subcommand_help() {
+  const auto run = [](std::vector<std::string> args, auto&& fn) {
+    std::vector<char*> argv;
+    for (auto& arg : args) {
+      argv.push_back(arg.data());
+    }
+    return fn(static_cast<int>(argv.size()), argv.data());
+  };
+  check(run({"doctor", "--help"}, pi::cli::run_doctor_command) == 0,
+        "help: doctor --help");
+  check(run({"sign", "--help"}, pi::cli::run_sign_command) == 0, "help: sign --help");
+  check(run({"verify", "--help"}, pi::cli::run_sign_command) == 0, "help: verify --help");
 }
 
 } // namespace
@@ -831,6 +854,7 @@ int main() {
   test_file_args_expand();
   test_tool_filter();
   test_help();
+  test_subcommand_help();
   test_migrate();
   test_sign_cli();
   test_doctor();

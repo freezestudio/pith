@@ -56,6 +56,7 @@ pith plugin keygen/sign/trust
 pith sign <file> --key <key.json> # 发布产物 Ed25519 签名
 pith verify <file> --sig <sig.json> --key <key.json|pub>
 pith auth / mcp / migrate / plugin
+pith <command> --help              # 每个子命令都支持 --help / -h
 ```
 
 `pith doctor` 只做本地检查，不发起网络请求、不修改文件；`--strict` 在有 error
@@ -128,7 +129,7 @@ pith auth / mcp / migrate / plugin
 | `--no-inherit-pi-resources` | 关闭 settings 中的 `inheritPiResources` |
 | `--list-sessions` | 列出当前目录的会话文件 |
 | `--selftest` | 内部冒烟（SSE / UTF-8 / stdexec） |
-| `-h, --help` / `--version` | 帮助 / 版本 |
+| `-h, --help` / `-v, --version` | 帮助 / 版本 |
 
 ### 会话恢复语义
 

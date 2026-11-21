@@ -14,6 +14,7 @@
 #include "tui/terminal_image.hpp"
 #include "base/image.hpp"
 #include "base/utf8.hpp"
+#include "base/version.hpp"
 
 #include <fcntl.h>
 #include <poll.h>
@@ -210,7 +211,7 @@ bool App::handle_slash_command(const std::string& command) {
   }
 
   if (command == "/changelog") {
-    emit_line(paint("pith 0.1.0", c_accent()));
+    emit_line(paint("pith " PITH_VERSION, c_accent()));
     emit_line(paint("  \u00b7 TUI: 多行编辑、bracketed paste、CSI-u/modifyOtherKeys", c_dim()));
     emit_line(paint("  \u00b7 队列: steering/follow-up/dequeue、逐条消费", c_dim()));
     emit_line(paint("  \u00b7 输出: 全局工具折叠、thinking 隐藏、滚动条、工具块点击", c_dim()));
@@ -230,7 +231,7 @@ bool App::handle_slash_command(const std::string& command) {
       return true;
     }
     out << "# pith bug report\n\n";
-    out << "- version: 0.1.0\n";
+    out << "- version: " PITH_VERSION "\n";
     out << "- generated: " << local_timestamp() << "\n";
     out << "- cwd: " << cwd_.native() << "\n";
     out << "- provider: " << runtime_.model.provider << "\n";
