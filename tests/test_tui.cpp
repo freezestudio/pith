@@ -882,6 +882,7 @@ void test_format() {
   info.provider = "deepseek";
   info.model = "deepseek-flash";
   info.thinking = "high";
+  info.git_branch = "feature/status";
   const std::string line = format_status_line(info, 110);
   check(line.find("\u21912.3k") != std::string::npos, "status: input");
   check(line.find("\u219345") != std::string::npos, "status: output");
@@ -892,7 +893,21 @@ void test_format() {
   check(line.find("$0.001") != std::string::npos, "status: cost");
   check(line.find("(auto)") != std::string::npos, "status: auto compact");
   check(line.find("\u21b32") != std::string::npos, "status: queued count");
-  check(line.find("(deepseek) deepseek-flash \u2022 high") != std::string::npos, "status: model");
+  check(line.find("(deepseek) deepseek-flash \u2022 high \u2022 feature/status") !=
+            std::string::npos,
+        "status: git branch");
+  check(line.find("\x1b[") == std::string::npos, "status: 默认不着色");
+
+  StatusInfo warning = info;
+  warning.context_tokens = 600'000;
+  check(format_status_line(warning, 110, "\x1b[33m", "\x1b[31m").find("\x1b[33m") !=
+            std::string::npos,
+        "status: context warning 颜色");
+  warning.context_tokens = 800'000;
+  const std::string error_line = format_status_line(warning, 110, "\x1b[33m", "\x1b[31m");
+  check(error_line.find("\x1b[31m") != std::string::npos, "status: context error 颜色");
+  check(pi::tui::strip_ansi(error_line).find("80.0%/1M") != std::string::npos,
+        "status: 着色不影响文本");
 
   StatusInfo sandboxed = info;
   sandboxed.sandbox = "workspace";
@@ -1210,6 +1225,37 @@ void test_plugin_panel() {
   check(native_error && warning_error, "panel: native 未签名与清单错误");
 }
 
+void test_git_branch() {
+  namespace fs = std::filesystem;
+  const fs::path base =
+      fs::temp_directory_path() /
+      ("pith-git-branch-" + pi::session::generate_entry_id());
+  const auto write = [](const fs::path& path, std::string_view text) {
+    fs::create_directories(path.parent_path());
+    std::ofstream out(path, std::ios::binary | std::ios::trunc);
+    out.write(text.data(), static_cast<std::streamsize>(text.size()));
+  };
+
+  write(base / "repo" / ".git" / "HEAD", "ref: refs/heads/feature/status\n");
+  fs::create_directories(base / "repo" / "src");
+  check(pi::tui::detect_git_branch(base / "repo" / "src") == "feature/status",
+        "git: 从子目录找到分支");
+
+  write(base / "repo" / ".git" / "HEAD",
+        "0123456789abcdef0123456789abcdef01234567\n");
+  check(pi::tui::detect_git_branch(base / "repo") == "0123456", "git: detached 短 hash");
+
+  write(base / "wt" / ".git-worktrees" / "wt" / "HEAD", "ref: refs/heads/worktree\n");
+  write(base / "wt" / ".git", "gitdir: .git-worktrees/wt\n");
+  check(pi::tui::detect_git_branch(base / "wt") == "worktree", "git: worktree .git 文件");
+
+  fs::create_directories(base / "plain");
+  check(pi::tui::detect_git_branch(base / "plain").empty(), "git: 非仓库返回空");
+
+  std::error_code ec;
+  fs::remove_all(base, ec);
+}
+
 int main() {
   test_plugin_panel();
   test_picker_manager();
@@ -1235,6 +1281,7 @@ int main() {
   test_completion();
   test_file_index();
   test_format();
+  test_git_branch();
   test_component_tree();
   test_search();
 

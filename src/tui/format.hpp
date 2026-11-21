@@ -7,6 +7,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -31,13 +32,21 @@ struct StatusInfo {
   std::string thinking;
   // 空表示未启用；workspace 显示在工作区沙箱中。
   std::string sandbox;
+  // 当前 git 分支；detached 时为短 hash，非仓库为空。
+  std::string git_branch;
 };
 
 // 1000 进制，小写 k/M，去掉多余的 .0。
 [[nodiscard]] std::string format_short_count(std::int64_t value);
 
-// 单行状态栏，左侧指标右对齐到 width。
-[[nodiscard]] std::string format_status_line(const StatusInfo& info, std::size_t width);
+// 单行状态栏，左侧指标右对齐到 width。上下文占用 ≥50% 用 warning_color，
+// ≥75% 用 error_color（传入空串表示不着色）。
+[[nodiscard]] std::string format_status_line(const StatusInfo& info, std::size_t width,
+                                             std::string_view warning_color = {},
+                                             std::string_view error_color = {});
+
+// 读取 cwd 所在 git 仓库的当前分支；detached HEAD 返回短 hash，非仓库返回空。
+[[nodiscard]] std::string detect_git_branch(const std::filesystem::path& cwd);
 
 // 原生风格的工具标题：`$ cmd`、`read path`、`grep pattern` 等。
 [[nodiscard]] std::string format_tool_header(std::string_view name, const provider::Json& args);

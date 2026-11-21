@@ -48,7 +48,7 @@ pith @README.md "总结这个项目"
    /thinking  <off|minimal|low|medium|high|xhigh|max> — Set thinking level
   (1/21)
 /path/to/repo
-↑2.3k ↓45 R3.1k CH57.4% $0.000 57.0%/1M (auto)   (deepseek) deepseek-flash • high
+↑2.3k ↓45 R3.1k CH57.4% $0.000 57.0%/1M (auto)   (deepseek) deepseek-flash • high • main
 ```
 
 - 启动时列出已加载的 Context / Skills / Prompts（含 MCP prompts）/ MCP 工具数。
@@ -59,8 +59,10 @@ pith @README.md "总结这个项目"
   与点击内容区回到最新；退出时关闭鼠标并恢复 alt-screen。
 - 状态栏：累计 input/output/cacheRead/cacheWrite token、最近一次请求的 cache 命中率
   （`CHxx.x%`）、目录价成本（`$x.xxx`）、上下文占用比例/窗口、自动压缩、
-  provider / model / thinking；`workspace` 沙箱时右侧追加 `• workspace`。成本来自
-  `usage.cost.total`，包含 compaction / warm usage。
+  provider / model / thinking / git 分支；`workspace` 沙箱时右侧追加
+  `• workspace`。上下文占用 ≥50% 用 warning 色、≥75% 用 error 色。
+  分支在启动时从 `.git/HEAD` 读取（支持 worktree 的 `.git` 文件，detached
+  显示 7 位短 hash）。成本来自 `usage.cost.total`，包含 compaction / warm usage。
 - 用户输入以单空格缩进回显；assistant 文本与 thinking 同样缩进（thinking 为暗色）。
 - 工具调用采用原生 pi 风格：
 

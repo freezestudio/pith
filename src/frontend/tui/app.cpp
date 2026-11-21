@@ -53,6 +53,7 @@ App::App(agent::AgentLoop& loop, session::Session& session, runtime::Runtime& ru
       keybindings_(std::move(keybindings)), open_resume_picker_(open_resume_picker),
       show_startup_(show_startup), session_note_(std::move(session_note)), fullscreen_(fullscreen) {
   color_ = std::getenv("NO_COLOR") == nullptr;
+  git_branch_ = detect_git_branch(cwd_);
   if (const char* stats = std::getenv("PITH_TUI_STATS");
       stats != nullptr && *stats != '\0' && *stats != '0') {
     tui_stats_ = true;
@@ -149,11 +150,12 @@ StatusInfo App::status_info() const {
   info.model = model_;
   info.thinking = loop_.options().thinking ? loop_.options().thinking_level : "off";
   info.sandbox = loop_.options().sandbox.workspace_only ? "workspace" : std::string{};
+  info.git_branch = git_branch_;
   return info;
 }
 
 std::string App::status_line() const {
-  return format_status_line(status_info(), usable_width());
+  return format_status_line(status_info(), usable_width(), theme_.warning, theme_.error);
 }
 
 void App::enable_keyboard_protocol(bool enable) {

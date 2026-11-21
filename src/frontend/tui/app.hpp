@@ -167,6 +167,8 @@ private:
   context::Resources resources_;
   std::string model_;
   std::filesystem::path cwd_;
+  // 启动时读取一次；状态栏每帧复用，避免反复访问磁盘。
+  std::string git_branch_;
   std::string initial_prompt_;
   std::vector<provider::Json> pending_images_;
   Theme theme_;

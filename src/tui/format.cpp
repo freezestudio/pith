@@ -3,8 +3,11 @@
 #include "base/utf8.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
 #include <string>
 
 namespace pi::tui {
@@ -34,26 +37,64 @@ std::string clip_codepoints(std::string_view text, std::size_t max_chars) {
   return std::string{text};
 }
 
+// 跳过 CSI/ESC 序列，返回序列字节数（至少 1）。
+std::size_t ansi_sequence_length(std::string_view text, std::size_t offset) {
+  if (offset + 1 >= text.size()) {
+    return 1;
+  }
+  if (text[offset + 1] != '[') {
+    return 2;
+  }
+  std::size_t i = offset + 2;
+  while (i < text.size() && !(text[i] >= '@' && text[i] <= '~')) {
+    ++i;
+  }
+  return i < text.size() ? i - offset + 1 : text.size() - offset;
+}
+
 std::size_t width_of(std::string_view text) {
-  return pi::utf8::display_width(text);
+  std::size_t width = 0;
+  std::size_t offset = 0;
+  while (offset < text.size()) {
+    if (text[offset] == '\x1b') {
+      offset += ansi_sequence_length(text, offset);
+      continue;
+    }
+    const auto decoded = pi::utf8::decode(text, offset);
+    width += static_cast<std::size_t>(pi::utf8::codepoint_width(decoded.codepoint));
+    offset += decoded.length;
+  }
+  return width;
 }
 
 std::string crop_to_width(std::string_view text, std::size_t max_width) {
   if (max_width == 0) {
     return {};
   }
+  std::string out;
   std::size_t width = 0;
   std::size_t offset = 0;
   while (offset < text.size()) {
+    if (text[offset] == '\x1b') {
+      const std::size_t length = ansi_sequence_length(text, offset);
+      out.append(text.substr(offset, length));
+      offset += length;
+      continue;
+    }
     const auto decoded = pi::utf8::decode(text, offset);
     const std::size_t cell = static_cast<std::size_t>(pi::utf8::codepoint_width(decoded.codepoint));
     if (width + cell > max_width) {
-      return std::string{text.substr(0, offset)} + "\u2026";
+      out += "\u2026";
+      if (out.find('\x1b') != std::string::npos) {
+        out += "\x1b[0m";
+      }
+      return out;
     }
+    out.append(text.substr(offset, decoded.length));
     width += cell;
     offset += decoded.length;
   }
-  return std::string{text};
+  return out;
 }
 
 std::string trim_fraction(std::string text) {
@@ -77,13 +118,16 @@ std::string trim_fraction(std::string text) {
   return text;
 }
 
-std::string percent_text(std::int64_t tokens, std::int64_t window) {
+double percent_value(std::int64_t tokens, std::int64_t window) {
   if (window <= 0) {
-    return "0.0";
+    return 0.0;
   }
+  return static_cast<double>(tokens) * 100.0 / static_cast<double>(window);
+}
+
+std::string percent_text(std::int64_t tokens, std::int64_t window) {
   char buffer[32];
-  std::snprintf(buffer, sizeof(buffer), "%.1f",
-                static_cast<double>(tokens) * 100.0 / static_cast<double>(window));
+  std::snprintf(buffer, sizeof(buffer), "%.1f", percent_value(tokens, window));
   return buffer;
 }
 
@@ -106,7 +150,9 @@ std::string format_short_count(std::int64_t value) {
   return negative ? "-" + text : text;
 }
 
-std::string format_status_line(const StatusInfo& info, std::size_t width) {
+std::string format_status_line(const StatusInfo& info, std::size_t width,
+                               std::string_view warning_color,
+                               std::string_view error_color) {
   std::string left = "\u2191" + format_short_count(info.input_tokens) + " \u2193" +
                      format_short_count(info.output_tokens);
   if (info.cache_read_tokens > 0) {
@@ -123,8 +169,15 @@ std::string format_status_line(const StatusInfo& info, std::size_t width) {
   char cost[32];
   std::snprintf(cost, sizeof(cost), " $%.3f", info.cost);
   left += cost;
-  left += " " + percent_text(info.context_tokens, info.context_window) + "%/" +
-          format_short_count(info.context_window);
+  const double context_percent = percent_value(info.context_tokens, info.context_window);
+  std::string context = percent_text(info.context_tokens, info.context_window) + "%/" +
+                        format_short_count(info.context_window);
+  if (context_percent >= 75.0 && !error_color.empty()) {
+    context = std::string{error_color} + context + "\x1b[0m";
+  } else if (context_percent >= 50.0 && !warning_color.empty()) {
+    context = std::string{warning_color} + context + "\x1b[0m";
+  }
+  left += " " + context;
   if (info.auto_compaction) {
     left += " (auto)";
   }
@@ -139,6 +192,9 @@ std::string format_status_line(const StatusInfo& info, std::size_t width) {
   right += info.model;
   if (!info.thinking.empty()) {
     right += " \u2022 " + info.thinking;
+  }
+  if (!info.git_branch.empty()) {
+    right += " \u2022 " + info.git_branch;
   }
   if (!info.sandbox.empty()) {
     right += " \u2022 " + info.sandbox;
@@ -312,6 +368,67 @@ std::vector<std::string> format_indented_lines(std::string_view text) {
     out.push_back(" ");
   }
   return out;
+}
+
+namespace {
+
+std::string read_git_head(const std::filesystem::path& head) {
+  std::ifstream in(head);
+  if (!in) {
+    return {};
+  }
+  std::string line;
+  std::getline(in, line);
+  if (line.starts_with("ref: ")) {
+    std::string ref = line.substr(5);
+    constexpr std::string_view kHeads = "refs/heads/";
+    if (ref.starts_with(kHeads)) {
+      ref.erase(0, kHeads.size());
+    }
+    return ref;
+  }
+  // detached HEAD：显示 7 位短 hash。
+  if (line.size() >= 7 &&
+      std::all_of(line.begin(), line.begin() + 7, [](unsigned char c) {
+        return std::isxdigit(c) != 0;
+      })) {
+    return line.substr(0, 7);
+  }
+  return {};
+}
+
+} // namespace
+
+std::string detect_git_branch(const std::filesystem::path& cwd) {
+  std::error_code ec;
+  std::filesystem::path dir = cwd.empty() ? std::filesystem::current_path(ec) : cwd;
+  if (ec || dir.empty()) {
+    return {};
+  }
+  for (;;) {
+    const auto dotgit = dir / ".git";
+    if (std::filesystem::is_directory(dotgit, ec) && !ec) {
+      return read_git_head(dotgit / "HEAD");
+    }
+    if (std::filesystem::is_regular_file(dotgit, ec) && !ec) {
+      // worktree / submodule：.git 文件内容为 "gitdir: <path>"。
+      std::ifstream in(dotgit);
+      std::string line;
+      if (std::getline(in, line) && line.starts_with("gitdir: ")) {
+        std::filesystem::path gitdir = line.substr(8);
+        if (gitdir.is_relative()) {
+          gitdir = dir / gitdir;
+        }
+        return read_git_head(gitdir / "HEAD");
+      }
+      return {};
+    }
+    const auto parent = dir.parent_path();
+    if (parent.empty() || parent == dir) {
+      return {};
+    }
+    dir = parent;
+  }
 }
 
 } // namespace pi::tui
