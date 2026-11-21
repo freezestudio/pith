@@ -70,7 +70,7 @@ scripts/gen_models.py --pi-data <pi-ai/dist/providers/data>
 - 模型字段：`id`、`name`、`api`、`baseUrl`、`reasoning`、`contextWindow`、`maxTokens`、
   `input`（text/image）、`cost`（含 `tiers`）、`promptCache`、`thinkingLevelMap`、
   `compat`、`samplingParams`、`samplingParamsByThinkingLevel`、
-  `inputLimits.maxRequestBytes`、`headers`。
+  `inputLimits.maxRequestBytes`、`inputLimits.images.resize`、`headers`。
 - provider 级 `modelOverrides`：按模型 ID 修改内置/已有模型的元数据，不替换 `models`
   列表；对象字段（`cost`/`promptCache`/`thinkingLevelMap`/`compat`）按字段合并，
   其他字段整体替换，未知 ID 忽略。
@@ -87,6 +87,12 @@ scripts/gen_models.py --pi-data <pi-ai/dist/providers/data>
 - `samplingParams` 合并进 OpenAI 兼容请求体（最后写入，覆盖同名基础字段）；
   `samplingParamsByThinkingLevel` 按用户级别再覆盖一层。
 - `inputLimits.maxRequestBytes` 限制序列化后的请求体大小，超限按 bad-request 处理。
+- `inputLimits.images.resize`（`maxWidth` / `maxHeight` / `maxBytes` /
+  `jpegQuality`）在请求前缩放图片块，规则与 pi 的 image-resize-worker 一致：
+  超宽高先等比缩到上限；优先 PNG，其次 JPEG（quality、85、70、55、40）；
+  `maxBytes` 指 base64 编码后的长度；仍超限则按 0.75 逐级缩小；只修改请求
+  副本，会话里保留原图。需要构建时找到 libpng 与 libjpeg（`PITH_HAS_IMAGE_CODECS`）；
+  缺失时跳过缩放，构建与其它功能不受影响。GIF/WebP 与 EXIF 方向暂不处理。
 - 未知字段忽略；不支持的 api 模型不进入注册表。
 
 ### 虚拟模型（别名）
@@ -288,9 +294,9 @@ ctest --test-dir build --output-on-failure
 
 ## 五、限制
 
-- 浏览器 PKCE OAuth、更多专用 provider API、虚拟模型/别名、provider composer 未实现。
-- 更完整的 `compat`（store / usage streaming / tool history 等）与
-  `inputLimits.images.resize` 未实现。
+- 更多专用 provider API、provider composer 未实现。
+- 更完整的 `compat`（store / usage streaming / tool history 等）未实现。
+- 图片缩放只覆盖 PNG/JPEG，且依赖可选的 libpng/libjpeg；GIF/WebP 与 EXIF 方向未处理。
 - 已有 `--models` 循环（TUI Ctrl+P）与 `/model`/RPC `set_model` 热切换。
 - skills/templates 不跟随 Pi packages；没有 `/reload`。
 - 项目 `.pith` 资源（`--inherit-pi-resources` 时可只读继承 `.pi`）已接入 trust 门控。

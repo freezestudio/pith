@@ -7,6 +7,8 @@
 
 #include "provider/types.hpp"
 
+#include "base/image_resize.hpp"
+
 #include <cstdint>
 #include <filesystem>
 #include <optional>
@@ -55,6 +57,8 @@ struct ModelInfo {
   Json sampling_params_by_thinking_level = Json::object();
   // inputLimits.maxRequestBytes；0 表示不限制。
   std::int64_t max_request_bytes = 0;
+  // inputLimits.images.resize；未配置时 active() 为 false。
+  base::ImageResizeLimits image_resize;
   // 额外请求头（"Name: value"），provider 与 model 级合并。
   std::vector<std::string> headers;
   // authHeader：用 Authorization: Bearer 发送 API key（Anthropic 等）。

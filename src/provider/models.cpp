@@ -362,6 +362,20 @@ ModelInfo model_from_json(const Json& value, const std::string& provider,
   }
   if (const auto limits = value.find("inputLimits"); limits != value.end() && limits->is_object()) {
     model.max_request_bytes = number_or(*limits, "maxRequestBytes", model.max_request_bytes);
+    if (const auto images = limits->find("images");
+        images != limits->end() && images->is_object()) {
+      if (const auto resize = images->find("resize");
+          resize != images->end() && resize->is_object()) {
+        model.image_resize.max_width =
+            number_or(*resize, "maxWidth", model.image_resize.max_width);
+        model.image_resize.max_height =
+            number_or(*resize, "maxHeight", model.image_resize.max_height);
+        model.image_resize.max_bytes =
+            number_or(*resize, "maxBytes", model.image_resize.max_bytes);
+        model.image_resize.jpeg_quality = static_cast<int>(
+            number_or(*resize, "jpegQuality", model.image_resize.jpeg_quality));
+      }
+    }
   }
   if (!is_supported_api(model.api)) {
     warnings.push_back("models.json: 跳过 " + provider + "/" + model.id +
@@ -450,6 +464,20 @@ void apply_model_override(ModelInfo& model, const Json& value) {
   }
   if (const auto limits = value.find("inputLimits"); limits != value.end() && limits->is_object()) {
     model.max_request_bytes = number_or(*limits, "maxRequestBytes", model.max_request_bytes);
+    if (const auto images = limits->find("images");
+        images != limits->end() && images->is_object()) {
+      if (const auto resize = images->find("resize");
+          resize != images->end() && resize->is_object()) {
+        model.image_resize.max_width =
+            number_or(*resize, "maxWidth", model.image_resize.max_width);
+        model.image_resize.max_height =
+            number_or(*resize, "maxHeight", model.image_resize.max_height);
+        model.image_resize.max_bytes =
+            number_or(*resize, "maxBytes", model.image_resize.max_bytes);
+        model.image_resize.jpeg_quality = static_cast<int>(
+            number_or(*resize, "jpegQuality", model.image_resize.jpeg_quality));
+      }
+    }
   }
   if (const auto headers = value.find("headers"); headers != value.end()) {
     model.headers = merge_headers(std::move(model.headers), parse_headers(*headers));

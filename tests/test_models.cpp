@@ -89,7 +89,9 @@ void test_models() {
             },
             "samplingParams": {"temperature": 0.2, "top_p": 0.9},
             "samplingParamsByThinkingLevel": {"high": {"temperature": 0.7}},
-            "inputLimits": {"maxRequestBytes": 123456},
+            "inputLimits": {"maxRequestBytes": 123456,
+                            "images": {"resize": {"maxWidth": 2000, "maxHeight": 1000,
+                                                  "maxBytes": 4000000, "jpegQuality": 75}}},
             "headers": {"X-Model": "model-value", "X-Provider": "model-override"}
           }
         ]
@@ -178,6 +180,12 @@ void test_models() {
               0.7,
           "models: samplingParamsByThinkingLevel");
     check(ollama.model->max_request_bytes == 123456, "models: inputLimits maxRequestBytes");
+    check(ollama.model->image_resize.active(), "models: inputLimits images.resize");
+    check(ollama.model->image_resize.max_width == 2000 &&
+              ollama.model->image_resize.max_height == 1000 &&
+              ollama.model->image_resize.max_bytes == 4000000 &&
+              ollama.model->image_resize.jpeg_quality == 75,
+          "models: inputLimits images.resize 字段");
     check(ollama.model->bearer_auth, "models: authHeader");
     bool provider_header = false;
     bool model_header = false;
@@ -343,6 +351,8 @@ void test_catalog() {
   check(flash.model != nullptr && flash.model->thinking_level_map.contains("minimal") &&
             !flash.model->thinking_level_map.at("minimal").has_value(),
         "catalog: deepseek thinkingLevelMap");
+  check(flash.model != nullptr && flash.model->image_resize.active(),
+        "catalog: deepseek image resize");
 
   const auto openrouter = registry.resolve("openrouter/anthropic/claude-sonnet-4.5", "");
   check(openrouter.model != nullptr && openrouter.model->provider == "openrouter",

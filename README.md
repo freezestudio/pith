@@ -44,6 +44,7 @@ pi（https://pi.dev）核心功能的 C++ 移植版。可执行文件名为 `pit
 | libcurl | 8.x | 系统 `libcurl4-openssl-dev` |
 | nlohmann/json | 3.11+ | 系统 `nlohmann-json3-dev` |
 | stdexec | commit `8b2019b` | FetchContent 或本地目录 |
+| libpng + libjpeg（可选） | 1.6+ / 8+ | 系统开发包；启用图片缩放 |
 
 ## 默认目录
 

@@ -1,5 +1,8 @@
 #include "agent/loop.hpp"
 
+#include "base/base64.hpp"
+#include "base/image_resize.hpp"
+
 #include <algorithm>
 #include <cctype>
 #include <chrono>
@@ -13,6 +16,43 @@
 namespace pi::agent {
 
 namespace {
+
+// 按模型 inputLimits.images.resize 缩放请求里的图片块。
+// 只修改本次请求的副本，会话里保留原图。
+void resize_request_images(std::vector<Json>& messages, const base::ImageResizeLimits& limits) {
+  if (!limits.active() || !base::image_resize_supported()) {
+    return;
+  }
+  for (auto& message : messages) {
+    if (!message.is_object()) {
+      continue;
+    }
+    const auto content = message.find("content");
+    if (content == message.end() || !content->is_array()) {
+      continue;
+    }
+    for (auto& block : *content) {
+      if (!block.is_object() || block.value("type", "") != "image") {
+        continue;
+      }
+      const std::string mime = block.value("mimeType", "image/png");
+      const std::string data = block.value("data", "");
+      if (data.empty()) {
+        continue;
+      }
+      const auto bytes = base::base64_decode(data);
+      if (!bytes) {
+        continue;
+      }
+      const auto resized = base::resize_image(*bytes, mime, limits);
+      if (!resized) {
+        continue;
+      }
+      block["mimeType"] = resized->mime;
+      block["data"] = resized->base64;
+    }
+  }
+}
 
 Json make_user_message(const std::string& text, const std::vector<Json>& images = {}) {
   Json content = Json::array();
@@ -497,6 +537,9 @@ RunResult AgentLoop::run_loop(const AgentEventCallback& on_event) {
     provider::ChatRequest request = build_request();
     if (options_.context_hook) {
       options_.context_hook(request.messages);
+    }
+    if (options_.supports_images && options_.image_resize.active()) {
+      resize_request_images(request.messages, options_.image_resize);
     }
     if (options_.before_provider_request) {
       options_.before_provider_request(request);

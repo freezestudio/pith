@@ -5,6 +5,7 @@
 // 前端/RPC/插件只需要这些类型，不需要包含整个 AgentLoop。
 
 #include "agent/permission.hpp"
+#include "base/image_resize.hpp"
 #include "context/cache_warmer.hpp"
 #include "context/compaction.hpp"
 #include "provider/types.hpp"
@@ -91,6 +92,8 @@ struct AgentOptions {
   tool::SandboxConfig sandbox;
   // 当前模型是否支持图片输入。
   bool supports_images = false;
+  // 模型声明的图片缩放限制（inputLimits.images.resize）。
+  base::ImageResizeLimits image_resize;
   // 元数据：当前 provider/model，供 before_provider_request 等钩子使用。
   std::string provider;
   std::string model;

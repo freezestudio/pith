@@ -75,12 +75,26 @@ pith_add_module(pith_base STATIC
     src/base/ed25519.cpp
     src/base/glob.cpp
     src/base/image.cpp
+    src/base/image_resize.cpp
     src/base/sha512.cpp
     src/base/sse.cpp
     src/base/utf8.cpp
   DEPS
     nlohmann_json::nlohmann_json
   STD_PCH)
+
+# 图片缩放（inputLimits.images.resize）：libpng + libjpeg 可选。
+# 缺失时 resize_image 返回 nullopt，构建与运行不受影响。
+find_package(PNG QUIET)
+find_package(JPEG QUIET)
+if(PNG_FOUND AND JPEG_FOUND)
+  target_link_libraries(pith_base PUBLIC PNG::PNG JPEG::JPEG)
+  target_compile_definitions(pith_base PUBLIC PITH_HAS_IMAGE_CODECS=1)
+  message(STATUS "图片缩放: 启用（libpng ${PNG_VERSION_STRING}, libjpeg）")
+else()
+  target_compile_definitions(pith_base PUBLIC PITH_HAS_IMAGE_CODECS=0)
+  message(STATUS "图片缩放: 未启用（需要 libpng 与 libjpeg 开发包）")
+endif()
 
 pith_add_module(pith_async STATIC
   SOURCES

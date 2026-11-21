@@ -916,6 +916,7 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
                                      : agent::ToolExecutionMode::Parallel;
   agent_options.cwd = runtime.cwd;
   agent_options.supports_images = runtime.model.image_input;
+  agent_options.image_resize = runtime.model.image_resize;
   agent_options.provider = runtime.model.provider;
   agent_options.model = runtime.model.id;
   agent_options.cost_rates =
@@ -1165,6 +1166,7 @@ Result<provider::ModelInfo> Runtime::switch_model(const std::string& pattern,
   loop_options.effort = thinking.effort;
   loop_options.thinking_level = thinking.level;
   loop_options.supports_images = model.image_input;
+  loop_options.image_resize = model.image_resize;
   loop_options.provider = model.provider;
   loop_options.model = model.id;
   loop_options.cost_rates =

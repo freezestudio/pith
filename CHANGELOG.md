@@ -40,6 +40,9 @@
 - 新增 Anthropic（Claude Pro/Max）浏览器 OAuth：PKCE S256、本地回调服务器
   （端口占用自动回退）、复制码模式（`PITH_OAUTH_PASTE=1`）、token 交换与
   自动刷新；运行时使用 Bearer + Claude Code 身份头与 system 块。
+- 新增 `inputLimits.images.resize`：请求前按模型限制缩放图片块（PNG/JPEG，
+  maxWidth/maxHeight/maxBytes/jpegQuality，逐级 0.75 缩小），会话保留原图；
+  libpng/libjpeg 为可选构建依赖，缺失时自动跳过缩放。
 
 ## 0.1.11 — 2026-11-20
 

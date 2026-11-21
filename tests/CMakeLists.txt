@@ -63,6 +63,10 @@ add_executable(test_models test_models.cpp)
 target_link_libraries(test_models PRIVATE pi_core)
 add_test(NAME models COMMAND test_models)
 
+add_executable(test_image test_image.cpp)
+target_link_libraries(test_image PRIVATE pi_core)
+add_test(NAME image COMMAND test_image)
+
 add_executable(test_resources test_resources.cpp)
 target_link_libraries(test_resources PRIVATE pi_core)
 add_test(NAME resources COMMAND test_resources)
