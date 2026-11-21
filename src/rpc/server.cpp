@@ -272,6 +272,33 @@ void Server::cmd_prompt(const Json& command, const std::string& id) {
     return;
   }
 
+  // 插件命令：/name args 先交给插件执行；返回 prompt 时再走正常 prompt 流程。
+  if (plugin_control_.execute_command && !message.empty() && message.front() == '/') {
+    const std::size_t space = message.find_first_of(" \t");
+    const std::string name =
+        message.substr(1, space == std::string::npos ? std::string::npos : space - 1);
+    const std::string arguments =
+        space == std::string::npos ? std::string{} : message.substr(space + 1);
+    std::optional<agent::Json> result;
+    try {
+      result = plugin_control_.execute_command(name, arguments);
+    } catch (const std::exception& e) {
+      respond_error(id, "prompt", e.what());
+      return;
+    }
+    if (result) {
+      if (const auto prompt = result->find("prompt");
+          prompt != result->end() && prompt->is_string()) {
+        message = prompt->get<std::string>();
+      } else {
+        const std::string notice =
+            result->value("message", "plugin command handled: " + name);
+        respond(id, "prompt", Json{{"disposition", "handled"}, {"message", notice}});
+        return;
+      }
+    }
+  }
+
   message = expand_message(std::move(message), resources_, error);
   if (!error.empty()) {
     respond_error(id, "prompt", error);
@@ -1121,6 +1148,11 @@ void Server::cmd_get_commands(const std::string& id) {
                                                 {"source", "local"},
                                                 {"scope", "user"},
                                                 {"origin", "top-level"}}}});
+  }
+  if (plugin_control_.commands) {
+    for (auto& command : plugin_control_.commands()) {
+      commands.push_back(std::move(command));
+    }
   }
   for (const auto& prompt : resources_.mcp_prompts) {
     commands.push_back(Json{{"name", prompt.command},

@@ -145,6 +145,35 @@ void App::submit() {
     return;
   }
 
+  // 插件命令：/name args → plugin 的 command/execute。
+  if (!command.empty() && command.front() == '/' && runtime_.plugins) {
+    const std::size_t space = command.find_first_of(" \t");
+    const std::string name =
+        command.substr(1, space == std::string::npos ? std::string::npos : space - 1);
+    const std::string arguments =
+        space == std::string::npos ? std::string{} : trim_copy(command.substr(space + 1));
+    if (runtime_.plugins->has_command(name)) {
+      auto result = runtime_.plugins->execute_command(name, arguments);
+      if (!result.error.empty()) {
+        emit_line(paint("\u2717 " + result.error, c_error()));
+        command_handled = true;
+        return;
+      }
+      if (const auto prompt = result.result.find("prompt");
+          prompt != result.result.end() && prompt->is_string() &&
+          !prompt->get<std::string>().empty()) {
+        text = prompt->get<std::string>();
+      } else {
+        if (const auto message = result.result.find("message");
+            message != result.result.end() && message->is_string()) {
+          emit_line(paint(message->get<std::string>(), c_dim()));
+        }
+        command_handled = true;
+        return;
+      }
+    }
+  }
+
   auto expanded = context::expand_input(text, resources_);
   if (!expanded) {
     emit_line(paint("\u2717 " + expanded.error().message, c_error()));

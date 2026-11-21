@@ -56,6 +56,10 @@ struct SessionControl {
 struct PluginControl {
   // 返回插件状态快照（plugins/hooks/droppedEvents）。
   std::function<agent::Json()> snapshot;
+  // 插件命令列表与执行（/name）。
+  std::function<agent::Json()> commands;
+  std::function<std::optional<agent::Json>(std::string_view name, std::string_view arguments)>
+      execute_command;
 };
 
 struct Meta {

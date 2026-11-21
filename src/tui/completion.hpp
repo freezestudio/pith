@@ -38,7 +38,8 @@ struct CompletionState {
 // 根据光标前的 token 生成补全；无补全时返回 nullopt。
 [[nodiscard]] std::optional<CompletionState>
 detect_completion(std::string_view text, std::size_t cursor, const context::Resources& resources,
-                  const std::vector<std::string>& file_index);
+                  const std::vector<std::string>& file_index,
+                  const std::vector<CompletionItem>& extra_commands = {});
 
 // 用选中项替换 token；返回新文本并写回新光标。
 [[nodiscard]] std::string apply_completion(const std::string& text, std::size_t cursor,

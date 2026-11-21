@@ -264,7 +264,8 @@ std::vector<std::string> build_file_index(const std::filesystem::path& cwd,
 
 std::optional<CompletionState> detect_completion(std::string_view text, std::size_t cursor,
                                                  const context::Resources& resources,
-                                                 const std::vector<std::string>& file_index) {
+                                                 const std::vector<std::string>& file_index,
+                                                 const std::vector<CompletionItem>& extra_commands) {
   if (cursor == 0 || cursor > text.size()) {
     return std::nullopt;
   }
@@ -284,6 +285,7 @@ std::optional<CompletionState> detect_completion(std::string_view text, std::siz
     state.is_file = false;
     state.query = std::string{token.substr(1)};
     std::vector<CompletionItem> all = builtin_commands();
+    all.insert(all.end(), extra_commands.begin(), extra_commands.end());
     for (const auto& tmpl : resources.templates) {
       CompletionItem item;
       item.value = "/" + tmpl.name;

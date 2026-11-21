@@ -568,6 +568,74 @@ SessionEventResult Manager::intercept_session_event(std::string_view event, cons
   return result;
 }
 
+std::vector<PluginCommandSpec> Manager::commands() const {
+  std::vector<PluginCommandSpec> out;
+  for (const auto& process : processes_) {
+    for (const auto& command : process->manifest().commands) {
+      const bool exists = std::any_of(out.begin(), out.end(),
+                                      [&](const PluginCommandSpec& item) {
+                                        return item.name == command.name;
+                                      });
+      if (!exists) {
+        out.push_back(command);
+      }
+    }
+  }
+  return out;
+}
+
+bool Manager::has_command(std::string_view name) const {
+  for (const auto& process : processes_) {
+    for (const auto& command : process->manifest().commands) {
+      if (command.name == name) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+Manager::CommandResult Manager::execute_command(std::string_view name,
+                                                std::string_view arguments) {
+  for (const auto& process : processes_) {
+    const bool owns = std::any_of(
+        process->manifest().commands.begin(), process->manifest().commands.end(),
+        [&](const PluginCommandSpec& command) { return command.name == name; });
+    if (!owns) {
+      continue;
+    }
+    CommandResult out;
+    out.found = true;
+    auto response = process->request(
+        "command/execute",
+        Json{{"name", std::string{name}}, {"arguments", std::string{arguments}}}, 60000);
+    if (!response) {
+      out.error = response.error().message;
+    } else if (response->is_object()) {
+      out.result = std::move(*response);
+    } else {
+      out.result = Json{{"message", response->dump()}};
+    }
+    return out;
+  }
+  return {};
+}
+
+std::vector<PluginKeySpec> Manager::keybindings() const {
+  std::vector<PluginKeySpec> out;
+  for (const auto& process : processes_) {
+    for (const auto& binding : process->manifest().keybindings) {
+      const bool exists = std::any_of(out.begin(), out.end(), [&](const PluginKeySpec& item) {
+        return item.key == binding.key;
+      });
+      if (!exists) {
+        out.push_back(binding);
+      }
+    }
+  }
+  return out;
+}
+
 bool Manager::has_event_plugins() const noexcept {
   for (const auto& process : processes_) {
     if (has_capability(process->manifest(), "event")) {

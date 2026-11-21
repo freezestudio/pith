@@ -41,6 +41,9 @@ public:
   // 解析单个绑定字符串；不支持时返回空。
   [[nodiscard]] static std::string parse_binding(std::string_view text);
 
+  // 注册一个 action → 已规范化的按键 id（用于插件快捷键）。
+  void bind(std::string action, std::string key_id);
+
   [[nodiscard]] const std::vector<std::string>& keys_for(std::string_view action) const;
 
   // 当前生效的绑定（按 action 排序），用于 /hotkeys 与诊断。

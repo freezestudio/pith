@@ -43,6 +43,10 @@ int main() {
     response["id"] = id;
     if (method == "initialize") {
       response["result"] = pi::Json{{"name", "fake-plugin"}, {"apiVersion", 1}};
+    } else if (method == "command/execute") {
+      const auto params = message.value("params", pi::Json::object());
+      const std::string arguments = params.value("arguments", "");
+      response["result"] = pi::Json{{"prompt", "plugin prompt: " + arguments}};
     } else if (method == "tool_call") {
       const auto params = message.value("params", pi::Json::object());
       const std::string tool = params.value("tool", "");

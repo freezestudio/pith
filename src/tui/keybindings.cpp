@@ -480,6 +480,12 @@ void Keybindings::merge_missing(const Keybindings& fallback) {
   }
 }
 
+void Keybindings::bind(std::string action, std::string key_id) {
+  if (!action.empty() && !key_id.empty()) {
+    bindings_[std::move(action)] = {std::move(key_id)};
+  }
+}
+
 bool Keybindings::matches(std::string_view action, const Key& key) const {
   const std::string id = key_id(key);
   if (id.empty()) {

@@ -58,7 +58,17 @@ void App::refresh_completion() {
     file_index_ = build_file_index(cwd_);
     file_index_ready_ = true;
   }
-  auto state = detect_completion(text, cursor, resources_, file_index_);
+  std::vector<CompletionItem> plugin_commands;
+  if (runtime_.plugins) {
+    for (const auto& command : runtime_.plugins->commands()) {
+      plugin_commands.push_back(CompletionItem{
+          "/" + command.name, "/" + command.name,
+          (command.argument_hint.empty() ? std::string{} : command.argument_hint + " — ") +
+              command.description + " [plugin]",
+          false});
+    }
+  }
+  auto state = detect_completion(text, cursor, resources_, file_index_, plugin_commands);
   if (!state) {
     pickers_.completion = CompletionState{};
     return;

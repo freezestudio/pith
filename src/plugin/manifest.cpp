@@ -71,6 +71,41 @@ Result<PluginManifest> load_manifest(const std::filesystem::path& path) {
       }
     }
   }
+  if (root->contains("commands") && (*root)["commands"].is_array()) {
+    for (const auto& command : (*root)["commands"]) {
+      if (!command.is_object()) {
+        continue;
+      }
+      PluginCommandSpec spec;
+      spec.name = command.value("name", "");
+      spec.description = command.value("description", "");
+      spec.argument_hint = command.value("argumentHint", "");
+      if (!spec.name.empty()) {
+        manifest.commands.push_back(std::move(spec));
+      }
+    }
+  }
+  if (root->contains("keybindings")) {
+    const auto& bindings = (*root)["keybindings"];
+    if (bindings.is_object()) {
+      for (const auto& [key, value] : bindings.items()) {
+        if (value.is_string()) {
+          manifest.keybindings.push_back(PluginKeySpec{key, value.get<std::string>()});
+        }
+      }
+    } else if (bindings.is_array()) {
+      for (const auto& binding : bindings) {
+        if (!binding.is_object()) {
+          continue;
+        }
+        const std::string key = binding.value("key", "");
+        const std::string command = binding.value("command", "");
+        if (!key.empty() && !command.empty()) {
+          manifest.keybindings.push_back(PluginKeySpec{key, command});
+        }
+      }
+    }
+  }
   if (root->contains("tools") && (*root)["tools"].is_array()) {
     for (const auto& tool : (*root)["tools"]) {
       if (!tool.is_object()) {
@@ -93,12 +128,26 @@ Result<PluginManifest> load_manifest(const std::filesystem::path& path) {
     return fail(path.native() + ": 不支持的插件 apiVersion " +
                 std::to_string(manifest.api_version));
   }
-  if (manifest.command.empty() && manifest.library.empty() && manifest.tools.empty()) {
-    return fail(path.native() + ": 插件必须提供 command、library 或 tools");
+  if (manifest.command.empty() && manifest.library.empty() && manifest.tools.empty() &&
+      manifest.commands.empty()) {
+    return fail(path.native() + ": 插件必须提供 command、library、tools 或 commands");
   }
   for (const auto& tool : manifest.tools) {
     if (tool.name.empty()) {
       return fail(path.native() + ": 插件工具缺少 name");
+    }
+  }
+  for (const auto& command : manifest.commands) {
+    if (command.name.empty()) {
+      return fail(path.native() + ": 插件命令缺少 name");
+    }
+  }
+  for (const auto& binding : manifest.keybindings) {
+    const bool known = std::any_of(
+        manifest.commands.begin(), manifest.commands.end(),
+        [&](const PluginCommandSpec& command) { return command.name == binding.command; });
+    if (!known) {
+      return fail(path.native() + ": 快捷键 " + binding.key + " 指向未知命令 " + binding.command);
     }
   }
   return manifest;

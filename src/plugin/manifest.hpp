@@ -20,6 +20,17 @@ struct PluginSignature {
   std::string value;
 };
 
+struct PluginCommandSpec {
+  std::string name;
+  std::string description;
+  std::string argument_hint;
+};
+
+struct PluginKeySpec {
+  std::string key;
+  std::string command;
+};
+
 struct PluginToolSpec {
   std::string name;
   std::string description;
@@ -48,6 +59,9 @@ struct PluginManifest {
   // 事件订阅（支持 * 通配）；空表示全部事件。
   std::vector<std::string> events;
   std::vector<PluginToolSpec> tools;
+  // 插件命令（/name）与可选快捷键。
+  std::vector<PluginCommandSpec> commands;
+  std::vector<PluginKeySpec> keybindings;
   std::filesystem::path source;
 };
 

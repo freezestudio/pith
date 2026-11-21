@@ -145,6 +145,30 @@ int run(const config::Options& options) {
 
   PluginControl plugin_control;
   plugin_control.snapshot = [&runtime]() { return runtime->plugin_status(); };
+  plugin_control.commands = [&runtime]() {
+    agent::Json commands = agent::Json::array();
+    if (runtime->plugins) {
+      for (const auto& command : runtime->plugins->commands()) {
+        commands.push_back(agent::Json{{"name", command.name},
+                                       {"description", command.description},
+                                       {"argumentHint", command.argument_hint},
+                                       {"source", "plugin"}});
+      }
+    }
+    return commands;
+  };
+  plugin_control.execute_command = [&runtime](std::string_view name,
+                                             std::string_view arguments)
+      -> std::optional<agent::Json> {
+    if (!runtime->plugins || !runtime->plugins->has_command(name)) {
+      return std::nullopt;
+    }
+    auto result = runtime->plugins->execute_command(name, arguments);
+    if (!result.error.empty()) {
+      throw std::runtime_error(result.error);
+    }
+    return result.result;
+  };
 
   g_active_loop.store(&loop, std::memory_order_relaxed);
   std::signal(SIGINT, on_sigint);

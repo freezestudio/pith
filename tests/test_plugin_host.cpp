@@ -56,6 +56,10 @@ int main() {
                "resources_discover", "model_select", "message_update",
                "thinking_level_select", "tool_execution_update"],
     "sandbox": "workspace",
+    "commands": [
+      {"name": "deploy", "description": "Deploy", "argumentHint": "[env]"}
+    ],
+    "keybindings": {"ctrl-g": "deploy"},
     "tools": [
       {"name": "echo", "description": "Echo", "parameters": {"type": "object"}},
       {"name": "last_event", "description": "Last event", "parameters": {"type": "object"}},
@@ -67,6 +71,15 @@ int main() {
   auto manager = pi::plugin::Manager::start(dir.path, {}, false, {}, true, warnings);
   check(warnings.empty(), "plugin host: 无 warning");
   check(manager->tools().size() == 3, "plugin host: 加载三个工具");
+  check(manager->commands().size() == 1 && manager->commands()[0].name == "deploy",
+        "plugin host: 插件命令");
+  check(manager->has_command("deploy"), "plugin host: has_command");
+  const auto command = manager->execute_command("deploy", "prod");
+  check(command.found && command.result.value("prompt", "") == "plugin prompt: prod",
+        "plugin host: 执行插件命令");
+  check(manager->keybindings().size() == 1 &&
+            manager->keybindings()[0].key == "ctrl-g",
+        "plugin host: 快捷键声明");
   pi::agent::ToolContext context;
   const auto echo = manager->tools()[0]->execute(pi::agent::Json{{"text", "hi"}}, context);
   check(!echo.is_error && echo.text == "echo: hi", "plugin host: 工具调用");

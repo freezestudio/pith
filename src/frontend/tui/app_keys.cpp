@@ -384,6 +384,22 @@ void App::handle_idle_key(const Key& key) {
     return;
   }
 
+  // 插件快捷键：按 manifest 声明的 key 触发对应 /command。
+  if (runtime_.plugins) {
+    for (const auto& command : runtime_.plugins->commands()) {
+      if (!keybindings_.matches("plugin." + command.name, key)) {
+        continue;
+      }
+      const std::string line = "/" + command.name;
+      {
+        std::lock_guard lock(io_);
+        editor_.set_text(line, line.size());
+      }
+      submit();
+      return;
+    }
+  }
+
   // 无 Ctrl/Alt/Meta 的 Char 才作为文本插入；Shift+字符仍插入（大小写在 text 中）。
   if (key.kind == Kind::Char &&
       (key.modifiers & (kModCtrl | kModAlt | kModMeta)) == 0) {

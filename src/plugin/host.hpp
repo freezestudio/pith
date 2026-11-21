@@ -159,6 +159,18 @@ public:
   void set_ui_handler(UiHandler handler);
   // 询问插件是否允许/修改工具参数；无插件返回原参数。
   [[nodiscard]] Result<Json> intercept_tool(std::string_view tool, const Json& arguments);
+
+  // 插件命令：/name 执行插件侧的 command/execute。
+  [[nodiscard]] std::vector<PluginCommandSpec> commands() const;
+  [[nodiscard]] bool has_command(std::string_view name) const;
+  struct CommandResult {
+    bool found = false;
+    Json result = Json::object();
+    std::string error;
+  };
+  [[nodiscard]] CommandResult execute_command(std::string_view name, std::string_view arguments);
+  // 插件声明的快捷键（key 为规范化前的字符串，command 为命令名）。
+  [[nodiscard]] std::vector<PluginKeySpec> keybindings() const;
   // 诊断：设置/清空钩子记录观察者，并读取最近记录（最多 200 条）。
   void set_hook_observer(std::function<void(const PluginHookRecord&)> observer);
   [[nodiscard]] std::vector<PluginHookRecord> recent_hooks() const;

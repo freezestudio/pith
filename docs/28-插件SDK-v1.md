@@ -66,9 +66,29 @@ struct pith_plugin_v1 {
       "description": "Echo text",
       "parameters": {"type": "object", "properties": {"text": {"type": "string"}}}
     }
-  ]
+  ],
+  "commands": [
+    {"name": "deploy", "description": "Deploy a service", "argumentHint": "[env]"}
+  ],
+  "keybindings": {"ctrl-g": "deploy"}
 }
 ```
+
+### 插件命令
+
+清单声明 `commands` 后：
+
+1. TUI 的 `/` 补全与 RPC `get_commands` 会出现该命令（`source: "plugin"`）；
+2. 用户执行 `/deploy prod` 时，宿主向插件发送：
+   ```json
+   {"id": 7, "method": "command/execute",
+    "params": {"name": "deploy", "arguments": "prod"}}
+   ```
+3. 插件返回 `{"prompt": "..."}` 时，宿主把该文本作为新一轮 prompt；
+   返回 `{"message": "..."}` 时只显示提示；两者都没有则视为已处理。
+
+`keybindings` 中的键使用 pith 的按键 id（如 `ctrl+g`、`ctrl+p`），TUI 会把它
+注册为 `plugin.<command>` 动作；按键在空闲时触发对应 `/command`。
 
 ### 签名（Ed25519）
 
@@ -121,7 +141,8 @@ pith plugin list                                       # 显示 signature: valid
 
 - `name` 非空；
 - `apiVersion` 必须为 1；
-- 至少提供 `command`、`library` 或 `tools`；
+- 至少提供 `command`、`library`、`tools` 或 `commands`；
+- `commands` 声明 `/name` 命令；`keybindings` 把按键映射到已声明命令；
 - 每个工具必须有 `name`。
 
 ## 四、进程外协议（v1 规划）

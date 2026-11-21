@@ -57,6 +57,8 @@
   `optional<bool>`，按 `n`/Esc 不再等待到超时。
 - 请求头支持按请求追加（`ChatRequest.extra_headers`），覆盖 OpenAI/Anthropic/
   Responses/Gemini/Azure/Bedrock。
+- 插件命令与快捷键：清单 `commands`/`keybindings`，TUI `/` 补全、`/name` 执行、
+  RPC `get_commands` 与 `prompt` 展开；插件通过 `command/execute` 返回 prompt/message。
 - 新增零依赖 Python RPC SDK（`sdk/python/pith_rpc.py`）：请求/事件/权限回调、
   超时与进程管理，附 fake 对端测试和示例；`scripts/ci.sh` 会跑离线冒烟。
 

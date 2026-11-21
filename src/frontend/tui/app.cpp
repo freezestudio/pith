@@ -281,6 +281,12 @@ App::App(agent::AgentLoop& loop, session::Session& session, runtime::Runtime& ru
     runtime_.plugins->set_ui_handler([this](const provider::Json& request) {
       return handle_plugin_ui_request(request);
     });
+    for (const auto& binding : runtime_.plugins->keybindings()) {
+      const std::string key = Keybindings::parse_binding(binding.key);
+      if (!key.empty()) {
+        keybindings_.bind("plugin." + binding.command, key);
+      }
+    }
   }
 }
 
