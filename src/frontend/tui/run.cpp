@@ -25,7 +25,9 @@ Theme resolve_theme(const config::Options& options, const runtime::Runtime& runt
                                ? options.use_theme
                                : (runtime.settings.theme.empty() ? "dark" : runtime.settings.theme);
 
-  for (const auto& raw : options.theme_paths) {
+  std::vector<std::string> theme_paths = options.theme_paths;
+  theme_paths.insert(theme_paths.end(), runtime.theme_paths.begin(), runtime.theme_paths.end());
+  for (const auto& raw : theme_paths) {
     std::filesystem::path path{raw};
     std::error_code ec;
     if (std::filesystem::is_regular_file(path, ec)) {

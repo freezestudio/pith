@@ -130,6 +130,10 @@ public:
                                                            const Json& payload);
   // provider 请求前置钩子：插件返回的 payload 会合并回请求。
   [[nodiscard]] Json intercept_provider_request(const Json& payload);
+  // context 事件：每次 LLM 请求前修改消息列表（不含 system）。
+  [[nodiscard]] Json intercept_context(const Json& messages);
+  // resources_discover：聚合插件提供的 skill/prompt/theme 路径。
+  [[nodiscard]] Json discover_resources(const Json& payload);
   // 是否有可改写请求的进程外插件；没有时调用方可跳过序列化。
   [[nodiscard]] bool has_event_plugins() const noexcept;
   // 是否有插件订阅指定事件（考虑 manifest events 过滤）。

@@ -171,6 +171,19 @@ const char* agent_event_name(agent::AgentEvent::Kind kind) noexcept {
   return nullptr;
 }
 
+provider::Json model_select_json(const provider::ModelInfo& model) {
+  return provider::Json{
+      {"id", model.id},
+      {"name", model.name},
+      {"provider", model.provider},
+      {"api", model.api},
+      {"reasoning", model.reasoning},
+      {"contextWindow", model.context_window},
+      {"maxTokens", model.max_tokens},
+      {"input", model.image_input ? provider::Json::array({"text", "image"})
+                                  : provider::Json::array({"text"})}};
+}
+
 struct ProviderBuild {
   provider::Api api = provider::Api::OpenAiCompletions;
   provider::Config config;
@@ -738,6 +751,40 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
     std::fprintf(stderr, "pith: 警告: 当前没有可用工具\n");
   }
 
+  // 插件资源发现必须早于 system prompt 构建，否则新 skills 不会进入 prompt。
+  if (runtime.plugins) {
+    runtime.plugins->notify(
+        "session_start", provider::Json{{"session", runtime.session_path.native()},
+                                        {"cwd", runtime.cwd.native()}});
+    if (runtime.plugins->has_event_subscribers("resources_discover")) {
+      const provider::Json discovered = runtime.plugins->discover_resources(
+          provider::Json{{"cwd", runtime.cwd.native()}, {"reason", "startup"}});
+      const auto collect = [](const provider::Json& value, std::vector<std::string>& out) {
+        if (!value.is_array()) {
+          return;
+        }
+        for (const auto& item : value) {
+          if (item.is_string()) {
+            out.push_back(item.get<std::string>());
+          }
+        }
+      };
+      std::vector<std::string> skill_paths;
+      std::vector<std::string> prompt_paths;
+      collect(discovered.value("skillPaths", provider::Json::array()), skill_paths);
+      collect(discovered.value("promptPaths", provider::Json::array()), prompt_paths);
+      collect(discovered.value("themePaths", provider::Json::array()), runtime.theme_paths);
+      if (!skill_paths.empty() || !prompt_paths.empty()) {
+        const context::Resources extra =
+            context::load_resources({}, {}, skill_paths, prompt_paths, true, true, false);
+        for (const auto& warning : extra.warnings) {
+          std::fprintf(stderr, "pith: %s\n", warning.c_str());
+        }
+        context::merge_resources(runtime.resources, extra);
+      }
+    }
+  }
+
   const std::vector<provider::ToolSpec> tool_specs = runtime.tools->specs();
 
   context::PromptOptions prompt_options;
@@ -944,6 +991,24 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
   runtime.agent_options = std::move(agent_options);
   if (runtime.plugins) {
     auto plugins = runtime.plugins;
+    if (plugins->has_event_subscribers("context")) {
+      runtime.agent_options.context_hook = [plugins](std::vector<provider::Json>& messages) {
+        provider::Json input = provider::Json::array();
+        for (const auto& message : messages) {
+          if (message.value("role", "") != "system") {
+            input.push_back(message);
+          }
+        }
+        provider::Json updated = plugins->intercept_context(input);
+        if (!updated.is_array() || updated == input) {
+          return;
+        }
+        messages.clear();
+        for (auto& message : updated) {
+          messages.push_back(std::move(message));
+        }
+      };
+    }
     if (plugins->has_event_subscribers("before_provider_request")) {
       runtime.agent_options.before_provider_request =
           [plugins](provider::ChatRequest& request) {
@@ -960,12 +1025,6 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
           };
     }
   }
-  if (runtime.plugins) {
-    runtime.plugins->notify(
-        "session_start", provider::Json{{"session", runtime.session_path.native()},
-                                        {"cwd", runtime.cwd.native()}});
-  }
-
   return runtime;
 }
 
@@ -1012,11 +1071,13 @@ provider::Json Runtime::plugin_status() const {
 
 Result<provider::ModelInfo> Runtime::switch_model(const std::string& pattern,
                                                   const std::string& provider_filter,
-                                                  agent::AgentOptions& loop_options) {
+                                                  agent::AgentOptions& loop_options,
+                                                  const std::string& source) {
   const provider::ModelResolveResult resolved = registry.resolve(pattern, provider_filter);
   if (resolved.model == nullptr) {
     return fail("未知模型: " + pattern);
   }
+  const provider::ModelInfo previous = model;
 
   auto provider_chain =
       build_provider_chain(options, resolved, agent_dir, plugins, options.max_retries);
@@ -1054,6 +1115,15 @@ Result<provider::ModelInfo> Runtime::switch_model(const std::string& pattern,
       options.context_window_set ? options.context_window : model.context_window;
 
   context::ensure_selection(*session, model.provider, model.id, thinking_level);
+
+  if (plugins) {
+    provider::Json payload =
+        provider::Json{{"model", model_select_json(model)}, {"source", source}};
+    if (!previous.id.empty()) {
+      payload["previousModel"] = model_select_json(previous);
+    }
+    plugins->notify("model_select", payload);
+  }
 
   return model;
 }

@@ -143,7 +143,7 @@ void App::cycle_model(int delta) {
   if (item->provider == runtime_.model.provider && item->id == runtime_.model.id) {
     return;
   }
-  auto switched = runtime_.switch_model(pattern, "", loop_.options());
+  auto switched = runtime_.switch_model(pattern, "", loop_.options(), "cycle");
   if (switched) {
     loop_.cancel_cache_warming();
     model_ = switched->id;

@@ -13,6 +13,9 @@
 - 新增 `tests/test_golden` 与 `tests/golden/*.jsonl`；`PITH_UPDATE_GOLDEN=1`
   显式更新。
 - 修复 macOS libc++ 不支持 `std::chrono::current_zone()` 导致的构建失败。
+- 插件补齐 M14 剩余事件：`context`（每次 LLM 请求前改写消息，不含 system）、
+  `model_select`（set/cycle 通知，含 previousModel）、`resources_discover`
+  （插件提供 skills/prompts/themes 路径）。
 
 ## 0.1.11 — 2026-11-20
 

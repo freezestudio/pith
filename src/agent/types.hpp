@@ -122,6 +122,8 @@ struct AgentOptions {
   std::function<void()> on_tools_changed;
   // 发送 provider 请求前的可修改钩子（插件 before_provider_request）。
   std::function<void(provider::ChatRequest&)> before_provider_request;
+  // 每次 LLM 请求前修改消息列表（插件 context，pi 语义：不含 system）。
+  std::function<void(std::vector<Json>&)> context_hook;
   // provider 流事件的只读观察者（插件 provider_stream_event）。
   std::function<void(const provider::ProviderStreamInfo&, const provider::StreamEvent&)>
       on_provider_stream_event;

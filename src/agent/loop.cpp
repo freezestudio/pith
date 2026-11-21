@@ -494,6 +494,9 @@ RunResult AgentLoop::run_loop(const AgentEventCallback& on_event) {
     }
 
     provider::ChatRequest request = build_request();
+    if (options_.context_hook) {
+      options_.context_hook(request.messages);
+    }
     if (options_.before_provider_request) {
       options_.before_provider_request(request);
     }

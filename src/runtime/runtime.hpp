@@ -59,6 +59,8 @@ struct Runtime {
   std::vector<const provider::ModelInfo*> model_cycle;
   Options options;
   context::Resources resources;
+  // 插件 resources_discover 提供的额外主题目录。
+  std::vector<std::string> theme_paths;
   context::Settings settings;
   bool project_trusted = true;
   bool project_has_local_resources = false;
@@ -85,7 +87,7 @@ struct Runtime {
   // 热切换模型：替换 relay 内部 provider、更新 agent options 与会话 model_change。
   [[nodiscard]] Result<provider::ModelInfo>
   switch_model(const std::string& pattern, const std::string& provider_filter,
-               agent::AgentOptions& agent_options);
+               agent::AgentOptions& agent_options, const std::string& source = "set");
 };
 
 // 失败时打印 stderr，设置 exit_code 并返回 nullopt。

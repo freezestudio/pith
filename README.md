@@ -24,7 +24,7 @@ pi（https://pi.dev）核心功能的 C++ 移植版。可执行文件名为 `pit
 - [x] 工具白/黑名单（`--tools` / `--exclude-tools` / `--no-tools` / `--no-builtin-tools`）
 - [x] settings / project trust（`~/.pith`/`.pith` 独立目录、`--compat-pi`/只读继承、`pith migrate`、settings.json 默认模型/thinking/toolExecution/cache/permissions/sandbox、trust.json、`--approve`、`/trust`）
 - [x] JSON 扩展（自定义工具、斜杠命令、before/after tool hooks、trust 门控）
-- [x] 插件 SDK（稳定 C ABI + 进程外 JSONL 宿主 + dlopen 进程内插件，`--plugin` / `--no-plugins` / `pith plugin list/add/remove/keygen/sign/trust`，Ed25519 签名 + 信任库，未签名 native 插件默认拒绝；`session_before_*` 可取消/改写、`before_provider_request` 可改写请求、`after_provider_response` 观察状态/响应头、`provider_stream_event` 观察流式增量（单插件预算）、`session_shutdown` 通知、`--plugin-debug` 钩子诊断、`pith plugin doctor` 体检、TUI `/plugins` 面板（签名与最近钩子），含 fake 插件测试）
+- [x] 插件 SDK（稳定 C ABI + 进程外 JSONL 宿主 + dlopen 进程内插件，`--plugin` / `--no-plugins` / `pith plugin list/add/remove/keygen/sign/trust`，Ed25519 签名 + 信任库，未签名 native 插件默认拒绝；`session_before_*` 可取消/改写、`before_provider_request` 可改写请求、`after_provider_response` 观察状态/响应头、`provider_stream_event` 观察流式增量（单插件预算）、`context` 改写消息、`resources_discover` 提供 skills/prompts/themes、`model_select` 通知、`session_shutdown` 通知、`--plugin-debug` 钩子诊断、`pith plugin doctor` 体检、TUI `/plugins` 面板（签名与最近钩子），含 fake 插件测试）
 - [x] 图片输入（CLI `@image`、TUI `/image`、read 图片、vision provider image block，含单测与真实编码验证）
 - [x] TUI 主题（内置 dark/light、JSON 主题、`--theme/--use-theme`、settings/trust）
 - [x] 环境体检：`pith doctor [--json] [--strict] [--fix]`（路径/设置/信任/凭据/模型/MCP/插件/资源），默认只读，`--fix` 创建缺失目录，`--fix --init-settings` 可写最小默认 settings 模板，`--fix-all` 一次修复目录与损坏的 settings/信任库（保留 `.bak-*`）

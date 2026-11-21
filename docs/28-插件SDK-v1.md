@@ -131,6 +131,9 @@ pith plugin list                                       # 显示 signature: valid
 - 工具：`tool/execute` 请求 → `{output, isError, details}`；
 - 事件：`event` 通知（`tool_call` / `tool_result` / `turn_end` / `session_start` …）；
 - 会话前置拦截：`session_before` 请求 → `{allow|cancel, reason, payload}`；
+- 上下文改写：`context` 请求 → `{messages}`（不含 system，返回 `{messages}` 替换）；
+- 资源发现：`resources_discover` 请求 → `{skillPaths, promptPaths, themePaths}`；
+- 模型切换：`model_select` 通知（`model` / `previousModel` / `source`）；
 - provider 请求改写：`before_provider_request` 请求 → `{payload}`；
 - provider 响应通知：`after_provider_response`（status + headers，含非 2xx）；
 - 流事件观察：`provider_stream_event`（provider/api/model + 归一化 data）；
@@ -221,6 +224,13 @@ TUI 里可用 `/plugins` 查看同一套状态（签名、能力、工具与最�
   `tool_execution_start/update/end`、`compaction_start/end`、
   `auto_retry_start/end`、`agent_end`；`tool_call` / `tool_result` 仍由
   before/after hook 发送。
+- `context`：每次 LLM 请求前把不含 system 的消息数组交给插件；返回
+  `{messages}` 时替换请求消息。未订阅时不安装钩子，无序列化开销。
+- `resources_discover`：`session_start` 后触发，插件返回
+  `skillPaths` / `promptPaths` / `themePaths`；skills/prompts 合并进资源，
+  themes 由 TUI 作为额外主题目录加载。
+- `model_select`：`/model`、Ctrl+P 与 RPC `set_model` 切换成功后通知
+  `{model, previousModel, source}`，`source` 为 `set` / `cycle`。
 - 插件 UI：`Manager::set_ui_handler`（进程外 `ui/request`、进程内
   `host.ui_request`）；fake 进程插件与 fake `.so` 均覆盖。
 - 工具拦截：`AgentOptions::intercept_tool` + `Manager::intercept_tool`；

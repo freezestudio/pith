@@ -52,7 +52,8 @@ int main() {
                            FAKE_PLUGIN_PATH + R"json(",
     "capabilities": ["tool", "event", "ui"],
     "events": ["tool_call", "session_before_*", "before_provider_request",
-               "provider_stream_event", "session_shutdown"],
+               "provider_stream_event", "session_shutdown", "context",
+               "resources_discover", "model_select"],
     "sandbox": "workspace",
     "tools": [
       {"name": "echo", "description": "Echo", "parameters": {"type": "object"}},
@@ -124,6 +125,36 @@ int main() {
   const auto untouched = manager->intercept_provider_request(
       pi::agent::Json{{"system", "keep"}});
   check(untouched.value("system", "") == "keep", "plugin host: provider 请求默认不改");
+
+  const pi::Json messages = pi::Json::array({
+      pi::Json{{"role", "user"}, {"content", "keep"}},
+      pi::Json{{"role", "drop"}, {"content", "remove me"}},
+      pi::Json{{"role", "assistant"}, {"content", "kept"}},
+  });
+  const pi::Json filtered = manager->intercept_context(messages);
+  check(filtered.is_array() && filtered.size() == 2, "plugin host: context 过滤消息");
+  const pi::Json unchanged_context =
+      manager->intercept_context(pi::Json::array({pi::Json{{"role", "user"}}}));
+  check(unchanged_context.size() == 1, "plugin host: context 默认不改");
+
+  write_file(dir.path / "resources" / "skills" / "demo" / "SKILL.md", "# demo skill\n");
+  write_file(dir.path / "resources" / "prompts" / "demo.md", "demo prompt\n");
+  write_file(dir.path / "resources" / "themes" / "demo.json", "{}\n");
+  const pi::Json discovered = manager->discover_resources(
+      pi::agent::Json{{"cwd", dir.path.native()}, {"reason", "startup"}});
+  check(discovered["skillPaths"].size() == 1 &&
+            discovered["skillPaths"][0].get<std::string>().find("/skills") != std::string::npos,
+        "plugin host: resources_discover skill 路径");
+  check(discovered["promptPaths"].size() == 1, "plugin host: resources_discover prompt 路径");
+  check(discovered["themePaths"].size() == 1, "plugin host: resources_discover theme 路径");
+
+  manager->notify("model_select",
+                  pi::agent::Json{{"model", pi::agent::Json{{"id", "m"}}},
+                                  {"source", "cycle"}});
+  const auto model_event = manager->tools()[1]->execute(pi::agent::Json::object(), context);
+  check(!model_event.is_error && model_event.text.find("model_select") != std::string::npos &&
+            model_event.text.find("cycle") != std::string::npos,
+        "plugin host: model_select 事件");
 
   int observed_hooks = 0;
   manager->set_hook_observer(

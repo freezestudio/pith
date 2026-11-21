@@ -92,7 +92,8 @@ int run(const config::Options& options) {
     if (item->provider == runtime->model.provider && item->id == runtime->model.id) {
       return false;
     }
-    auto result = runtime->switch_model(item->provider + "/" + item->id, "", agent_options);
+    auto result =
+        runtime->switch_model(item->provider + "/" + item->id, "", agent_options, "cycle");
     if (!result) {
       error = result.error().message;
       return false;

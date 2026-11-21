@@ -78,6 +78,31 @@ int main() {
       } else {
         response["result"] = pi::Json::object();
       }
+    } else if (method == "context") {
+      const auto params = message.value("params", pi::Json::object());
+      const auto messages = params.value("messages", pi::Json::array());
+      pi::Json filtered = pi::Json::array();
+      for (const auto& item : messages) {
+        if (item.is_object() && item.value("role", "") == "drop") {
+          continue;
+        }
+        filtered.push_back(item);
+      }
+      if (filtered.size() != messages.size()) {
+        response["result"] = pi::Json{{"messages", std::move(filtered)}};
+      } else {
+        response["result"] = pi::Json::object();
+      }
+    } else if (method == "resources_discover") {
+      const auto params = message.value("params", pi::Json::object());
+      const std::string root = params.value("cwd", "");
+      pi::Json result = pi::Json::object();
+      if (!root.empty()) {
+        result["skillPaths"] = pi::Json::array({root + "/resources/skills"});
+        result["promptPaths"] = pi::Json::array({root + "/resources/prompts"});
+        result["themePaths"] = pi::Json::array({root + "/resources/themes"});
+      }
+      response["result"] = std::move(result);
     } else if (method == "tool/execute") {
       const auto params = message.value("params", pi::Json::object());
       const std::string name = params.value("name", "");

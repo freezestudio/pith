@@ -287,6 +287,27 @@ void test_before_provider_request() {
   check(provider.requests[0].tools.empty(), "before_provider_request: 修改 tools");
 }
 
+void test_context_hook() {
+  TempDir dir;
+  auto session = pi::session::Session::create(dir.path / "context.jsonl", "/tmp");
+  ToolRegistry tools;
+  MockProvider provider;
+  provider.handler = [](const ChatRequest&, const std::atomic_bool*) { return text_reply("ok"); };
+
+  AgentOptions options;
+  bool called = false;
+  options.context_hook = [&](std::vector<Json>& messages) {
+    called = true;
+    messages.clear();
+  };
+  AgentLoop loop(provider, session, tools, options);
+  const auto result = loop.run("hi", {});
+  check(result.completed, "context: 完成");
+  check(called, "context: 钩子被调用");
+  check(provider.requests.size() == 1 && provider.requests[0].messages.empty(),
+        "context: 请求消息被改写");
+}
+
 void test_intercept_tool() {
   TempDir dir;
   auto session = pi::session::Session::create(dir.path / "intercept.jsonl", "/tmp");
@@ -1536,6 +1557,7 @@ void test_live_agent() {
 int main() {
   test_single_turn();
   test_before_provider_request();
+  test_context_hook();
   test_event_observer();
   test_intercept_tool();
   test_tool_round_trip();

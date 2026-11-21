@@ -615,6 +615,85 @@ Json Manager::intercept_provider_request(const Json& payload) {
   return current;
 }
 
+Json Manager::intercept_context(const Json& messages) {
+  Json current = messages;
+  for (auto& process : processes_) {
+    if (!has_capability(process->manifest(), "event") ||
+        !wants_event(process->manifest(), "context")) {
+      continue;
+    }
+    const Json before = current;
+    const auto started = std::chrono::steady_clock::now();
+    auto response = process->request("context", Json{{"messages", current}}, 2000);
+    if (!response) {
+      record_hook(PluginHookRecord{"context", process->manifest().name, "error", {},
+                                   "请求失败/超时", elapsed_us(started)});
+      continue;
+    }
+    if (const auto it = response->find("messages");
+        it != response->end() && it->is_array()) {
+      current = *it;
+      const auto fields = changed_fields(before, current);
+      if (!fields.empty()) {
+        record_hook(PluginHookRecord{"context", process->manifest().name, "rewrite", fields, {},
+                                     elapsed_us(started)});
+      }
+    }
+  }
+  for (auto& native : natives_) {
+    native->dispatch_event("context", Json{{"messages", current}});
+  }
+  return current;
+}
+
+Json Manager::discover_resources(const Json& payload) {
+  Json out = Json{{"skillPaths", Json::array()},
+                  {"promptPaths", Json::array()},
+                  {"themePaths", Json::array()}};
+  const auto append_unique = [&out](std::string_view key, const Json& items) {
+    for (const auto& item : items) {
+      if (!item.is_string()) {
+        continue;
+      }
+      const std::string value = item.get<std::string>();
+      Json& target = out[std::string{key}];
+      bool exists = false;
+      for (const auto& current : target) {
+        if (current.is_string() && current.get<std::string>() == value) {
+          exists = true;
+          break;
+        }
+      }
+      if (!exists) {
+        target.push_back(value);
+      }
+    }
+  };
+  for (auto& process : processes_) {
+    if (!has_capability(process->manifest(), "event") ||
+        !wants_event(process->manifest(), "resources_discover")) {
+      continue;
+    }
+    const auto started = std::chrono::steady_clock::now();
+    auto response = process->request("resources_discover", payload, 2000);
+    if (!response) {
+      record_hook(PluginHookRecord{"resources_discover", process->manifest().name, "error", {},
+                                   "请求失败/超时", elapsed_us(started)});
+      continue;
+    }
+    for (const std::string_view key : {"skillPaths", "promptPaths", "themePaths"}) {
+      if (const auto it = response->find(std::string{key});
+          it != response->end() && it->is_array()) {
+        append_unique(key, *it);
+      }
+    }
+  }
+  for (auto& native : natives_) {
+    native->dispatch_event("resources_discover", payload);
+  }
+  return out;
+}
+
 Result<Json> Manager::intercept_tool(std::string_view tool, const Json& arguments) {
   Json current = arguments;
   for (auto& process : processes_) {
