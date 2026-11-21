@@ -1568,6 +1568,102 @@ void test_provider_urls() {
         "url: google 默认 base");
 }
 
+bool has_header(const std::vector<std::string>& headers, const std::string& expected) {
+  for (const auto& header : headers) {
+    if (header == expected) {
+      return true;
+    }
+  }
+  return false;
+}
+
+void test_session_affinity_headers() {
+  using pi::provider::append_session_affinity_headers;
+  using pi::provider::SessionAffinityStyle;
+
+  std::vector<std::string> chat;
+  append_session_affinity_headers(chat, "sid", true, "openai",
+                                  SessionAffinityStyle::OpenAiChat);
+  check(has_header(chat, "session_id: sid") &&
+            has_header(chat, "x-client-request-id: sid") &&
+            has_header(chat, "x-session-affinity: sid"),
+        "affinity: openai chat");
+
+  std::vector<std::string> nosession;
+  append_session_affinity_headers(nosession, "sid", true, "openai-nosession",
+                                  SessionAffinityStyle::OpenAiChat);
+  check(!has_header(nosession, "session_id: sid") &&
+            has_header(nosession, "x-client-request-id: sid") &&
+            has_header(nosession, "x-session-affinity: sid"),
+        "affinity: openai-nosession chat");
+
+  std::vector<std::string> chat_or;
+  append_session_affinity_headers(chat_or, "sid", true, "openrouter",
+                                  SessionAffinityStyle::OpenAiChat);
+  check(has_header(chat_or, "x-session-id: sid") && !has_header(chat_or, "x-session-affinity: sid"),
+        "affinity: openrouter chat");
+
+  std::vector<std::string> disabled;
+  append_session_affinity_headers(disabled, "sid", false, "openai",
+                                  SessionAffinityStyle::OpenAiChat);
+  check(disabled.empty(), "affinity: 未开启不发送");
+
+  std::vector<std::string> empty_id;
+  append_session_affinity_headers(empty_id, "", true, "openai",
+                                  SessionAffinityStyle::OpenAiChat);
+  check(empty_id.empty(), "affinity: 空 sessionId 不发送");
+
+  std::vector<std::string> responses;
+  append_session_affinity_headers(responses, "sid", true, "openai",
+                                  SessionAffinityStyle::OpenAiResponses);
+  check(has_header(responses, "session-id: sid") &&
+            has_header(responses, "x-client-request-id: sid") &&
+            !has_header(responses, "x-session-affinity: sid"),
+        "affinity: openai responses");
+  responses.clear();
+  append_session_affinity_headers(responses, "sid", true, "openrouter",
+                                  SessionAffinityStyle::OpenAiResponses);
+  check(has_header(responses, "x-session-id: sid") &&
+            !has_header(responses, "x-client-request-id: sid"),
+        "affinity: openrouter responses");
+
+  std::vector<std::string> anthropic;
+  append_session_affinity_headers(anthropic, "sid", true, "openai",
+                                  SessionAffinityStyle::Anthropic);
+  check(has_header(anthropic, "x-session-affinity: sid") &&
+            !has_header(anthropic, "session_id: sid"),
+        "affinity: anthropic");
+  anthropic.clear();
+  append_session_affinity_headers(anthropic, "sid", true, "openrouter",
+                                  SessionAffinityStyle::Anthropic);
+  check(has_header(anthropic, "x-session-id: sid"), "affinity: openrouter anthropic");
+}
+
+void test_session_affinity_http() {
+  Config config;
+  config.api_key = "k";
+  config.timeout_ms = 5000;
+  config.max_retries = 0;
+  config.model = "test-model";
+  config.provider = "test";
+  config.session_id = "sess-1";
+  config.send_session_affinity_headers = true;
+  config.session_affinity_format = "openai";
+
+  LocalHttpServer server({HttpReply{200, kOpenAiStream, ""}});
+  config.base_url = "http://127.0.0.1:" + std::to_string(server.port());
+  auto provider = pi::provider::make_openai_provider(config);
+  ChatRequest request;
+  request.messages.push_back(user_text("hi"));
+  const auto result = provider->chat(request);
+  const std::string raw = server.last_request();
+  check(result.text == "你好", "affinity http: 文本");
+  check(raw.find("session_id: sess-1") != std::string::npos &&
+            raw.find("x-client-request-id: sess-1") != std::string::npos &&
+            raw.find("x-session-affinity: sess-1") != std::string::npos,
+        "affinity http: 请求头");
+}
+
 int main() {
   test_openai_parser();
   test_cost_helpers();
@@ -1595,6 +1691,8 @@ int main() {
   test_retry_helpers();
   test_provider_retry();
   test_provider_urls();
+  test_session_affinity_headers();
+  test_session_affinity_http();
   test_live();
 
   if (g_failures != 0) {

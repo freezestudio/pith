@@ -338,6 +338,33 @@ void test_compat_detection() {
                                           "supportsUsageInStreaming": false,
                                           "supportsStore": false,
                                           "thinkingFormat": "deepseek"}}]
+      },
+      "openrouter": {
+        "baseUrl": "https://openrouter.ai/api/v1",
+        "api": "openai-completions",
+        "apiKey": "k",
+        "models": [{"id": "auto"}]
+      },
+      "openrouter-anthropic": {
+        "baseUrl": "https://openrouter.ai/api",
+        "api": "anthropic-messages",
+        "apiKey": "k",
+        "models": [{"id": "claude"}]
+      },
+      "openrouter-responses": {
+        "baseUrl": "https://openrouter.ai/api/v1",
+        "api": "openai-responses",
+        "apiKey": "k",
+        "models": [{"id": "resp"}]
+      },
+      "affinity-proxy": {
+        "baseUrl": "https://proxy.example.com/v1",
+        "api": "openai-completions",
+        "apiKey": "k",
+        "models": [{"id": "m", "compat": {
+          "sendSessionAffinityHeaders": true,
+          "sessionAffinityFormat": "openai-nosession"
+        }}]
       }
     }
   })json");
@@ -365,7 +392,32 @@ void test_compat_detection() {
     check(!local.model->compat.supports_usage_in_streaming, "compat: 显式 usage 覆盖");
     check(local.model->compat.max_tokens_field == "max_tokens", "compat: 显式 maxTokensField");
     check(local.model->compat.thinking_format == "deepseek", "compat: 显式 thinkingFormat");
+    check(!local.model->compat.send_session_affinity_headers,
+          "compat: 非 OpenRouter 默认不发会话亲和");
+    check(local.model->compat.session_affinity_format == "openai",
+          "compat: 非 OpenRouter 默认 openai 格式");
   }
+
+  const auto openrouter = registry.resolve("openrouter/auto", "");
+  check(openrouter.model != nullptr && openrouter.model->compat.send_session_affinity_headers &&
+            openrouter.model->compat.session_affinity_format == "openrouter",
+        "compat: OpenRouter 默认会话亲和");
+
+  const auto anthropic_or = registry.resolve("openrouter-anthropic/claude", "");
+  check(anthropic_or.model != nullptr &&
+            anthropic_or.model->compat.send_session_affinity_headers &&
+            anthropic_or.model->compat.session_affinity_format == "openrouter",
+        "compat: OpenRouter Anthropic 会话亲和");
+
+  const auto responses_or = registry.resolve("openrouter-responses/resp", "");
+  check(responses_or.model != nullptr &&
+            responses_or.model->compat.session_affinity_format == "openrouter",
+        "compat: OpenRouter Responses 格式");
+
+  const auto affinity = registry.resolve("affinity-proxy/m", "");
+  check(affinity.model != nullptr && affinity.model->compat.send_session_affinity_headers &&
+            affinity.model->compat.session_affinity_format == "openai-nosession",
+        "compat: 显式会话亲和覆盖");
 }
 
 void test_catalog() {
@@ -429,6 +481,10 @@ void test_catalog() {
   const auto openrouter = registry.resolve("openrouter/anthropic/claude-sonnet-4.5", "");
   check(openrouter.model != nullptr && openrouter.model->provider == "openrouter",
         "catalog: openrouter 模型");
+  check(openrouter.model != nullptr &&
+            openrouter.model->compat.send_session_affinity_headers &&
+            openrouter.model->compat.session_affinity_format == "openrouter",
+        "catalog: openrouter 会话亲和");
 
   check(registry.resolve("mistral/mistral-large-latest", "").model != nullptr,
         "catalog: extra mistral");

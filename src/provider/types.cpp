@@ -103,6 +103,44 @@ void apply_sampling_params(Json& body, const Config& config, const ChatRequest& 
   }
 }
 
+void append_session_affinity_headers(std::vector<std::string>& headers,
+                                     const std::string& session_id, bool send,
+                                     const std::string& format, SessionAffinityStyle style) {
+  if (session_id.empty()) {
+    return;
+  }
+  if (style == SessionAffinityStyle::OpenAiResponses) {
+    // pi 的 Responses 不使用 sendSessionAffinityHeaders 开关，格式决定头集合。
+    if (format == "openrouter") {
+      headers.push_back("x-session-id: " + session_id);
+    } else {
+      if (format == "openai") {
+        headers.push_back("session-id: " + session_id);
+      }
+      headers.push_back("x-client-request-id: " + session_id);
+    }
+    return;
+  }
+  if (!send) {
+    return;
+  }
+  if (style == SessionAffinityStyle::Anthropic) {
+    headers.push_back((format == "openrouter" ? "x-session-id: " : "x-session-affinity: ") +
+                      session_id);
+    return;
+  }
+  // OpenAI Chat Completions。
+  if (format == "openrouter") {
+    headers.push_back("x-session-id: " + session_id);
+  } else {
+    if (format == "openai") {
+      headers.push_back("session_id: " + session_id);
+    }
+    headers.push_back("x-client-request-id: " + session_id);
+    headers.push_back("x-session-affinity: " + session_id);
+  }
+}
+
 void enforce_request_limit(const Json& body, const Config& config) {
   if (config.max_request_bytes <= 0) {
     return;

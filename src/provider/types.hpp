@@ -75,6 +75,14 @@ void apply_cost(Usage& usage, const CostRates& rates);
 // 合并 models.json 的 samplingParams / samplingParamsByThinkingLevel。
 void apply_sampling_params(Json& body, const Config& config, const ChatRequest& request);
 
+// 会话亲和请求头的格式（三种 API 的头集合不同）。
+enum class SessionAffinityStyle { OpenAiChat, OpenAiResponses, Anthropic };
+
+// 按 pi 语义追加会话亲和头；session_id 为空时不追加。
+void append_session_affinity_headers(std::vector<std::string>& headers,
+                                     const std::string& session_id, bool send,
+                                     const std::string& format, SessionAffinityStyle style);
+
 // inputLimits.maxRequestBytes 超限时抛 ProviderError(BadRequest)。
 void enforce_request_limit(const Json& body, const Config& config);
 
@@ -176,6 +184,11 @@ struct Config {
   bool supports_strict_mode = false;
   bool supports_temperature = true;
   bool force_adaptive_thinking = false;
+  // 会话亲和：把同一会话路由到同一后端，提升 prompt cache 命中。
+  std::string session_id;
+  bool send_session_affinity_headers = false;
+  // openai / openai-nosession / openrouter；默认 openai。
+  std::string session_affinity_format = "openai";
   // 自由 sampling 参数；按 OpenAI 兼容请求体字段合并（后者覆盖前者）。
   Json sampling_params = Json::object();
   Json sampling_params_by_thinking_level = Json::object();

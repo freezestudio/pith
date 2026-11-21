@@ -460,6 +460,10 @@ public:
         "Content-Type: application/json",
         "Accept: text/event-stream",
     };
+    append_session_affinity_headers(headers, config_.session_id,
+                                    config_.send_session_affinity_headers,
+                                    config_.session_affinity_format,
+                                    SessionAffinityStyle::OpenAiChat);
     headers.insert(headers.end(), config_.headers.begin(), config_.headers.end());
 
     for (int attempt = 0;; ++attempt) {

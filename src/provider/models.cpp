@@ -236,6 +236,10 @@ const std::unordered_map<std::string, ProviderDefaults>& provider_defaults() {
   return defaults;
 }
 
+bool is_openrouter_endpoint(const std::string& provider, const std::string& base_url) {
+  return provider == "openrouter" || lowercase(base_url).find("openrouter.ai") != std::string::npos;
+}
+
 // 与 pi 的 openai-completions detectCompat 对齐：按 provider/baseUrl 推断默认值，
 // models.json 的 compat 再逐字段覆盖。
 ModelCompat detect_openai_compat(const std::string& provider, const std::string& base_url,
@@ -284,7 +288,21 @@ ModelCompat detect_openai_compat(const std::string& provider, const std::string&
                            : is_ant_ling ? "ant-ling"
                            : is_openrouter ? "openrouter"
                                            : "openai";
+  // 与 pi 一致：只有 OpenRouter 默认发送会话亲和头，格式为 openrouter；
+  // 其他端点默认格式 openai，但需要 models.json 显式开启才发送。
+  compat.send_session_affinity_headers = is_openrouter;
+  compat.session_affinity_format = is_openrouter ? "openrouter" : "openai";
   return compat;
+}
+
+// Responses / Anthropic 的默认会话亲和格式；发送开关默认只对 OpenRouter 开启。
+void detect_session_affinity(ModelCompat& compat, const std::string& provider,
+                             const std::string& base_url, const std::string& api) {
+  const bool openrouter = is_openrouter_endpoint(provider, base_url);
+  compat.session_affinity_format = openrouter ? "openrouter" : "openai";
+  if (api == "anthropic-messages") {
+    compat.send_session_affinity_headers = openrouter;
+  }
 }
 
 void apply_compat_json(ModelCompat& compat, const Json& value) {
@@ -308,6 +326,10 @@ void apply_compat_json(ModelCompat& compat, const Json& value) {
       value.value("supportsTemperature", compat.supports_temperature);
   compat.force_adaptive_thinking =
       value.value("forceAdaptiveThinking", compat.force_adaptive_thinking);
+  compat.send_session_affinity_headers =
+      value.value("sendSessionAffinityHeaders", compat.send_session_affinity_headers);
+  compat.session_affinity_format =
+      string_or(value, "sessionAffinityFormat", compat.session_affinity_format);
 }
 
 ModelInfo model_from_json(const Json& value, const std::string& provider,
@@ -418,6 +440,8 @@ ModelInfo model_from_json(const Json& value, const std::string& provider,
   }
   if (model.api == "openai-completions") {
     model.compat = detect_openai_compat(model.provider, model.base_url, model.reasoning);
+  } else {
+    detect_session_affinity(model.compat, model.provider, model.base_url, model.api);
   }
   if (const auto compat = value.find("compat"); compat != value.end() && compat->is_object()) {
     apply_compat_json(model.compat, *compat);

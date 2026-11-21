@@ -184,6 +184,7 @@ struct ProviderBuild {
 
 Result<ProviderBuild> prepare_provider(const Options& options, const provider::ModelInfo& model,
                                        const std::filesystem::path& agent_dir,
+                                       const std::string& session_id,
                                        bool allow_overrides = true) {
   ProviderBuild out;
   // fallback 模型不应继承主模型的 --api/--api-key/--base-url 覆盖。
@@ -315,6 +316,10 @@ Result<ProviderBuild> prepare_provider(const Options& options, const provider::M
   out.config.sampling_params = model.sampling_params;
   out.config.sampling_params_by_thinking_level = model.sampling_params_by_thinking_level;
   out.config.max_request_bytes = model.max_request_bytes;
+  // 会话亲和：同一会话尽量路由到同一后端，提升 prompt cache 命中。
+  out.config.session_id = session_id;
+  out.config.send_session_affinity_headers = model.compat.send_session_affinity_headers;
+  out.config.session_affinity_format = model.compat.session_affinity_format;
   return out;
 }
 
@@ -349,15 +354,15 @@ struct ProviderChain {
 Result<ProviderChain> build_provider_chain(
     const Options& options, const provider::ModelResolveResult& resolved,
     const std::filesystem::path& agent_dir, const std::shared_ptr<plugin::Manager>& plugins,
-    int max_retries) {
-  auto primary = prepare_provider(options, *resolved.model, agent_dir);
+    int max_retries, const std::string& session_id) {
+  auto primary = prepare_provider(options, *resolved.model, agent_dir, session_id);
   if (!primary) {
     return fail(primary.error().message);
   }
   std::vector<ProviderBuild> fallbacks;
   fallbacks.reserve(resolved.fallbacks.size());
   for (const auto* fallback : resolved.fallbacks) {
-    auto build = prepare_provider(options, *fallback, agent_dir, false);
+    auto build = prepare_provider(options, *fallback, agent_dir, session_id, false);
     if (!build) {
       continue;
     }
@@ -685,7 +690,7 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
 
   auto provider_chain =
       build_provider_chain(options, resolved, runtime.agent_dir, runtime.plugins,
-                           options.max_retries);
+                           options.max_retries, runtime.session->header().id);
   if (!provider_chain) {
     std::fprintf(stderr, "pith: %s\n", provider_chain.error().message.c_str());
     exit_code = 2;
@@ -1150,8 +1155,8 @@ Result<provider::ModelInfo> Runtime::switch_model(const std::string& pattern,
   }
   const provider::ModelInfo previous = model;
 
-  auto provider_chain =
-      build_provider_chain(options, resolved, agent_dir, plugins, options.max_retries);
+  auto provider_chain = build_provider_chain(options, resolved, agent_dir, plugins,
+                                             options.max_retries, session->header().id);
   if (!provider_chain) {
     return fail(provider_chain.error().message);
   }

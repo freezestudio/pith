@@ -39,6 +39,10 @@ struct ModelCompat {
   bool supports_temperature = true;
   // Anthropic：thinking 使用 adaptive 而不是 budget。
   bool force_adaptive_thinking = false;
+  // 会话亲和：把同一会话路由到同一后端，提升 prompt cache 命中。
+  bool send_session_affinity_headers = false;
+  // openai / openai-nosession / openrouter；默认 openai。
+  std::string session_affinity_format = "openai";
 };
 
 struct ModelInfo {

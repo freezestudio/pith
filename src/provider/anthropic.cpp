@@ -513,6 +513,10 @@ public:
         "Content-Type: application/json",
         "Accept: text/event-stream",
     };
+    append_session_affinity_headers(headers, config_.session_id,
+                                    config_.send_session_affinity_headers,
+                                    config_.session_affinity_format,
+                                    SessionAffinityStyle::Anthropic);
     if (config_.oauth_identity) {
       const auto has_beta = std::any_of(
           config_.headers.begin(), config_.headers.end(), [](const std::string& header) {

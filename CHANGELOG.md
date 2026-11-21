@@ -48,6 +48,10 @@
   新增 zai / qwen / together / ant-ling / string-thinking 思考格式。
 - Anthropic compat 新增 `forceAdaptiveThinking`（adaptive thinking）与
   `supportsTemperature`（thinking 开启或模型不支持时不发 temperature）。
+- models.json compat 新增 `sendSessionAffinityHeaders` / `sessionAffinityFormat`
+  （`openai` / `openai-nosession` / `openrouter`）：OpenAI Chat、Responses 与
+  Anthropic 请求按 pi 语义携带会话亲和头，默认仅 OpenRouter 开启；会话 ID
+  来自会话 header，提升 prompt cache 路由命中。
 
 ## 0.1.11 — 2026-11-20
 
