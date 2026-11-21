@@ -274,6 +274,9 @@ Result<ProviderBuild> prepare_provider(const Options& options, const provider::M
   out.config.max_tokens_field = model.compat.max_tokens_field;
   out.config.requires_reasoning_content = model.compat.requires_reasoning_content;
   out.config.thinking_format = model.compat.thinking_format;
+  out.config.sampling_params = model.sampling_params;
+  out.config.sampling_params_by_thinking_level = model.sampling_params_by_thinking_level;
+  out.config.max_request_bytes = model.max_request_bytes;
   return out;
 }
 

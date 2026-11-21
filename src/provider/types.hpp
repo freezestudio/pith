@@ -66,8 +66,17 @@ struct Usage {
   double cost = 0.0;
 };
 
+struct ChatRequest;
+struct Config;
+
 // 按单价写回 usage.cost_* 与 usage.cost；无单价时全部为 0。
 void apply_cost(Usage& usage, const CostRates& rates);
+
+// 合并 models.json 的 samplingParams / samplingParamsByThinkingLevel。
+void apply_sampling_params(Json& body, const Config& config, const ChatRequest& request);
+
+// inputLimits.maxRequestBytes 超限时抛 ProviderError(BadRequest)。
+void enforce_request_limit(const Json& body, const Config& config);
 
 // pi 会话格式的 usage 对象（token + cost 明细）。
 [[nodiscard]] Json usage_to_json(const Usage& usage);
@@ -110,6 +119,8 @@ struct ChatRequest {
   bool thinking = true;
   // low / high / max；空串表示不发送。
   std::string effort = "high";
+  // 用户选择的原始级别（off/minimal/.../max），用于 samplingParamsByThinkingLevel。
+  std::string thinking_level = "high";
   // 0 表示使用服务端默认值。
   std::int64_t max_tokens = 0;
   std::optional<double> temperature;
@@ -156,6 +167,11 @@ struct Config {
   bool requires_reasoning_content = false;
   // openai / deepseek / openrouter；空表示沿用历史行为。
   std::string thinking_format;
+  // 自由 sampling 参数；按 OpenAI 兼容请求体字段合并（后者覆盖前者）。
+  Json sampling_params = Json::object();
+  Json sampling_params_by_thinking_level = Json::object();
+  // 请求体上限；0 表示不限制。
+  std::int64_t max_request_bytes = 0;
   // 响应头到达时回调（含非 2xx）；插件 after_provider_response 使用。
   ResponseCallback on_response;
   // AWS Bedrock

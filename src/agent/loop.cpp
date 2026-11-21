@@ -272,6 +272,7 @@ provider::ChatRequest AgentLoop::build_request() const {
   request.system = options_.system;
   request.thinking = options_.thinking;
   request.effort = options_.effort;
+  request.thinking_level = options_.thinking_level;
   request.max_tokens = options_.max_tokens;
 
   for (const auto* entry : session_.context_path()) {

@@ -588,6 +588,25 @@ void test_openai_request() {
   compat.thinking_format = "openrouter";
   const Json openrouter_body = pi::provider::build_openai_body(compat, request);
   check(openrouter_body["reasoning"]["effort"] == "max", "openai compat: openrouter reasoning");
+
+  Config sampling = config;
+  sampling.sampling_params = Json{{"temperature", 0.3}, {"top_p", 0.8}};
+  sampling.sampling_params_by_thinking_level =
+      Json{{"high", Json{{"temperature", 0.9}}}};
+  request.thinking_level = "high";
+  const Json sampled = pi::provider::build_openai_body(sampling, request);
+  check(near(sampled["temperature"].get<double>(), 0.9), "openai sampling: 级别覆盖");
+  check(near(sampled["top_p"].get<double>(), 0.8), "openai sampling: 基础参数");
+
+  Config limited = config;
+  limited.max_request_bytes = 16;
+  bool limited_thrown = false;
+  try {
+    (void)pi::provider::build_openai_body(limited, request);
+  } catch (const pi::provider::ProviderError&) {
+    limited_thrown = true;
+  }
+  check(limited_thrown, "openai sampling: maxRequestBytes 超限");
 }
 
 void test_anthropic_request() {

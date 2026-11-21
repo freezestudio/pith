@@ -274,6 +274,7 @@ Json build_anthropic_body(const Config& config, const ChatRequest& request) {
     body["tools"] = std::move(tools);
   }
 
+  enforce_request_limit(body, config);
   return body;
 }
 

@@ -51,7 +51,8 @@
   去掉行尾换行；与本地配置同等信任级别）；`$$` / `$!` 分别转义 `$` / `!`。
 - 模型字段：`id`、`name`、`api`、`baseUrl`、`reasoning`、`contextWindow`、`maxTokens`、
   `input`（text/image）、`cost`（含 `tiers`）、`promptCache`、`thinkingLevelMap`、
-  `compat`。
+  `compat`、`samplingParams`、`samplingParamsByThinkingLevel`、
+  `inputLimits.maxRequestBytes`。
 - provider 级 `modelOverrides`：按模型 ID 修改内置/已有模型的元数据，不替换 `models`
   列表；对象字段（`cost`/`promptCache`/`thinkingLevelMap`/`compat`）按字段合并，
   其他字段整体替换，未知 ID 忽略。
@@ -65,6 +66,9 @@
   `maxTokensField`（`max_tokens` / `max_completion_tokens`）、
   `requiresReasoningContentOnAssistantMessages`、`thinkingFormat`
   （`openai` / `deepseek` / `openrouter`）。
+- `samplingParams` 合并进 OpenAI 兼容请求体（最后写入，覆盖同名基础字段）；
+  `samplingParamsByThinkingLevel` 按用户级别再覆盖一层。
+- `inputLimits.maxRequestBytes` 限制序列化后的请求体大小，超限按 bad-request 处理。
 - 未知字段忽略；不支持的 api 模型不进入注册表。
 
 ### 虚拟模型（别名）
@@ -262,7 +266,7 @@ ctest --test-dir build --output-on-failure
 
 - 浏览器 PKCE OAuth、更多专用 provider API、虚拟模型/别名、provider composer 未实现。
 - 更完整的 `compat`（store / usage streaming / tool history 等）与
-  `samplingParams` / `inputLimits` 未实现。
+  `inputLimits.images.resize` 未实现。
 - 已有 `--models` 循环（TUI Ctrl+P）与 `/model`/RPC `set_model` 热切换。
 - skills/templates 不跟随 Pi packages；没有 `/reload`。
 - 项目 `.pith` 资源（`--inherit-pi-resources` 时可只读继承 `.pi`）已接入 trust 门控。

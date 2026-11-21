@@ -22,6 +22,8 @@
   调整请求字段。
 - models.json 支持 provider 级 `modelOverrides`（按字段合并）与 `cost.tiers`
   （请求级阶梯价，按总输入 token 选择档位）。
+- models.json 支持 `samplingParams` / `samplingParamsByThinkingLevel`（OpenAI
+  兼容请求体最后合并）与 `inputLimits.maxRequestBytes`（请求体上限）。
 
 ## 0.1.11 — 2026-11-20
 

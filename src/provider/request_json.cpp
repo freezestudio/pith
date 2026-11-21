@@ -45,6 +45,7 @@ Json chat_request_to_json(const ChatRequest& request) {
                {"messages", std::move(messages)},
                {"tools", std::move(tools)},
                {"thinking", request.thinking},
+               {"thinkingLevel", request.thinking_level},
                {"effort", request.effort},
                {"maxTokens", request.max_tokens},
                {"temperature", request.temperature.has_value()
@@ -96,6 +97,9 @@ void apply_chat_request_json(const Json& payload, ChatRequest& request) {
   }
   if (const auto it = payload.find("thinking"); it != payload.end() && it->is_boolean()) {
     request.thinking = it->get<bool>();
+  }
+  if (const auto it = payload.find("thinkingLevel"); it != payload.end() && it->is_string()) {
+    request.thinking_level = it->get<std::string>();
   }
   if (const auto it = payload.find("effort"); it != payload.end() && it->is_string()) {
     request.effort = it->get<std::string>();

@@ -83,6 +83,38 @@ void apply_cost(Usage& usage, const CostRates& rates) {
       usage.cost_input + usage.cost_output + usage.cost_cache_read + usage.cost_cache_write;
 }
 
+void apply_sampling_params(Json& body, const Config& config, const ChatRequest& request) {
+  const auto merge = [&body](const Json& params) {
+    if (!params.is_object()) {
+      return;
+    }
+    for (const auto& [key, value] : params.items()) {
+      body[key] = value;
+    }
+  };
+  merge(config.sampling_params);
+  std::string level = request.thinking ? request.thinking_level : "off";
+  if (level.empty()) {
+    level = "off";
+  }
+  const auto it = config.sampling_params_by_thinking_level.find(level);
+  if (it != config.sampling_params_by_thinking_level.end()) {
+    merge(*it);
+  }
+}
+
+void enforce_request_limit(const Json& body, const Config& config) {
+  if (config.max_request_bytes <= 0) {
+    return;
+  }
+  const std::size_t size = body.dump().size();
+  if (static_cast<std::int64_t>(size) > config.max_request_bytes) {
+    throw ProviderError(ErrorKind::BadRequest,
+                        "请求体超过 inputLimits.maxRequestBytes: " + std::to_string(size) +
+                            " > " + std::to_string(config.max_request_bytes));
+  }
+}
+
 Json usage_to_json(const Usage& usage) {
   Json out = Json::object();
   out["input"] = usage.input_tokens;

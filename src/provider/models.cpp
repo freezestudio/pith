@@ -229,6 +229,17 @@ ModelInfo model_from_json(const Json& value, const std::string& provider,
     model.compat.thinking_format = string_or(*compat, "thinkingFormat",
                                              model.compat.thinking_format);
   }
+  if (const auto params = value.find("samplingParams");
+      params != value.end() && params->is_object()) {
+    model.sampling_params = *params;
+  }
+  if (const auto params = value.find("samplingParamsByThinkingLevel");
+      params != value.end() && params->is_object()) {
+    model.sampling_params_by_thinking_level = *params;
+  }
+  if (const auto limits = value.find("inputLimits"); limits != value.end() && limits->is_object()) {
+    model.max_request_bytes = number_or(*limits, "maxRequestBytes", model.max_request_bytes);
+  }
   if (!is_supported_api(model.api)) {
     warnings.push_back("models.json: 跳过 " + provider + "/" + model.id +
                        "（不支持的 api: " + model.api + "）");
@@ -297,6 +308,25 @@ void apply_model_override(ModelInfo& model, const Json& value) {
         "requiresReasoningContentOnAssistantMessages", model.compat.requires_reasoning_content);
     model.compat.thinking_format =
         string_or(*compat, "thinkingFormat", model.compat.thinking_format);
+  }
+  if (const auto params = value.find("samplingParams");
+      params != value.end() && params->is_object()) {
+    for (const auto& [key, item] : params->items()) {
+      model.sampling_params[key] = item;
+    }
+  }
+  if (const auto params = value.find("samplingParamsByThinkingLevel");
+      params != value.end() && params->is_object()) {
+    for (const auto& [level, item] : params->items()) {
+      if (item.is_object()) {
+        for (const auto& [key, entry] : item.items()) {
+          model.sampling_params_by_thinking_level[level][key] = entry;
+        }
+      }
+    }
+  }
+  if (const auto limits = value.find("inputLimits"); limits != value.end() && limits->is_object()) {
+    model.max_request_bytes = number_or(*limits, "maxRequestBytes", model.max_request_bytes);
   }
 }
 

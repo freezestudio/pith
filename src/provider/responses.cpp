@@ -163,6 +163,8 @@ Json build_responses_body(const Config& config, const ChatRequest& request) {
   if (request.thinking && !request.effort.empty()) {
     body["reasoning"] = Json{{"effort", reasoning_effort(request.effort)}};
   }
+  apply_sampling_params(body, config, request);
+  enforce_request_limit(body, config);
   return body;
 }
 

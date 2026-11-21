@@ -84,7 +84,10 @@ void test_models() {
               "maxTokensField": "max_completion_tokens",
               "requiresReasoningContentOnAssistantMessages": true,
               "thinkingFormat": "openai"
-            }
+            },
+            "samplingParams": {"temperature": 0.2, "top_p": 0.9},
+            "samplingParamsByThinkingLevel": {"high": {"temperature": 0.7}},
+            "inputLimits": {"maxRequestBytes": 123456}
           }
         ]
       },
@@ -109,7 +112,8 @@ void test_models() {
             "contextWindow": 500000,
             "cost": {"input": 0.5},
             "thinkingLevelMap": {"high": "max"},
-            "compat": {"thinkingFormat": "deepseek"}
+            "compat": {"thinkingFormat": "deepseek"},
+            "samplingParams": {"top_k": 5}
           },
           "missing-model": {"name": "ignored"}
         }
@@ -157,6 +161,12 @@ void test_models() {
               ollama.model->cost_tiers[0].input_tokens_above == 1000 &&
               ollama.model->cost_tiers[0].input == 3.0,
           "models: cost tiers");
+    check(ollama.model->sampling_params.value("temperature", 0.0) == 0.2,
+          "models: samplingParams");
+    check(ollama.model->sampling_params_by_thinking_level["high"].value("temperature", 0.0) ==
+              0.7,
+          "models: samplingParamsByThinkingLevel");
+    check(ollama.model->max_request_bytes == 123456, "models: inputLimits maxRequestBytes");
 
     const auto high = pi::provider::resolve_thinking(*ollama.model, "high", true);
     check(high.thinking && high.level == "high" && high.effort == "high",
@@ -184,6 +194,8 @@ void test_models() {
     check(deepseek.model->cost_input == 0.5, "models: modelOverrides cost 合并");
     check(deepseek.model->compat.thinking_format == "deepseek",
           "models: modelOverrides compat");
+    check(deepseek.model->sampling_params.value("top_k", 0) == 5,
+          "models: modelOverrides samplingParams");
     const auto mapped = pi::provider::resolve_thinking(*deepseek.model, "high", true);
     check(mapped.thinking && mapped.effort == "max", "models: modelOverrides thinkingLevelMap");
     const auto minimal = pi::provider::resolve_thinking(*deepseek.model, "minimal", true);

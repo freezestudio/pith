@@ -228,6 +228,8 @@ Json build_openai_body(const Config& config, const ChatRequest& request) {
     body["tools"] = std::move(tools);
   }
 
+  apply_sampling_params(body, config, request);
+  enforce_request_limit(body, config);
   return body;
 }
 

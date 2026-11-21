@@ -50,6 +50,11 @@ struct ModelInfo {
   // thinkingLevelMap：用户级别 -> provider effort；nullopt 表示该级别不支持。
   std::unordered_map<std::string, std::optional<std::string>> thinking_level_map;
   ModelCompat compat;
+  // OpenAI 兼容请求体的自由参数；按级别覆盖。
+  Json sampling_params = Json::object();
+  Json sampling_params_by_thinking_level = Json::object();
+  // inputLimits.maxRequestBytes；0 表示不限制。
+  std::int64_t max_request_bytes = 0;
 };
 
 struct ThinkingSelection {

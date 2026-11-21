@@ -182,6 +182,7 @@ Json build_google_body(const Config& config, const ChatRequest& request) {
   }
 
   body["model"] = config.model;
+  enforce_request_limit(body, config);
   return body;
 }
 
