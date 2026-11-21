@@ -145,11 +145,14 @@ Json build_responses_body(const Config& config, const ChatRequest& request) {
   if (!request.tools.empty()) {
     Json tools = Json::array();
     for (const auto& tool : request.tools) {
-      tools.push_back(Json{{"type", "function"},
-                           {"name", tool.name},
-                           {"description", tool.description},
-                           {"parameters", tool.parameters},
-                           {"strict", false}});
+      Json item{{"type", "function"},
+                {"name", tool.name},
+                {"description", tool.description},
+                {"parameters", tool.parameters}};
+      if (config.supports_strict_mode) {
+        item["strict"] = false;
+      }
+      tools.push_back(std::move(item));
     }
     body["tools"] = std::move(tools);
   }

@@ -12029,7 +12029,13 @@
     "text"
    ],
    "contextWindow": 128000,
-   "maxTokens": 8192
+   "maxTokens": 8192,
+   "compat": {
+    "supportsStore": false,
+    "supportsUsageInStreaming": false,
+    "maxTokensField": "max_tokens",
+    "thinkingFormat": "openai"
+   }
   },
   {
    "provider": "meta",
@@ -12562,7 +12568,13 @@
     "text"
    ],
    "contextWindow": 128000,
-   "maxTokens": 32768
+   "maxTokens": 32768,
+   "compat": {
+    "supportsStore": false,
+    "supportsUsageInStreaming": false,
+    "maxTokensField": "max_tokens",
+    "thinkingFormat": "openai"
+   }
   },
   {
    "provider": "mistral",
@@ -12575,7 +12587,13 @@
     "text"
    ],
    "contextWindow": 128000,
-   "maxTokens": 32768
+   "maxTokens": 32768,
+   "compat": {
+    "supportsStore": false,
+    "supportsUsageInStreaming": false,
+    "maxTokensField": "max_tokens",
+    "thinkingFormat": "openai"
+   }
   },
   {
    "provider": "moonshotai",
@@ -13569,7 +13587,13 @@
     "text"
    ],
    "contextWindow": 128000,
-   "maxTokens": 8192
+   "maxTokens": 8192,
+   "compat": {
+    "supportsStore": false,
+    "supportsUsageInStreaming": false,
+    "maxTokensField": "max_tokens",
+    "thinkingFormat": "openai"
+   }
   },
   {
    "provider": "ollama",
@@ -13582,7 +13606,13 @@
     "text"
    ],
    "contextWindow": 32768,
-   "maxTokens": 8192
+   "maxTokens": 8192,
+   "compat": {
+    "supportsStore": false,
+    "supportsUsageInStreaming": false,
+    "maxTokensField": "max_tokens",
+    "thinkingFormat": "openai"
+   }
   },
   {
    "provider": "openai",

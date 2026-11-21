@@ -83,7 +83,17 @@ scripts/gen_models.py --pi-data <pi-ai/dist/providers/data>
 - `compat` 支持会影响请求形状的子集：`supportsReasoningEffort`、
   `maxTokensField`（`max_tokens` / `max_completion_tokens`）、
   `requiresReasoningContentOnAssistantMessages`、`thinkingFormat`
-  （`openai` / `deepseek` / `openrouter`）。
+  （`openai` / `deepseek` / `openrouter` / `zai` / `qwen` / `together` /
+  `ant-ling` / `string-thinking`）、`supportsStore`、`supportsDeveloperRole`、
+  `supportsUsageInStreaming`、`supportsStrictMode`、`supportsTemperature`、
+  `forceAdaptiveThinking`。
+- OpenAI 兼容模型未写 `compat` 时按 pi 的 detectCompat 规则推断：DeepSeek /
+  Z.ai / Together / Moonshot / NVIDIA / Cerebras / Cloudflare / OpenCode /
+  Ant Ling 等走 `max_tokens` 且不发 `store`；OpenAI 使用
+  `max_completion_tokens`、`store=false` 与 reasoning 模型的 `developer` 角色；
+  thinking 格式按 provider 推断为 deepseek / zai / together / ant-ling /
+  openrouter / openai。Mistral / Ollama / LM Studio 的内置条目显式关闭
+  `store` 与 usage streaming。
 - `samplingParams` 合并进 OpenAI 兼容请求体（最后写入，覆盖同名基础字段）；
   `samplingParamsByThinkingLevel` 按用户级别再覆盖一层。
 - `inputLimits.maxRequestBytes` 限制序列化后的请求体大小，超限按 bad-request 处理。
@@ -295,7 +305,8 @@ ctest --test-dir build --output-on-failure
 ## 五、限制
 
 - 更多专用 provider API、provider composer 未实现。
-- 更完整的 `compat`（store / usage streaming / tool history 等）未实现。
+- 长尾 `compat`（session affinity、mid-conversation 工具/系统消息、tool history、
+  grammar tools 等）尚未实现。
 - 图片缩放只覆盖 PNG/JPEG，且依赖可选的 libpng/libjpeg；GIF/WebP 与 EXIF 方向未处理。
 - 已有 `--models` 循环（TUI Ctrl+P）与 `/model`/RPC `set_model` 热切换。
 - skills/templates 不跟随 Pi packages；没有 `/reload`。

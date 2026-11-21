@@ -306,6 +306,12 @@ Result<ProviderBuild> prepare_provider(const Options& options, const provider::M
   out.config.max_tokens_field = model.compat.max_tokens_field;
   out.config.requires_reasoning_content = model.compat.requires_reasoning_content;
   out.config.thinking_format = model.compat.thinking_format;
+  out.config.supports_store = model.compat.supports_store;
+  out.config.supports_developer_role = model.compat.supports_developer_role;
+  out.config.supports_usage_in_streaming = model.compat.supports_usage_in_streaming;
+  out.config.supports_strict_mode = model.compat.supports_strict_mode;
+  out.config.supports_temperature = model.compat.supports_temperature;
+  out.config.force_adaptive_thinking = model.compat.force_adaptive_thinking;
   out.config.sampling_params = model.sampling_params;
   out.config.sampling_params_by_thinking_level = model.sampling_params_by_thinking_level;
   out.config.max_request_bytes = model.max_request_bytes;

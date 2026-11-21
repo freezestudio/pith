@@ -167,8 +167,15 @@ struct Config {
   bool supports_reasoning_effort = true;
   std::string max_tokens_field = "max_tokens";
   bool requires_reasoning_content = false;
-  // openai / deepseek / openrouter；空表示沿用历史行为。
+  // openai / deepseek / openrouter / zai / qwen / together / ant-ling；
+  // 空表示沿用历史行为。
   std::string thinking_format;
+  bool supports_store = false;
+  bool supports_developer_role = false;
+  bool supports_usage_in_streaming = true;
+  bool supports_strict_mode = false;
+  bool supports_temperature = true;
+  bool force_adaptive_thinking = false;
   // 自由 sampling 参数；按 OpenAI 兼容请求体字段合并（后者覆盖前者）。
   Json sampling_params = Json::object();
   Json sampling_params_by_thinking_level = Json::object();

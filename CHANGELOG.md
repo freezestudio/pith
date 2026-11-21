@@ -43,6 +43,11 @@
 - 新增 `inputLimits.images.resize`：请求前按模型限制缩放图片块（PNG/JPEG，
   maxWidth/maxHeight/maxBytes/jpegQuality，逐级 0.75 缩小），会话保留原图；
   libpng/libjpeg 为可选构建依赖，缺失时自动跳过缩放。
+- OpenAI 兼容请求按 pi 的 detectCompat 推断 compat：stream_options 用量、
+  store、developer 角色、strict、max_tokens/max_completion_tokens；
+  新增 zai / qwen / together / ant-ling / string-thinking 思考格式。
+- Anthropic compat 新增 `forceAdaptiveThinking`（adaptive thinking）与
+  `supportsTemperature`（thinking 开启或模型不支持时不发 temperature）。
 
 ## 0.1.11 — 2026-11-20
 

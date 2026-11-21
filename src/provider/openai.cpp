@@ -180,7 +180,8 @@ Json to_openai_message(const Json& pi_message, bool requires_reasoning_content) 
 Json build_openai_body(const Config& config, const ChatRequest& request) {
   Json messages = Json::array();
   if (!request.system.empty()) {
-    messages.push_back(Json{{"role", "system"}, {"content", request.system}});
+    const char* role = config.supports_developer_role ? "developer" : "system";
+    messages.push_back(Json{{"role", role}, {"content", request.system}});
   }
   for (const auto& message : request.messages) {
     if (is_empty_assistant(message)) {
@@ -193,19 +194,53 @@ Json build_openai_body(const Config& config, const ChatRequest& request) {
   body["model"] = config.model;
   body["messages"] = std::move(messages);
   body["stream"] = true;
-  if (config.thinking_format == "openrouter") {
+  if (config.supports_usage_in_streaming) {
+    body["stream_options"] = Json{{"include_usage", true}};
+  }
+  if (config.supports_store) {
+    body["store"] = false;
+  }
+
+  const bool effort_allowed = config.supports_reasoning_effort;
+  const std::string& effort = request.effort;
+  const auto format = config.thinking_format;
+  if (format == "openrouter") {
     body["reasoning"] =
-        Json{{"effort", request.thinking ? (request.effort.empty() ? "medium" : request.effort)
+        Json{{"effort", request.thinking ? (effort.empty() ? "medium" : effort)
                                          : std::string{"none"}}};
-  } else if (config.thinking_format == "openai") {
-    if (request.thinking && !request.effort.empty() && config.supports_reasoning_effort) {
-      body["reasoning_effort"] = request.effort;
+  } else if (format == "zai") {
+    body["thinking"] = request.thinking
+                           ? Json{{"type", "enabled"}, {"clear_thinking", false}}
+                           : Json{{"type", "disabled"}};
+    if (request.thinking && !effort.empty() && effort_allowed) {
+      body["reasoning_effort"] = effort;
+    }
+  } else if (format == "qwen") {
+    body["enable_thinking"] = request.thinking;
+    if (request.thinking && !effort.empty() && effort_allowed) {
+      body["reasoning_effort"] = effort;
+    }
+  } else if (format == "together") {
+    body["reasoning"] = Json{{"enabled", request.thinking}};
+    if (request.thinking && !effort.empty() && effort_allowed) {
+      body["reasoning_effort"] = effort;
+    }
+  } else if (format == "ant-ling") {
+    // 仅 thinking 时发送 reasoning.effort；关闭时不发字段。
+    if (request.thinking && !effort.empty() && effort_allowed) {
+      body["reasoning"] = Json{{"effort", effort}};
+    }
+  } else if (format == "string-thinking") {
+    body["thinking"] = request.thinking ? (effort.empty() ? "high" : effort) : "none";
+  } else if (format == "openai") {
+    if (request.thinking && !effort.empty() && effort_allowed) {
+      body["reasoning_effort"] = effort;
     }
   } else {
-    // 空格式保留历史行为（DeepSeek/兼容服务）；deepseek 显式走 thinking 对象。
+    // deepseek / 空格式：thinking 对象 + 可选 reasoning_effort。
     body["thinking"] = Json{{"type", request.thinking ? "enabled" : "disabled"}};
-    if (request.thinking && !request.effort.empty() && config.supports_reasoning_effort) {
-      body["reasoning_effort"] = request.effort;
+    if (request.thinking && !effort.empty() && effort_allowed) {
+      body["reasoning_effort"] = effort;
     }
   }
   if (request.max_tokens > 0) {
@@ -223,6 +258,9 @@ Json build_openai_body(const Config& config, const ChatRequest& request) {
       function["name"] = tool.name;
       function["description"] = tool.description;
       function["parameters"] = tool.parameters;
+      if (config.supports_strict_mode) {
+        function["strict"] = false;
+      }
       tools.push_back(Json{{"type", "function"}, {"function", std::move(function)}});
     }
     body["tools"] = std::move(tools);

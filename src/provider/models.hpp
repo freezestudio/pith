@@ -24,8 +24,21 @@ struct ModelCompat {
   bool supports_reasoning_effort = true;
   std::string max_tokens_field = "max_tokens";
   bool requires_reasoning_content = false;
-  // openai / deepseek / openrouter；空表示沿用历史行为。
+  // openai / deepseek / openrouter / zai / qwen / together / ant-ling；
+  // 空表示沿用历史行为。
   std::string thinking_format;
+  // OpenAI Chat Completions：是否发送 store=false。
+  bool supports_store = false;
+  // OpenAI Chat Completions：system prompt 使用 developer 角色。
+  bool supports_developer_role = false;
+  // OpenAI Chat Completions：stream_options.include_usage。
+  bool supports_usage_in_streaming = true;
+  // OpenAI Chat Completions / Responses：工具 JSON schema 带 strict 字段。
+  bool supports_strict_mode = false;
+  // Anthropic：是否允许 temperature（自适应 thinking / Opus 4.7+ 不支持）。
+  bool supports_temperature = true;
+  // Anthropic：thinking 使用 adaptive 而不是 budget。
+  bool force_adaptive_thinking = false;
 };
 
 struct ModelInfo {

@@ -247,7 +247,12 @@ Json build_anthropic_body(const Config& config, const ChatRequest& request) {
   }
   body["messages"] = std::move(messages);
   body["stream"] = true;
-  body["thinking"] = Json{{"type", request.thinking ? "enabled" : "disabled"}};
+  if (request.thinking && config.force_adaptive_thinking) {
+    // Claude Opus 4.7+ / 自适应模型：由模型决定思考量，effort 走 output_config。
+    body["thinking"] = Json{{"type", "adaptive"}, {"display", "summarized"}};
+  } else {
+    body["thinking"] = Json{{"type", request.thinking ? "enabled" : "disabled"}};
+  }
   if (request.thinking && !request.effort.empty()) {
     body["output_config"] = Json{{"effort", request.effort}};
   }
@@ -279,7 +284,7 @@ Json build_anthropic_body(const Config& config, const ChatRequest& request) {
   if (request.max_tokens > 0) {
     body["max_tokens"] = request.max_tokens;
   }
-  if (request.temperature.has_value()) {
+  if (request.temperature.has_value() && !request.thinking && config.supports_temperature) {
     body["temperature"] = *request.temperature;
   }
 

@@ -598,6 +598,67 @@ void test_openai_request() {
   check(near(sampled["temperature"].get<double>(), 0.9), "openai sampling: 级别覆盖");
   check(near(sampled["top_p"].get<double>(), 0.8), "openai sampling: 基础参数");
 
+  check(body["stream_options"]["include_usage"] == true, "openai body: usage streaming");
+  check(!body.contains("store"), "openai body: 默认不写 store");
+
+  Config openai_like = config;
+  openai_like.supports_store = true;
+  openai_like.supports_developer_role = true;
+  openai_like.supports_usage_in_streaming = false;
+  openai_like.supports_strict_mode = true;
+  openai_like.max_tokens_field = "max_completion_tokens";
+  ChatRequest with_system = request;
+  with_system.system = "系统";
+  with_system.tools.push_back(
+      pi::provider::ToolSpec{"t", "d", Json::parse(R"({"type":"object"})")});
+  const Json extended = pi::provider::build_openai_body(openai_like, with_system);
+  check(extended["messages"][0]["role"] == "developer", "openai compat: developer role");
+  check(extended["store"] == false, "openai compat: store=false");
+  check(!extended.contains("stream_options"), "openai compat: 关闭 usage streaming");
+  check(extended["tools"][0]["function"]["strict"] == false, "openai compat: strict 字段");
+
+  Config zai = config;
+  zai.thinking_format = "zai";
+  ChatRequest off = request;
+  off.thinking = false;
+  const Json zai_on = pi::provider::build_openai_body(zai, off);
+  check(zai_on["thinking"]["type"] == "disabled", "openai compat: zai 关闭");
+  ChatRequest zai_request = request;
+  zai_request.thinking = true;
+  zai_request.effort = "high";
+  const Json zai_body = pi::provider::build_openai_body(zai, zai_request);
+  check(zai_body["thinking"]["type"] == "enabled" &&
+            zai_body["thinking"]["clear_thinking"] == false,
+        "openai compat: zai thinking");
+  check(zai_body["reasoning_effort"] == "high", "openai compat: zai effort");
+
+  Config qwen = config;
+  qwen.thinking_format = "qwen";
+  check(pi::provider::build_openai_body(qwen, off)["enable_thinking"] == false,
+        "openai compat: qwen 关闭");
+  check(pi::provider::build_openai_body(qwen, zai_request)["enable_thinking"] == true,
+        "openai compat: qwen 开启");
+
+  Config together = config;
+  together.thinking_format = "together";
+  const Json together_body = pi::provider::build_openai_body(together, zai_request);
+  check(together_body["reasoning"]["enabled"] == true, "openai compat: together reasoning");
+  check(together_body["reasoning_effort"] == "high", "openai compat: together effort");
+
+  Config ant_ling = config;
+  ant_ling.thinking_format = "ant-ling";
+  check(!pi::provider::build_openai_body(ant_ling, off).contains("reasoning"),
+        "openai compat: ant-ling 关闭不写 reasoning");
+  check(pi::provider::build_openai_body(ant_ling, zai_request)["reasoning"]["effort"] == "high",
+        "openai compat: ant-ling effort");
+
+  Config string_thinking = config;
+  string_thinking.thinking_format = "string-thinking";
+  check(pi::provider::build_openai_body(string_thinking, zai_request)["thinking"] == "high",
+        "openai compat: string thinking");
+  check(pi::provider::build_openai_body(string_thinking, off)["thinking"] == "none",
+        "openai compat: string thinking 关闭");
+
   Config limited = config;
   limited.max_request_bytes = 16;
   bool limited_thrown = false;
@@ -670,6 +731,29 @@ void test_anthropic_request() {
         "anthropic oauth: Claude Code 身份");
   check(oauth_body["system"][1]["text"] == "你是助手\n\n补充规则",
         "anthropic oauth: 保留 system prompt");
+
+  Config adaptive = config;
+  adaptive.force_adaptive_thinking = true;
+  const Json adaptive_body = pi::provider::build_anthropic_body(adaptive, request);
+  check(adaptive_body["thinking"]["type"] == "adaptive", "anthropic compat: adaptive thinking");
+  check(adaptive_body["thinking"]["display"] == "summarized",
+        "anthropic compat: adaptive display");
+  check(adaptive_body["output_config"]["effort"] == "high",
+        "anthropic compat: adaptive effort");
+
+  ChatRequest with_temp = request;
+  with_temp.thinking = false;
+  with_temp.temperature = 0.4;
+  Config temp_config;
+  const Json temp_body = pi::provider::build_anthropic_body(temp_config, with_temp);
+  check(near(temp_body["temperature"].get<double>(), 0.4), "anthropic compat: temperature");
+  temp_config.supports_temperature = false;
+  check(!pi::provider::build_anthropic_body(temp_config, with_temp).contains("temperature"),
+        "anthropic compat: 不支持 temperature");
+  ChatRequest thinking_temp = request;
+  thinking_temp.temperature = 0.4;
+  check(!pi::provider::build_anthropic_body(config, thinking_temp).contains("temperature"),
+        "anthropic compat: thinking 时不发 temperature");
 
   cached.cache_retention = pi::provider::CacheRetention::Long;
   const Json long_body = pi::provider::build_anthropic_body(config, cached);

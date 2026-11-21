@@ -316,6 +316,58 @@ void test_project_override() {
   check(model.model != nullptr && model.model->base_url == "http://b", "models: 项目 baseUrl");
 }
 
+void test_compat_detection() {
+  TempDir dir;
+  const auto agent = dir.path / "agent";
+  write_file(agent / "models.json", R"json({
+    "providers": {
+      "openai": {
+        "baseUrl": "https://api.openai.com/v1",
+        "api": "openai-completions",
+        "apiKey": "k",
+        "models": [
+          {"id": "reasoning-model", "reasoning": true},
+          {"id": "plain-model"}
+        ]
+      },
+      "local": {
+        "baseUrl": "http://localhost:9999/v1",
+        "api": "openai-completions",
+        "apiKey": "k",
+        "models": [{"id": "m", "compat": {"maxTokensField": "max_tokens",
+                                          "supportsUsageInStreaming": false,
+                                          "supportsStore": false,
+                                          "thinkingFormat": "deepseek"}}]
+      }
+    }
+  })json");
+
+  std::vector<std::string> warnings;
+  const auto registry = pi::provider::ModelRegistry::load(agent, {}, warnings);
+  const auto reasoning = registry.resolve("openai/reasoning-model", "");
+  check(reasoning.model != nullptr, "compat: openai reasoning 模型");
+  if (reasoning.model != nullptr) {
+    check(reasoning.model->compat.supports_store, "compat: openai store");
+    check(reasoning.model->compat.supports_developer_role, "compat: openai developer role");
+    check(reasoning.model->compat.supports_usage_in_streaming, "compat: openai usage streaming");
+    check(reasoning.model->compat.max_tokens_field == "max_completion_tokens",
+          "compat: openai maxTokensField");
+    check(reasoning.model->compat.thinking_format == "openai", "compat: openai thinkingFormat");
+  }
+  const auto plain = registry.resolve("openai/plain-model", "");
+  check(plain.model != nullptr && !plain.model->compat.supports_developer_role,
+        "compat: 非 reasoning 不用 developer");
+
+  const auto local = registry.resolve("local/m", "");
+  check(local.model != nullptr, "compat: 自定义 provider");
+  if (local.model != nullptr) {
+    check(!local.model->compat.supports_store, "compat: 显式 store 覆盖");
+    check(!local.model->compat.supports_usage_in_streaming, "compat: 显式 usage 覆盖");
+    check(local.model->compat.max_tokens_field == "max_tokens", "compat: 显式 maxTokensField");
+    check(local.model->compat.thinking_format == "deepseek", "compat: 显式 thinkingFormat");
+  }
+}
+
 void test_catalog() {
   TempDir dir;
   const auto agent = dir.path / "agent";
@@ -353,6 +405,26 @@ void test_catalog() {
         "catalog: deepseek thinkingLevelMap");
   check(flash.model != nullptr && flash.model->image_resize.active(),
         "catalog: deepseek image resize");
+  check(flash.model != nullptr && !flash.model->compat.supports_store &&
+            !flash.model->compat.supports_developer_role,
+        "catalog: deepseek store/developer");
+
+  const auto zai = registry.resolve("zai/glm-4.7", "");
+  check(zai.model != nullptr && zai.model->compat.thinking_format == "zai" &&
+            zai.model->compat.max_tokens_field == "max_tokens" &&
+            !zai.model->compat.supports_store &&
+            !zai.model->compat.supports_reasoning_effort,
+        "catalog: zai compat");
+
+  const auto together = registry.resolve("together/MiniMaxAI/MiniMax-M3", "");
+  check(together.model != nullptr && together.model->compat.thinking_format == "together",
+        "catalog: together compat");
+
+  const auto groq = registry.resolve("groq/llama-3.1-8b-instant", "");
+  check(groq.model != nullptr && groq.model->compat.supports_store &&
+            groq.model->compat.max_tokens_field == "max_completion_tokens" &&
+            groq.model->compat.thinking_format == "openai",
+        "catalog: groq compat 检测");
 
   const auto openrouter = registry.resolve("openrouter/anthropic/claude-sonnet-4.5", "");
   check(openrouter.model != nullptr && openrouter.model->provider == "openrouter",
@@ -390,6 +462,7 @@ void test_catalog() {
 int main() {
   test_models();
   test_project_override();
+  test_compat_detection();
   test_catalog();
 
   if (g_failures != 0) {

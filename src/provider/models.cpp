@@ -236,6 +236,80 @@ const std::unordered_map<std::string, ProviderDefaults>& provider_defaults() {
   return defaults;
 }
 
+// 与 pi 的 openai-completions detectCompat 对齐：按 provider/baseUrl 推断默认值，
+// models.json 的 compat 再逐字段覆盖。
+ModelCompat detect_openai_compat(const std::string& provider, const std::string& base_url,
+                                 bool reasoning) {
+  const std::string base = lowercase(base_url);
+  const auto has = [&base](std::string_view needle) {
+    return base.find(needle) != std::string::npos;
+  };
+  const bool is_zai = provider == "zai" || provider == "zai-coding-cn" || has("api.z.ai") ||
+                      has("open.bigmodel.cn");
+  const bool is_together = provider == "together" || has("api.together.ai") ||
+                           has("api.together.xyz");
+  const bool is_moonshot = provider == "moonshotai" || provider == "moonshotai-cn" ||
+                           has("api.moonshot.");
+  const bool is_openrouter = provider == "openrouter" || has("openrouter.ai");
+  const bool is_cloudflare_workers = provider == "cloudflare-workers-ai" ||
+                                     has("api.cloudflare.com");
+  const bool is_cloudflare_gateway = provider == "cloudflare-ai-gateway" ||
+                                     has("gateway.ai.cloudflare.com");
+  const bool is_nvidia = provider == "nvidia" || has("integrate.api.nvidia.com");
+  const bool is_ant_ling = provider == "ant-ling" || has("api.ant-ling.com");
+  const bool is_cerebras = provider == "cerebras" || has("cerebras.ai");
+  const bool is_deepseek = provider == "deepseek" || has("deepseek.com");
+  const bool is_grok = provider == "xai" || has("api.x.ai");
+  const bool is_openai = provider == "openai" || has("api.openai.com");
+  const bool is_non_standard =
+      is_nvidia || is_cerebras || is_grok || is_together || has("chutes.ai") || is_deepseek ||
+      is_zai || is_moonshot || provider == "opencode" || has("opencode.ai") ||
+      is_cloudflare_workers || is_cloudflare_gateway || is_ant_ling;
+  const bool use_max_tokens = has("chutes.ai") || is_deepseek || is_moonshot ||
+                              is_cloudflare_gateway || is_together || is_nvidia || is_ant_ling ||
+                              is_zai;
+
+  ModelCompat compat;
+  compat.supports_store = !is_non_standard;
+  compat.supports_developer_role = is_openai && reasoning;
+  compat.supports_reasoning_effort =
+      !(is_grok || is_zai || is_moonshot || is_together || is_cloudflare_gateway || is_nvidia ||
+        is_ant_ling);
+  compat.supports_usage_in_streaming = true;
+  compat.max_tokens_field = use_max_tokens ? "max_tokens" : "max_completion_tokens";
+  compat.requires_reasoning_content = is_deepseek;
+  compat.thinking_format = is_deepseek   ? "deepseek"
+                           : is_zai      ? "zai"
+                           : is_together ? "together"
+                           : is_ant_ling ? "ant-ling"
+                           : is_openrouter ? "openrouter"
+                                           : "openai";
+  return compat;
+}
+
+void apply_compat_json(ModelCompat& compat, const Json& value) {
+  if (!value.is_object()) {
+    return;
+  }
+  compat.supports_reasoning_effort =
+      value.value("supportsReasoningEffort", compat.supports_reasoning_effort);
+  compat.max_tokens_field = string_or(value, "maxTokensField", compat.max_tokens_field);
+  compat.requires_reasoning_content = value.value(
+      "requiresReasoningContentOnAssistantMessages", compat.requires_reasoning_content);
+  compat.thinking_format = string_or(value, "thinkingFormat", compat.thinking_format);
+  compat.supports_store = value.value("supportsStore", compat.supports_store);
+  compat.supports_developer_role =
+      value.value("supportsDeveloperRole", compat.supports_developer_role);
+  compat.supports_usage_in_streaming =
+      value.value("supportsUsageInStreaming", compat.supports_usage_in_streaming);
+  compat.supports_strict_mode =
+      value.value("supportsStrictMode", compat.supports_strict_mode);
+  compat.supports_temperature =
+      value.value("supportsTemperature", compat.supports_temperature);
+  compat.force_adaptive_thinking =
+      value.value("forceAdaptiveThinking", compat.force_adaptive_thinking);
+}
+
 ModelInfo model_from_json(const Json& value, const std::string& provider,
                           const std::string& provider_base, const std::string& provider_api,
                           const std::string& provider_key,
@@ -342,15 +416,11 @@ ModelInfo model_from_json(const Json& value, const std::string& provider,
       }
     }
   }
+  if (model.api == "openai-completions") {
+    model.compat = detect_openai_compat(model.provider, model.base_url, model.reasoning);
+  }
   if (const auto compat = value.find("compat"); compat != value.end() && compat->is_object()) {
-    model.compat.supports_reasoning_effort =
-        compat->value("supportsReasoningEffort", model.compat.supports_reasoning_effort);
-    model.compat.max_tokens_field =
-        string_or(*compat, "maxTokensField", model.compat.max_tokens_field);
-    model.compat.requires_reasoning_content = compat->value(
-        "requiresReasoningContentOnAssistantMessages", model.compat.requires_reasoning_content);
-    model.compat.thinking_format = string_or(*compat, "thinkingFormat",
-                                             model.compat.thinking_format);
+    apply_compat_json(model.compat, *compat);
   }
   if (const auto params = value.find("samplingParams");
       params != value.end() && params->is_object()) {
@@ -437,14 +507,7 @@ void apply_model_override(ModelInfo& model, const Json& value) {
     }
   }
   if (const auto compat = value.find("compat"); compat != value.end() && compat->is_object()) {
-    model.compat.supports_reasoning_effort =
-        compat->value("supportsReasoningEffort", model.compat.supports_reasoning_effort);
-    model.compat.max_tokens_field =
-        string_or(*compat, "maxTokensField", model.compat.max_tokens_field);
-    model.compat.requires_reasoning_content = compat->value(
-        "requiresReasoningContentOnAssistantMessages", model.compat.requires_reasoning_content);
-    model.compat.thinking_format =
-        string_or(*compat, "thinkingFormat", model.compat.thinking_format);
+    apply_compat_json(model.compat, *compat);
   }
   if (const auto params = value.find("samplingParams");
       params != value.end() && params->is_object()) {
