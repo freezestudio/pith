@@ -45,27 +45,67 @@ using namespace detail;
 
 namespace {
 
-// pith 图形 mark：4 格宽、2 行高，用半块字符画一个 “P”；
-// 品牌色固定（珊瑚/蓝/黄），不随主题变化。
+// pith 图形 mark：左侧复用 pi 的 4×2 半块 “Pi”，右侧追加同风格的
+// “t”“h”，整体视觉读作 “Pith”。品牌色固定（珊瑚/蓝/黄）。
 constexpr const char* kCoral = "\x1b[38;2;228;138;122m";
 constexpr const char* kYellow = "\x1b[38;2;234;182;93m";
 constexpr const char* kBlue = "\x1b[38;2;79;142;179m";
+constexpr const char* kBlueBg = "\x1b[48;2;79;142;179m";
 constexpr const char* kLogoReset = "\x1b[0m";
 
-std::string pith_logo_top(bool color) {
+// pi 原始 logo 的两行（4 格宽）。
+std::string pi_logo_top(bool color) {
   if (!color) {
-    return "\u2588\u2580\u2588 ";
+    return "\u2580\u2580\u2588 ";
   }
-  return std::string{kBlue} + "\u2588" + kLogoReset + kCoral + "\u2580" + kLogoReset +
-         kYellow + "\u2588" + kLogoReset + " ";
+  return std::string{kCoral} + kBlueBg + "\u2580" + kLogoReset + kCoral + "\u2580\u2588" +
+         kLogoReset + " ";
+}
+
+std::string pi_logo_bottom(bool color) {
+  if (!color) {
+    return "\u2588\u2580 \u2588";
+  }
+  return std::string{kBlue} + "\u2588\u2580" + kLogoReset + " " + kYellow + "\u2588" +
+         kLogoReset;
+}
+
+// “t”：4×4 像素，上横线 + 竖干。
+std::string t_top(bool color) {
+  if (!color) {
+    return "\u2584\u2588\u2584 ";
+  }
+  return std::string{kCoral} + "\u2584\u2588\u2584" + kLogoReset + " ";
+}
+
+std::string t_bottom(bool color) {
+  if (!color) {
+    return " \u2588  ";
+  }
+  return std::string{" "} + kCoral + "\u2588" + kLogoReset + "  ";
+}
+
+// “h”：4×4 像素，左竖干 + 肩部 + 右竖干。
+std::string h_top(bool color) {
+  if (!color) {
+    return "\u2588\u2584\u2584 ";
+  }
+  return std::string{kBlue} + "\u2588\u2584\u2584" + kLogoReset + " ";
+}
+
+std::string h_bottom(bool color) {
+  if (!color) {
+    return "\u2588 \u2588 ";
+  }
+  return std::string{kBlue} + "\u2588 \u2588" + kLogoReset + " ";
+}
+
+std::string pith_logo_top(bool color) {
+  return pi_logo_top(color) + t_top(color) + h_top(color);
 }
 
 std::string pith_logo_bottom(bool color) {
-  if (!color) {
-    return "\u2588\u2580\u2580 ";
-  }
-  return std::string{kBlue} + "\u2588" + kLogoReset + kCoral + "\u2580" + kLogoReset +
-         kCoral + "\u2580" + kLogoReset + " ";
+  return pi_logo_bottom(color) + t_bottom(color) + h_bottom(color);
 }
 
 // Apple Terminal 对半块字符的行间对齐有间隙，退回文字标识。
@@ -296,7 +336,7 @@ void App::print_startup() {
     header += paint("  \u00b7  ", c_dim()) + name;
   }
   emit_line(header);
-  // logo 占 4 格；提示行缩进 5 格与其对齐。
+  // logo 占 12 格（回退 wordmark 为 4 格）；提示行与版本列对齐。
   if (pixel_logo) {
     emit_line(pith_logo_bottom(color_) + " " + paint(hints, c_dim()));
   } else {
