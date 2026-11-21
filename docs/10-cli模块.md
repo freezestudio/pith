@@ -183,23 +183,38 @@ pith auth / mcp / migrate / plugin
 
 ## 四、json 模式事件
 
-每行一个 JSON 对象：
+每行一个 JSON 对象，事件形状与 pi 的 `--mode json` 对齐（细节与差异见
+`docs/31-JSON与RPC对拍.md`）：
 
 ```json
+{"type":"session","version":3,"id":"...","timestamp":"...","cwd":"..."}
 {"type":"agent_start"}
+{"type":"message_start","message":{"role":"system","content":"","sections":{...}}}
+{"type":"message_end","message":{"role":"system","content":"","sections":{...}}}
+{"type":"message_start","message":{"role":"user","content":[...]}}
 {"type":"message_end","message":{"role":"user","content":[...]}}
 {"type":"turn_start","turn":0}
 {"type":"message_start","message":{"role":"assistant","content":[]}}
-{"type":"message_update","delta":{"type":"text_delta","text":"..."}}
-{"type":"message_update","delta":{"type":"thinking_delta","text":"..."}}
-{"type":"message_update","delta":{"type":"tool_call_delta","id":"...","name":"bash","argumentsDelta":"{\"comm"}}
+{"type":"message_update","assistantMessageEvent":{"type":"text_start",...}}
+{"type":"message_update","assistantMessageEvent":{"type":"text_delta","delta":"..."},"delta":{...}}
+{"type":"message_update","assistantMessageEvent":{"type":"toolcall_start",...}}
+{"type":"message_update","assistantMessageEvent":{"type":"toolcall_delta","delta":"{\"comm"}}
+{"type":"message_update","assistantMessageEvent":{"type":"toolcall_end","toolCall":{...}}}
+{"type":"message_update","assistantMessageEvent":{"type":"text_end","content":"..."}}
 {"type":"message_end","message":{"role":"assistant","content":[...],"usage":{...},"stopReason":"toolUse"}}
 {"type":"tool_execution_start","toolCallId":"...","toolName":"bash","args":{"command":"pwd"}}
-{"type":"tool_execution_end","toolCallId":"...","toolName":"bash","result":{...},"isError":false}
-{"type":"agent_end","reason":"completed"}
+{"type":"tool_execution_end","toolCallId":"...","toolName":"bash","result":{...},"isError":false,"durationMs":1}
+{"type":"message_start","message":{"role":"toolResult",...}}
+{"type":"message_end","message":{"role":"toolResult",...}}
+{"type":"turn_end","message":{...},"toolResults":[...]}
+{"type":"agent_end","reason":"completed","messages":[...],"willRetry":false}
+{"type":"agent_settled","aborted":false}
 ```
 
-`agent_end.reason`：`completed` / `aborted` / `error`。
+- `delta` 是旧版兼容字段；新客户端应优先读 `assistantMessageEvent`。
+- `agent_end.reason`：`completed` / `aborted` / `error`；pi 只有 `messages` /
+  `willRetry`，pith 额外保留 `reason`/`error`。
+- 事件 golden 在 `tests/golden/*.jsonl`，用 `PITH_UPDATE_GOLDEN=1` 显式更新。
 
 ## 五、退出码
 
@@ -246,5 +261,6 @@ pwd
 - 交互界面用 `--mode tui`；stdin/stdout 都是 TTY 时默认进入，带 prompt 会作为初始消息发送。
   `-p` 强制 print/non-interactive。
 - 没有会话选择器（`--resume` 的交互列表），只能 `-c` 或显式 `--session`。
-- `--mode json` 的事件字段是本实现自定义的稳定子集，尚未与 pi 的 json 模式逐字段对拍。
+- `--mode json` 已与 pi 逐字段对拍并有 golden；剩余差异（`turn_start` 位置等）
+  见 `docs/31-JSON与RPC对拍.md`。
 - 每次 print/json 运行只处理一轮用户输入；长驻双向控制用 `--mode rpc`，交互式 REPL 用 `--mode tui`。

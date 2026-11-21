@@ -65,6 +65,7 @@ public:
 
   // 当前上下文的 token 估算（含 system/tools）。
   [[nodiscard]] std::int64_t estimated_context_tokens() const;
+  [[nodiscard]] bool is_compacting() const noexcept { return compacting_.load(); }
 
   // 清空排队消息并返回（RPC clear_queue）。
   [[nodiscard]] QueuedMessages clear_queue();
@@ -87,8 +88,13 @@ private:
 
   void append_user_message(const std::string& text, const AgentEventCallback& on_event,
                            const std::vector<Json>& images = {});
-  void append_tool_result(const provider::ToolCall& call, const ToolResult& result,
+  Json append_tool_result(const provider::ToolCall& call, const ToolResult& result,
                           const AgentEventCallback& on_event);
+  // 发送 agent_end，并带上当前活跃分支的消息快照（pi 的 agent_end.messages）。
+  void emit_agent_end(const AgentEventCallback& on_event, const std::string& reason,
+                      const std::string& error);
+  // pi 在每次 run 开头发送 system 的 message_start/message_end。
+  void emit_system_message(const AgentEventCallback& on_event);
 
   [[nodiscard]] std::vector<std::string> take_steering();
   [[nodiscard]] std::vector<std::string> take_follow_up();
@@ -115,6 +121,7 @@ private:
   std::atomic_bool abort_{false};
   std::atomic_bool abort_retry_{false};
   std::atomic_bool running_{false};
+  std::atomic_bool compacting_{false};
   mutable std::atomic<std::int64_t> cached_context_tokens_{0};
   ToolRuntime tool_runtime_;
 };

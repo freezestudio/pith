@@ -35,6 +35,7 @@ struct AgentEvent {
     CompactionEnd,
     AutoRetryStart,
     AutoRetryEnd,
+    TurnEnd,
     AgentEnd,
   };
 
@@ -42,6 +43,8 @@ struct AgentEvent {
   int turn = 0;
   // MessageDelta 的通道：text / thinking / tool
   std::string channel;
+  // delta 生命周期：start / delta / end（对齐 pi 的 *MessageEvent）。
+  std::string phase = "delta";
   std::string text;
   // MessageStart / MessageEnd 的完整消息
   Json message = Json::object();
@@ -50,6 +53,10 @@ struct AgentEvent {
   std::string tool_name;
   Json tool_arguments = Json::object();
   Json tool_message = Json::object();
+  // TurnEnd：本轮 assistant 消息与工具结果（pi 的 turn_end 形状）。
+  Json tool_results = Json::array();
+  // AgentEnd：完整消息快照（pi 的 agent_end.messages）。
+  Json messages = Json::array();
   // AgentEnd
   std::string reason;
   std::string error;

@@ -163,6 +163,8 @@ const char* agent_event_name(agent::AgentEvent::Kind kind) noexcept {
     return "auto_retry_start";
   case Kind::AutoRetryEnd:
     return "auto_retry_end";
+  case Kind::TurnEnd:
+    return "turn_end";
   case Kind::AgentEnd:
     return "agent_end";
   }
@@ -923,6 +925,12 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
       }
       if (!event.message.empty()) {
         payload["message"] = event.message;
+      }
+      if (!event.tool_results.empty()) {
+        payload["toolResults"] = event.tool_results;
+      }
+      if (!event.messages.empty()) {
+        payload["messages"] = event.messages;
       }
       if (!event.text.empty()) {
         payload["text"] = event.text;

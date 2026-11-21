@@ -1,5 +1,19 @@
 # Changelog
 
+## 未发布
+
+- JSON/RPC 事件与 pi 1.6.0 对拍：新增 `session`、`turn_end`、`agent_settled`；
+  user/system/toolResult 补齐 `message_start`/`message_end`；
+  `message_update.assistantMessageEvent` 覆盖 `text_*`/`thinking_*`/
+  `toolcall_start|delta|end`；`tool_execution_end` 增加 `durationMs`；
+  `agent_end` 增加 `messages`/`willRetry`（保留 `reason`/`error`）。
+- RPC `get_state` 增加 `isCompacting`、`steeringMode`、`followUpMode`，
+  `contextWindow` 返回模型窗口，`model.name` 使用 models.json 显示名。
+- `get_messages` 与 `messageCount` 不再包含 system prompt（与 pi 一致）。
+- 新增 `tests/test_golden` 与 `tests/golden/*.jsonl`；`PITH_UPDATE_GOLDEN=1`
+  显式更新。
+- 修复 macOS libc++ 不支持 `std::chrono::current_zone()` 导致的构建失败。
+
 ## 0.1.11 — 2026-11-20
 
 - `pith doctor --fix-all`：目录 + 损坏 settings/信任库一次修复，保留备份。

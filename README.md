@@ -32,6 +32,7 @@ pi（https://pi.dev）核心功能的 C++ 移植版。可执行文件名为 `pit
 - [x] CLI（print / json、`@file`、会话续写、`-r` 会话选择器、SIGINT 中止）
 - [x] CLI / RPC 导出（`--export`、RPC `export_html`，自包含 HTML）
 - [x] RPC 模式（JSONL stdio，prompt/steer/abort/会话切换/fork/clone/bash/export/模型与 thinking 控制/自动重试，含单测与真实冒烟）
+- [x] JSON/RPC 事件与 pi 对拍：`session`/`turn_end`/`agent_settled`、`assistantMessageEvent`、toolResult 消息事件；golden 回归见 `docs/31`
 - [x] TUI（默认 fullscreen，可 `--tui-mode regular`：原生 pi 风格状态栏、`/`/`@` 补全、`!bash`、多行输入与 bracketed paste、CSI-u/modifyOtherKeys、follow-up/dequeue、undo/yank、全局工具折叠（含流式 bash）与工具块点击、全屏翻页/顶底/用户消息跳转与滚动条、鼠标拖选复制、model/session/tree 选择器过滤与树折叠/过滤/标签、`/settings`/`/scoped-models`/`/reload`、`/bug`/`/share`、`Ctrl-V` 剪贴板与拖放图片、regular 内联图片预览、工具渲染、Markdown（表格/嵌套列表/代码着色）、会话切换、fullscreen 鼠标滚轮/点击、运行中 steering、组件树 footer、transcript 搜索、keybindings、外部编辑器、assistant 文本复制、`/export`，含单测与真实终端冒烟）
 
 ## 依赖
@@ -81,6 +82,9 @@ PICPP_STDEXEC_DIR=/path/to/stdexec ./scripts/ci.sh
 
 # 插件 UI 的 TUI 端到端冒烟（需要 tmux + python3）
 ./scripts/smoke_plugin_ui_tmux.sh
+
+# JSON/RPC 事件 golden 回归（见 docs/31）
+ctest --test-dir build -R golden --output-on-failure
 
 # 核心性能基准（非 CI 门禁，见 docs/30）
 PICPP_STDEXEC_DIR=/path/to/stdexec ./scripts/bench.sh
@@ -145,6 +149,7 @@ MCP 详见 `docs/17-mcp模块.md`。
 最新体检结论与下一阶段（M12–M16）规划见 `docs/25-现状体检与下一阶段路线图.md`。
 模块化、现代 C++ 与插件化重构方案见 `docs/27-重构与现代C++方案.md`。
 插件 C ABI 与清单协议见 `docs/28-插件SDK-v1.md`。
+JSON/RPC 字段对拍与 golden 见 `docs/31-JSON与RPC对拍.md`。
 
 `cmake/Dependencies.cmake` 默认通过 `PICPP_GITHUB_MIRROR` 走镜像拉取 stdexec。
 置空可直连：`-DPICPP_GITHUB_MIRROR=`。

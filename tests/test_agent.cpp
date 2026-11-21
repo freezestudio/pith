@@ -224,8 +224,16 @@ void test_single_turn() {
 
   check(count_events(events, AgentEvent::Kind::AgentStart) == 1, "single: AgentStart");
   check(count_events(events, AgentEvent::Kind::TurnStart) == 1, "single: TurnStart");
-  check(count_events(events, AgentEvent::Kind::MessageStart) == 1, "single: MessageStart");
-  check(count_events(events, AgentEvent::Kind::MessageDelta) == 1, "single: MessageDelta");
+  check(count_events(events, AgentEvent::Kind::MessageStart) == 2, "single: MessageStart");
+  check(!events.empty() && events.front().kind == AgentEvent::Kind::AgentStart,
+        "single: AgentStart 最先");
+  if (events.size() > 2) {
+    check(events[1].kind == AgentEvent::Kind::MessageStart &&
+              events[1].message.value("role", "") == "user",
+          "single: 用户消息先 start");
+  }
+  check(count_events(events, AgentEvent::Kind::MessageDelta) == 3,
+        "single: MessageDelta（start/delta/end）");
   check(count_events(events, AgentEvent::Kind::MessageEnd) == 2,
         "single: user+assistant MessageEnd");
   check(count_events(events, AgentEvent::Kind::AgentEnd) == 1, "single: AgentEnd");

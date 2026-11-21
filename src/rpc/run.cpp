@@ -43,6 +43,7 @@ int run(const config::Options& options) {
   meta.session_id = runtime->session->header().id;
   meta.provider = runtime->model.provider;
   meta.model = runtime->model.id;
+  meta.model_name = runtime->model.name;
   meta.base_url = options.base_url_set ? options.base_url : runtime->model.base_url;
   meta.api = runtime->api;
   meta.thinking_level =

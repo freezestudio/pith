@@ -38,6 +38,11 @@ add_executable(test_rpc test_rpc.cpp)
 target_link_libraries(test_rpc PRIVATE pi_core)
 add_test(NAME rpc COMMAND test_rpc)
 
+add_executable(test_golden test_golden.cpp)
+target_link_libraries(test_golden PRIVATE pi_core)
+target_compile_definitions(test_golden PRIVATE PITH_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/golden")
+add_test(NAME golden COMMAND test_golden)
+
 add_executable(test_tui test_tui.cpp)
 target_link_libraries(test_tui PRIVATE pi_core)
 add_test(NAME tui COMMAND test_tui)

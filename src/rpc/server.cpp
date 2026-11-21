@@ -42,6 +42,10 @@ std::int64_t usage_value(const Json& usage, std::string_view key) {
   return value != usage.end() && value->is_number() ? value->get<std::int64_t>() : 0;
 }
 
+std::string_view queue_mode_name(agent::QueueMode mode) {
+  return mode == agent::QueueMode::OneAtATime ? "one-at-a-time" : "all";
+}
+
 double usage_cost(const Json& usage) {
   const auto cost = usage.find("cost");
   if (cost == usage.end() || !cost->is_object()) {
@@ -351,7 +355,7 @@ void Server::cmd_clear_queue(const std::string& id) {
 Json Server::model_object() const {
   return Json{
       {"id", meta_.model},
-      {"name", meta_.model},
+      {"name", meta_.model_name.empty() ? meta_.model : meta_.model_name},
       {"api", meta_.api},
       {"provider", meta_.provider},
       {"baseUrl", meta_.base_url},
@@ -366,6 +370,9 @@ void Server::cmd_get_state(const std::string& id) {
   data["model"] = model_object();
   data["thinkingLevel"] = meta_.thinking_level;
   data["isStreaming"] = busy_.load(std::memory_order_relaxed);
+  data["isCompacting"] = loop_.is_compacting();
+  data["steeringMode"] = queue_mode_name(loop_.steering_mode());
+  data["followUpMode"] = queue_mode_name(loop_.follow_up_mode());
   data["sessionFile"] = meta_.session_file;
   data["sessionId"] = meta_.session_id;
   data["sessionName"] = session_.session_name();
@@ -376,7 +383,8 @@ void Server::cmd_get_state(const std::string& id) {
   data["sandbox"] = loop_.options().sandbox.workspace_only ? "workspace" : "off";
   data["sandboxBackend"] = tool::sandbox_backend_name(loop_.options().sandbox);
   data["contextTokens"] = loop_.estimated_context_tokens();
-  data["contextWindow"] = loop_.options().compaction.context_window;
+  data["contextWindow"] = meta_.context_window > 0 ? meta_.context_window
+                                                  : loop_.options().compaction.context_window;
   respond(id, "get_state", std::move(data));
 }
 

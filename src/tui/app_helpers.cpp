@@ -4,8 +4,8 @@
 
 #include <algorithm>
 #include <chrono>
-#include <format>
 #include <cctype>
+#include <ctime>
 #include <string>
 #include <string_view>
 
@@ -118,9 +118,17 @@ std::string shell_quote(std::string_view text) {
 }
 
 std::string local_timestamp() {
-  const auto now = std::chrono::system_clock::now();
-  const auto local = std::chrono::current_zone()->to_local(std::chrono::floor<std::chrono::seconds>(now));
-  return std::format("{:%Y%m%d-%H%M%S}", local);
+  // std::chrono::current_zone() 在部分 libc++（macOS）尚未提供，用 POSIX 本地时间。
+  const std::time_t now = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
+  std::tm local{};
+#if defined(_WIN32)
+  localtime_s(&local, &now);
+#else
+  localtime_r(&now, &local);
+#endif
+  char buffer[32] = {};
+  const std::size_t size = std::strftime(buffer, sizeof(buffer), "%Y%m%d-%H%M%S", &local);
+  return std::string(buffer, size);
 }
 
 std::string message_text(const Json& message) {

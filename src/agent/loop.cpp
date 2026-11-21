@@ -205,6 +205,11 @@ CompactionOutcome AgentLoop::compact_internal(const std::string& reason,
                                               const std::string& custom_instructions,
                                               const AgentEventCallback& on_event) {
   cancel_cache_warming();
+  compacting_.store(true, std::memory_order_relaxed);
+  struct CompactingReset {
+    std::atomic_bool& flag;
+    ~CompactingReset() { flag.store(false, std::memory_order_relaxed); }
+  } reset{compacting_};
   CompactionOutcome outcome;
 
   {
@@ -317,13 +322,19 @@ void AgentLoop::append_user_message(const std::string& text, const AgentEventCal
   Json message = make_user_message(text, images);
   session_.append_message(message);
 
+  // pi 的 JSON/RPC 事件流对用户消息也发送 message_start/message_end。
+  AgentEvent start;
+  start.kind = AgentEvent::Kind::MessageStart;
+  start.message = message;
+  emit(on_event, start);
+
   AgentEvent event;
   event.kind = AgentEvent::Kind::MessageEnd;
   event.message = message;
   emit(on_event, event);
 }
 
-void AgentLoop::append_tool_result(const provider::ToolCall& call, const ToolResult& result,
+Json AgentLoop::append_tool_result(const provider::ToolCall& call, const ToolResult& result,
                                    const AgentEventCallback& on_event) {
   Json message = make_tool_message(call, result);
   session_.append_message(message);
@@ -333,6 +344,47 @@ void AgentLoop::append_tool_result(const provider::ToolCall& call, const ToolRes
   event.tool_call_id = call.id;
   event.tool_name = call.name;
   event.tool_message = message;
+  emit(on_event, event);
+
+  // pi 在 tool_execution_end 之后补 toolResult 的 message_start/message_end。
+  AgentEvent message_start;
+  message_start.kind = AgentEvent::Kind::MessageStart;
+  message_start.message = message;
+  emit(on_event, message_start);
+
+  AgentEvent message_end;
+  message_end.kind = AgentEvent::Kind::MessageEnd;
+  message_end.message = message;
+  emit(on_event, message_end);
+  return message;
+}
+
+void AgentLoop::emit_system_message(const AgentEventCallback& on_event) {
+  const auto branch = session_.active_branch();
+  for (auto it = branch.rbegin(); it != branch.rend(); ++it) {
+    const auto* entry = *it;
+    if (!entry->is_message() || entry->message().role() != "system") {
+      continue;
+    }
+    AgentEvent start;
+    start.kind = AgentEvent::Kind::MessageStart;
+    start.message = entry->message().raw();
+    emit(on_event, start);
+    AgentEvent end = start;
+    end.kind = AgentEvent::Kind::MessageEnd;
+    emit(on_event, end);
+    return;
+  }
+}
+
+void AgentLoop::emit_agent_end(const AgentEventCallback& on_event, const std::string& reason,
+                               const std::string& error) {
+  AgentEvent event = agent_end_event(reason, error);
+  for (const auto* entry : session_.active_branch()) {
+    if (entry->is_message()) {
+      event.messages.push_back(entry->message().raw());
+    }
+  }
   emit(on_event, event);
 }
 
@@ -357,10 +409,11 @@ RunResult AgentLoop::run(std::string user_text, AgentEventCallback on_event,
     event.kind = AgentEvent::Kind::AgentStart;
     emit(forward, event);
   }
+  emit_system_message(forward);
   if (!images.empty() && !options_.supports_images) {
     RunResult result;
     result.error = "当前模型不支持图片输入";
-    emit(forward, agent_end_event("error", result.error));
+    emit_agent_end(forward, "error", result.error);
     return result;
   }
   cancel_cache_warming();
@@ -382,6 +435,7 @@ RunResult AgentLoop::continue_run(AgentEventCallback on_event) {
     event.kind = AgentEvent::Kind::AgentStart;
     emit(forward, event);
   }
+  emit_system_message(forward);
   cancel_cache_warming();
   abort_retry_.store(false, std::memory_order_relaxed);
   running_.store(true, std::memory_order_relaxed);
@@ -400,7 +454,7 @@ RunResult AgentLoop::run_loop(const AgentEventCallback& on_event) {
     result.aborted = true;
     result.pending_steering = take_steering();
     result.pending_follow_up = take_follow_up();
-    emit(on_event, agent_end_event("aborted", ""));
+    emit_agent_end(on_event, "aborted", "");
     return result;
   }
 
@@ -463,50 +517,110 @@ RunResult AgentLoop::run_loop(const AgentEventCallback& on_event) {
     bool restart_turn = false;
     while (true) {
       bool streamed = false;
+      bool text_opened = false;
+      bool thinking_opened = false;
+      std::vector<std::string> open_tool_ids;
+      const auto emit_delta = [&on_event, turn](std::string_view channel, std::string_view phase,
+                                                std::string text, std::string tool_id = {},
+                                                std::string tool_name = {}) {
+        AgentEvent event;
+        event.kind = AgentEvent::Kind::MessageDelta;
+        event.turn = turn;
+        event.channel = channel;
+        event.phase = phase;
+        event.text = std::move(text);
+        event.tool_call_id = std::move(tool_id);
+        event.tool_name = std::move(tool_name);
+        emit(on_event, event);
+      };
       cache_warmer_.cancel();
       try {
         reply = provider_.chat(
             request,
-            [&on_event, &stream_info, &stream_observer, turn,
-             &streamed](const provider::StreamEvent& stream_event) {
+            [&](const provider::StreamEvent& stream_event) {
               if (stream_observer) {
                 stream_observer(stream_info, stream_event);
               }
-              AgentEvent event;
-              event.kind = AgentEvent::Kind::MessageDelta;
-              event.turn = turn;
               switch (stream_event.kind) {
               case provider::StreamEvent::Kind::TextDelta:
                 streamed = true;
-                event.channel = "text";
-                event.text = stream_event.text;
+                if (!text_opened) {
+                  text_opened = true;
+                  emit_delta("text", "start", "");
+                }
+                emit_delta("text", "delta", stream_event.text);
                 break;
               case provider::StreamEvent::Kind::ThinkingDelta:
                 streamed = true;
-                event.channel = "thinking";
-                event.text = stream_event.text;
+                if (!thinking_opened) {
+                  thinking_opened = true;
+                  emit_delta("thinking", "start", "");
+                }
+                emit_delta("thinking", "delta", stream_event.text);
                 break;
-              case provider::StreamEvent::Kind::ToolCallDelta:
+              case provider::StreamEvent::Kind::ToolCallDelta: {
                 streamed = true;
-                event.channel = "tool";
-                event.tool_call_id = stream_event.tool_id;
-                event.tool_name = stream_event.tool_name;
-                event.text = stream_event.arguments_delta;
+                const bool first = std::find(open_tool_ids.begin(), open_tool_ids.end(),
+                                             stream_event.tool_id) == open_tool_ids.end();
+                if (first) {
+                  open_tool_ids.push_back(stream_event.tool_id);
+                  emit_delta("tool", "start", "", stream_event.tool_id, stream_event.tool_name);
+                }
+                emit_delta("tool", "delta", stream_event.arguments_delta, stream_event.tool_id,
+                           stream_event.tool_name);
                 break;
+              }
               case provider::StreamEvent::Kind::Stop:
               case provider::StreamEvent::Kind::Error:
                 return;
               }
-              emit(on_event, event);
             },
             &abort_);
+        // 非流式 provider：补齐 start/delta/end，保证事件形状一致。
+        if (!text_opened && !reply.text.empty()) {
+          text_opened = true;
+          emit_delta("text", "start", "");
+          emit_delta("text", "delta", reply.text);
+        }
+        if (!thinking_opened && !reply.thinking.empty()) {
+          thinking_opened = true;
+          emit_delta("thinking", "start", "");
+          emit_delta("thinking", "delta", reply.thinking);
+        }
+        for (const auto& call : reply.tool_calls) {
+          const bool first =
+              std::find(open_tool_ids.begin(), open_tool_ids.end(), call.id) == open_tool_ids.end();
+          if (first) {
+            emit_delta("tool", "start", "", call.id, call.name);
+            emit_delta("tool", "delta", call.arguments, call.id, call.name);
+          }
+          AgentEvent end;
+          end.kind = AgentEvent::Kind::MessageDelta;
+          end.turn = turn;
+          end.channel = "tool";
+          end.phase = "end";
+          end.tool_call_id = call.id;
+          end.tool_name = call.name;
+          try {
+            end.tool_arguments = Json::parse(call.arguments);
+          } catch (const std::exception&) {
+            end.tool_arguments = Json::object();
+          }
+          emit(on_event, end);
+        }
+        if (text_opened) {
+          emit_delta("text", "end", reply.text);
+        }
+        if (thinking_opened) {
+          emit_delta("thinking", "end", reply.thinking);
+        }
         break;
       } catch (const std::exception& e) {
         if (abort_.load(std::memory_order_relaxed)) {
           result.aborted = true;
           result.pending_steering = take_steering();
           result.pending_follow_up = take_follow_up();
-          emit(on_event, agent_end_event("aborted", ""));
+          emit_agent_end(on_event, "aborted", "");
           return result;
         }
         // 上下文溢出：压缩后重试同一轮一次。
@@ -561,19 +675,19 @@ RunResult AgentLoop::run_loop(const AgentEventCallback& on_event) {
             result.aborted = true;
             result.pending_steering = take_steering();
             result.pending_follow_up = take_follow_up();
-            emit(on_event, agent_end_event("aborted", ""));
+            emit_agent_end(on_event, "aborted", "");
             return result;
           }
           result.error = std::string{e.what()} + "（自动重试已取消）";
           result.pending_steering = take_steering();
           result.pending_follow_up = take_follow_up();
-          emit(on_event, agent_end_event("error", result.error));
+          emit_agent_end(on_event, "error", result.error);
           return result;
         }
         result.error = e.what();
         result.pending_steering = take_steering();
         result.pending_follow_up = take_follow_up();
-        emit(on_event, agent_end_event("error", result.error));
+        emit_agent_end(on_event, "error", result.error);
         return result;
       }
     }
@@ -616,6 +730,13 @@ RunResult AgentLoop::run_loop(const AgentEventCallback& on_event) {
 
     // 没有工具调用：本轮结束。steering 优先开下一轮，其次 follow-up。
     if (reply.tool_calls.empty()) {
+      {
+        AgentEvent event;
+        event.kind = AgentEvent::Kind::TurnEnd;
+        event.turn = turn;
+        event.message = assistant_message;
+        emit(on_event, event);
+      }
       if (has_steering()) {
         continue; // 下一轮开头统一落盘 steering
       }
@@ -630,16 +751,27 @@ RunResult AgentLoop::run_loop(const AgentEventCallback& on_event) {
       continue;
     }
 
+    Json tool_results = Json::array();
     tool_runtime_.execute_batch(
         reply.tool_calls, context, turn, on_event,
-        [this, &on_event](const provider::ToolCall& call, const ToolResult& tool_result) {
-          append_tool_result(call, tool_result, on_event);
+        [this, &on_event, &tool_results](const provider::ToolCall& call,
+                                         const ToolResult& tool_result) {
+          tool_results.push_back(append_tool_result(call, tool_result, on_event));
         },
         [this] { return has_steering(); });
 
     if (abort_.load(std::memory_order_relaxed)) {
       result.aborted = true;
       break;
+    }
+
+    {
+      AgentEvent event;
+      event.kind = AgentEvent::Kind::TurnEnd;
+      event.turn = turn;
+      event.message = assistant_message;
+      event.tool_results = std::move(tool_results);
+      emit(on_event, event);
     }
 
     // steering 在工具执行期间到达：追加后进入下一轮。
@@ -658,7 +790,7 @@ RunResult AgentLoop::run_loop(const AgentEventCallback& on_event) {
   const std::string reason = result.aborted         ? "aborted"
                              : result.error.empty() ? "completed"
                                                     : "error";
-  emit(on_event, agent_end_event(reason, result.error));
+  emit_agent_end(on_event, reason, result.error);
   return result;
 }
 

@@ -64,6 +64,8 @@ struct Meta {
   std::string session_id;
   std::string provider;
   std::string model;
+  // 人类可读模型名；为空时回退到 model id。
+  std::string model_name;
   std::string base_url;
   // openai-completions / anthropic-messages
   std::string api;

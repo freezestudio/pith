@@ -60,6 +60,9 @@ void App::render_event(const agent::AgentEvent& event) {
   case Kind::AutoRetryEnd:
     break;
   case Kind::MessageDelta:
+    if (event.phase != "delta") {
+      break;
+    }
     if (event.channel == "text") {
       flush_thinking(true);
       if (last_delta_channel_ == "thinking") {

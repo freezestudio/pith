@@ -453,7 +453,8 @@ std::vector<Json> Session::message_snapshot() const {
   std::lock_guard lock(mutex_);
   std::vector<Json> out;
   for (const auto& entry : entries_) {
-    if (entry.is_message()) {
+    // 与 pi 的 get_messages 一致：不回放 system prompt。
+    if (entry.is_message() && entry.message().role() != "system") {
       out.push_back(entry.message().raw());
     }
   }
@@ -509,7 +510,8 @@ std::size_t Session::message_count() const {
   std::lock_guard lock(mutex_);
   std::size_t count = 0;
   for (const auto& entry : entries_) {
-    if (entry.is_message()) {
+    // 与 pi 一致：system prompt 不计入会话消息数。
+    if (entry.is_message() && entry.message().role() != "system") {
       ++count;
     }
   }

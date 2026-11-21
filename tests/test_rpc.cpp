@@ -513,6 +513,50 @@ private:
   bool closed_ = false;
 };
 
+void test_system_message_not_counted() {
+  TempDir dir;
+  auto session = pi::session::Session::create(dir.path / "system.jsonl", "/tmp");
+  session.append_message(Json{{"role", "system"}, {"content", "system prompt"}});
+
+  BlockingProvider provider;
+  pi::agent::ToolRegistry tools;
+  pi::agent::AgentOptions options;
+  options.cwd = dir.path;
+  pi::agent::AgentLoop loop(provider, session, tools, options);
+
+  pi::rpc::Meta meta;
+  meta.cwd = dir.path.native();
+  meta.session_file = session.path().native();
+  meta.session_id = session.header().id;
+  meta.provider = "fake";
+  meta.model = "fake-model";
+  meta.api = "openai-completions";
+
+  std::istringstream input(
+      R"({"id":"s","type":"get_state"})"
+      "\n"
+      R"({"id":"m","type":"get_messages"})"
+      "\n"
+      R"({"id":"e","type":"get_entries"})"
+      "\n");
+  std::ostringstream output;
+  pi::rpc::Server server(loop, session, pi::context::Resources{}, pi::rpc::ModelControl{},
+                         pi::rpc::BashControl{}, pi::rpc::SessionControl{},
+                         pi::rpc::PluginControl{}, std::move(meta), input, output);
+  check(server.serve() == 0, "rpc system: serve");
+
+  const auto records = parse_records(output.str());
+  const Json* state = find_response(records, "s");
+  check(state != nullptr && (*state)["data"].value("messageCount", -1) == 0,
+        "rpc system: messageCount 不含 system");
+  const Json* messages = find_response(records, "m");
+  check(messages != nullptr && (*messages)["data"]["messages"].empty(),
+        "rpc system: get_messages 不含 system");
+  const Json* entries = find_response(records, "e");
+  check(entries != nullptr && !(*entries)["data"]["entries"].empty(),
+        "rpc system: get_entries 仍保留 system");
+}
+
 void test_extension_ui_bridge() {
   TempDir dir;
   auto session = pi::session::Session::create(dir.path / "ui.jsonl", "/tmp");
@@ -555,6 +599,7 @@ void test_extension_ui_bridge() {
 
 int main() {
   test_rpc_protocol();
+  test_system_message_not_counted();
   test_extension_ui_bridge();
 
   if (g_failures != 0) {

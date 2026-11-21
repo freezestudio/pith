@@ -216,8 +216,9 @@ TUI 里可用 `/plugins` 查看同一套状态（签名、能力、工具与最�
   `tests/test_plugin_native.cpp` / `tests/test_plugin_cli.cpp` /
   `tests/test_plugin_signature.cpp` / `tests/test_crypto.cpp`：
   清单、ABI、fake 进程插件、fake `.so`、CLI add/remove/list、签名与验签。
-- 事件转发：`session_start`、`agent_start`、`turn_start`、`message_start` /
-  `message_end`、`tool_execution_start/update/end`、`compaction_start/end`、
+- 事件转发：`session_start`、`agent_start`、`turn_start`/`turn_end`、
+  `message_start` / `message_end`（system/user/assistant/toolResult）、
+  `tool_execution_start/update/end`、`compaction_start/end`、
   `auto_retry_start/end`、`agent_end`；`tool_call` / `tool_result` 仍由
   before/after hook 发送。
 - 插件 UI：`Manager::set_ui_handler`（进程外 `ui/request`、进程内

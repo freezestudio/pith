@@ -239,6 +239,14 @@ int run_cli(const Options& options) {
 
   std::string final_text;
   const bool json_mode = options.mode == "json";
+  if (json_mode) {
+    const auto& header = runtime->session->header();
+    std::cout << agent::session_event_to_json(header.version, header.id, header.timestamp,
+                                              runtime->cwd.native())
+                     .dump()
+              << '\n';
+    std::cout.flush();
+  }
 
   const auto on_event = [&](const pi::agent::AgentEvent& event) {
     if (json_mode) {
@@ -258,6 +266,10 @@ int run_cli(const Options& options) {
   }
 
   const auto result = loop.run(prompt, on_event, image_blocks);
+  if (json_mode) {
+    std::cout << agent::agent_settled_event_to_json(result.aborted, result.error).dump() << '\n';
+    std::cout.flush();
+  }
 
   g_active_loop.store(nullptr, std::memory_order_relaxed);
   std::signal(SIGINT, SIG_DFL);
