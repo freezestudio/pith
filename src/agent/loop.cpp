@@ -17,6 +17,12 @@ namespace pi::agent {
 
 namespace {
 
+// 已知的正常停止原因；其余（error/content_filter/refusal/未知值）按错误处理。
+bool is_error_stop_reason(std::string_view reason) {
+  return !(reason.empty() || reason == "stop" || reason == "toolUse" || reason == "length" ||
+           reason == "aborted");
+}
+
 // 按模型 inputLimits.images.resize 缩放请求里的图片块。
 // 只修改本次请求的副本，会话里保留原图。
 void resize_request_images(std::vector<Json>& messages, const base::ImageResizeLimits& limits) {
@@ -459,6 +465,26 @@ RunResult AgentLoop::run(std::string user_text, AgentEventCallback on_event,
   }
   cancel_cache_warming();
   abort_retry_.store(false, std::memory_order_relaxed);
+  if (options_.input) {
+    auto rewritten = options_.input(user_text);
+    if (!rewritten) {
+      RunResult result;
+      result.error = "插件拒绝了本次输入";
+      emit_agent_end(forward, "error", result.error);
+      return result;
+    }
+    user_text = std::move(*rewritten);
+  }
+  if (options_.before_agent_start) {
+    auto rewritten = options_.before_agent_start(user_text);
+    if (!rewritten) {
+      RunResult result;
+      result.error = "插件拒绝了本次输入";
+      emit_agent_end(forward, "error", result.error);
+      return result;
+    }
+    user_text = std::move(*rewritten);
+  }
   append_user_message(user_text, forward, images);
   running_.store(true, std::memory_order_relaxed);
   RunResult result = run_loop(forward);
@@ -771,8 +797,52 @@ RunResult AgentLoop::run_loop(const AgentEventCallback& on_event) {
     }
 
     if (abort_.load(std::memory_order_relaxed) || reply.stop_reason == "aborted") {
+      AgentEvent event;
+      event.kind = AgentEvent::Kind::TurnEnd;
+      event.turn = turn;
+      event.message = assistant_message;
+      emit(on_event, event);
       result.aborted = true;
       break;
+    }
+
+    // provider 明确报告错误（或未知停止原因）：不执行工具、不当作成功。
+    if (is_error_stop_reason(reply.stop_reason)) {
+      AgentEvent event;
+      event.kind = AgentEvent::Kind::TurnEnd;
+      event.turn = turn;
+      event.message = assistant_message;
+      emit(on_event, event);
+      result.error = "provider 返回错误停止原因: " + reply.stop_reason;
+      emit_agent_end(on_event, "error", result.error);
+      return result;
+    }
+
+    // 输出被截断且带工具调用：参数可能不完整，一律不执行，补错误结果让模型重发。
+    if (reply.stop_reason == "length" && !reply.tool_calls.empty()) {
+      Json failed_results = Json::array();
+      for (const auto& call : reply.tool_calls) {
+        AgentEvent start;
+        start.kind = AgentEvent::Kind::ToolStart;
+        start.turn = turn;
+        start.tool_call_id = call.id;
+        start.tool_name = call.name;
+        start.tool_arguments = call.parsed_arguments();
+        emit(on_event, start);
+        const ToolResult failed{
+            "Tool call \"" + call.name +
+                "\" was not executed: the response hit the output token limit, so its "
+                "arguments may be truncated. Re-issue the tool call with complete arguments.",
+            true};
+        failed_results.push_back(append_tool_result(call, failed, on_event));
+      }
+      AgentEvent event;
+      event.kind = AgentEvent::Kind::TurnEnd;
+      event.turn = turn;
+      event.message = assistant_message;
+      event.tool_results = std::move(failed_results);
+      emit(on_event, event);
+      continue;
     }
 
     // 没有工具调用：本轮结束。steering 优先开下一轮，其次 follow-up。
@@ -808,6 +878,12 @@ RunResult AgentLoop::run_loop(const AgentEventCallback& on_event) {
         [this] { return has_steering(); });
 
     if (abort_.load(std::memory_order_relaxed)) {
+      AgentEvent event;
+      event.kind = AgentEvent::Kind::TurnEnd;
+      event.turn = turn;
+      event.message = assistant_message;
+      event.tool_results = std::move(tool_results);
+      emit(on_event, event);
       result.aborted = true;
       break;
     }

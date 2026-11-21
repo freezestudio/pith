@@ -28,6 +28,12 @@
 
 namespace pi::plugin {
 
+// libc++ 的 C++26 std::expected 比较约束会与 nlohmann 的模板 operator== 相互递归；
+// 把 expected 包一层，避免它成为 unordered_map 值类型的一部分。
+struct PendingResponse {
+  Result<Json> value;
+};
+
 // 插件 UI 请求：输入 request JSON，返回 result JSON。
 using UiHandler = std::function<Result<Json>(const Json& request)>;
 
@@ -57,8 +63,15 @@ public:
   [[nodiscard]] static Result<std::shared_ptr<PluginProcess>>
   start(const PluginManifest& manifest, std::vector<std::string>& warnings);
 
+  // timeout_ms <= 0 表示不设超时；abort 非空时每 50ms 检查一次。
   [[nodiscard]] Result<Json> request(std::string_view method, const Json& params,
-                                     int timeout_ms = 5000);
+                                     int timeout_ms = 5000,
+                                     const std::atomic_bool* abort = nullptr);
+  // session/context/provider 钩子在主线程等待插件响应时，插件不能再同步请求 UI，
+  // 否则双方互等；此标记让 UI 请求快速失败而不是挂起。
+  void set_ui_blocked(bool blocked) noexcept {
+    ui_blocked_.store(blocked, std::memory_order_relaxed);
+  }
   void notify(std::string_view method, const Json& params);
   // 向插件发送事件通知：params = {"event":..., "payload":...}。
   // throttled=true 时按事件/字节预算丢弃，防止慢插件阻塞宿主。
@@ -86,11 +99,12 @@ private:
   std::mutex write_mutex_;
   std::mutex pending_mutex_;
   std::condition_variable pending_cv_;
-  std::unordered_map<std::int64_t, std::shared_ptr<std::promise<Result<Json>>>> pending_;
+  std::unordered_map<std::int64_t, std::shared_ptr<std::promise<PendingResponse>>> pending_;
   std::atomic<std::int64_t> next_id_{1};
   std::atomic_bool stopping_{false};
   mutable std::mutex ui_mutex_;
   UiHandler ui_handler_;
+  std::atomic_bool ui_blocked_{false};
 
   mutable std::mutex throttle_mutex_;
   std::chrono::steady_clock::time_point throttle_window_{};

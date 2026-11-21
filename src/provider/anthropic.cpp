@@ -15,6 +15,26 @@ namespace pi::provider {
 
 namespace {
 
+// Anthropic 要求 max_tokens 必填；调用方未给时用此兜底（与 models.json 默认一致）。
+constexpr std::int64_t kDefaultMaxTokens = 16'384;
+// thinking 预算至少 1024，且必须给答案留出空间（pi 的 MIN_ANSWER_TOKENS）。
+constexpr std::int64_t kMinThinkingBudget = 1'024;
+constexpr std::int64_t kMinAnswerTokens = 1'024;
+
+// 与 pi 的 DEFAULT_THINKING_BUDGETS 对齐；xhigh/max 归入 high。
+std::int64_t thinking_budget_for_level(std::string_view level) {
+  if (level == "minimal") {
+    return 1'024;
+  }
+  if (level == "low") {
+    return 2'048;
+  }
+  if (level == "medium") {
+    return 8'192;
+  }
+  return 16'384;
+}
+
 std::string blocks_text(const Json& content) {
   if (content.is_string()) {
     return content.get<std::string>();
@@ -247,15 +267,27 @@ Json build_anthropic_body(const Config& config, const ChatRequest& request) {
   }
   body["messages"] = std::move(messages);
   body["stream"] = true;
+  std::int64_t max_tokens = request.max_tokens > 0 ? request.max_tokens : kDefaultMaxTokens;
   if (request.thinking && config.force_adaptive_thinking) {
     // Claude Opus 4.7+ / 自适应模型：由模型决定思考量，effort 走 output_config。
     body["thinking"] = Json{{"type", "adaptive"}, {"display", "summarized"}};
+    if (!request.effort.empty()) {
+      body["output_config"] = Json{{"effort", request.effort}};
+    }
+  } else if (request.thinking) {
+    // 旧模型：budget_tokens 必填，且要给答案留出至少 1024 token。
+    if (max_tokens < kMinThinkingBudget + kMinAnswerTokens) {
+      max_tokens = kMinThinkingBudget + kMinAnswerTokens;
+    }
+    const std::int64_t budget =
+        std::min(thinking_budget_for_level(request.thinking_level),
+                 max_tokens - kMinAnswerTokens);
+    body["thinking"] =
+        Json{{"type", "enabled"}, {"budget_tokens", budget}, {"display", "summarized"}};
   } else {
-    body["thinking"] = Json{{"type", request.thinking ? "enabled" : "disabled"}};
+    body["thinking"] = Json{{"type", "disabled"}};
   }
-  if (request.thinking && !request.effort.empty()) {
-    body["output_config"] = Json{{"effort", request.effort}};
-  }
+  body["max_tokens"] = max_tokens;
   if (!system.empty() || config.oauth_identity) {
     // OAuth（Claude Pro/Max）必须带上 Claude Code 身份块，否则会被拒绝。
     if (config.oauth_identity) {
@@ -280,9 +312,6 @@ Json build_anthropic_body(const Config& config, const ChatRequest& request) {
       body["system"] = Json::array(
           {Json{{"type", "text"}, {"text", std::move(system)}, {"cache_control", cache_control}}});
     }
-  }
-  if (request.max_tokens > 0) {
-    body["max_tokens"] = request.max_tokens;
   }
   if (request.temperature.has_value() && !request.thinking && config.supports_temperature) {
     body["temperature"] = *request.temperature;
@@ -476,6 +505,10 @@ void AnthropicStreamParser::handle_sse(pi::sse::Event&& event) {
 
 void AnthropicStreamParser::finish() {
   result_.api = "anthropic-messages";
+  if (!done_) {
+    throw ProviderError{ErrorKind::Network,
+                        "Anthropic 流在 message_stop 之前中断，响应可能不完整"};
+  }
   if (result_.stop_reason.empty()) {
     result_.stop_reason = result_.has_tool_calls() ? "toolUse" : "stop";
   }

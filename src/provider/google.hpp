@@ -39,6 +39,7 @@ private:
   EventCallback on_event_;
   std::string error_;
   int tool_calls_ = 0;
+  bool finished_ = false;
 };
 
 } // namespace pi::provider

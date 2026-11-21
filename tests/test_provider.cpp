@@ -517,6 +517,48 @@ void test_anthropic_parser() {
   check(count_kind(events, StreamEvent::Kind::Stop) == 1, "anthropic: stop 事件");
 }
 
+void test_truncated_streams() {
+  const auto throws = [](auto& parser) {
+    try {
+      parser.finish();
+    } catch (const std::exception&) {
+      return true;
+    }
+    return false;
+  };
+
+  {
+    OpenAiStreamParser parser;
+    parser.feed(R"(data: {"choices":[{"index":0,"delta":{"content":"半"}}]})" "\n\n");
+    check(throws(parser), "truncated: OpenAI 无 finish_reason/[DONE] 报错");
+  }
+  {
+    OpenAiStreamParser parser;
+    parser.feed(R"(data: {"choices":[{"index":0,"delta":{"content":"半"},"finish_reason":"stop"}]})"
+                "\n\n");
+    check(!throws(parser), "truncated: OpenAI 有 finish_reason 可结束");
+    check(parser.result().stop_reason == "stop", "truncated: OpenAI finish_reason 生效");
+  }
+  {
+    AnthropicStreamParser parser;
+    parser.feed(
+        "event: message_start\n"
+        R"(data: {"type":"message_start","message":{"id":"msg_1","role":"assistant","content":[],"usage":{"input_tokens":1,"output_tokens":0}}})"
+        "\n\n");
+    check(throws(parser), "truncated: Anthropic 无 message_stop 报错");
+  }
+  {
+    pi::provider::GoogleStreamParser parser;
+    parser.feed(R"(data: {"candidates":[{"content":{"parts":[{"text":"半"}]},"index":0}]})" "\n\n");
+    check(throws(parser), "truncated: Gemini 无 finishReason 报错");
+  }
+  {
+    pi::provider::ResponsesStreamParser parser;
+    parser.feed(R"(data: {"type":"response.output_text.delta","delta":"半"})" "\n\n");
+    check(throws(parser), "truncated: Responses 无 response.completed 报错");
+  }
+}
+
 void test_openai_request() {
   Config config;
   config.model = "deepseek-flash";
@@ -675,6 +717,9 @@ void test_anthropic_request() {
   config.model = "deepseek-flash";
 
   ChatRequest request;
+  request.max_tokens = 8192;
+  request.thinking_level = "high";
+  request.effort = "high";
   request.system = "你是助手";
   request.messages = {
       Json::parse(R"({"role":"system","content":[{"type":"text","text":"补充规则"}]})"),
@@ -685,7 +730,9 @@ void test_anthropic_request() {
   check(body["system"] == "你是助手\n\n补充规则", "anthropic body: system 合并");
   check(body["messages"].size() == 1, "anthropic body: 跳过 system 消息");
   check(body["thinking"]["type"] == "enabled", "anthropic body: thinking");
-  check(body["output_config"]["effort"] == "high", "anthropic body: effort");
+  check(body["thinking"]["budget_tokens"] == 7168, "anthropic body: budget 给答案留空间");
+  check(body["max_tokens"] == 8192, "anthropic body: max_tokens");
+  check(!body.contains("output_config"), "anthropic body: 非 adaptive 不发 effort");
 
   Json assistant = Json::parse(R"({
     "role":"assistant",
@@ -738,6 +785,8 @@ void test_anthropic_request() {
   check(adaptive_body["thinking"]["type"] == "adaptive", "anthropic compat: adaptive thinking");
   check(adaptive_body["thinking"]["display"] == "summarized",
         "anthropic compat: adaptive display");
+  check(!adaptive_body["thinking"].contains("budget_tokens"),
+        "anthropic compat: adaptive 无 budget");
   check(adaptive_body["output_config"]["effort"] == "high",
         "anthropic compat: adaptive effort");
 
@@ -754,6 +803,32 @@ void test_anthropic_request() {
   thinking_temp.temperature = 0.4;
   check(!pi::provider::build_anthropic_body(config, thinking_temp).contains("temperature"),
         "anthropic compat: thinking 时不发 temperature");
+
+  // 默认 max_tokens 与各 thinking 级别的预算。
+  ChatRequest defaults;
+  defaults.messages = {user_text("hi")};
+  const Json default_body = pi::provider::build_anthropic_body(config, defaults);
+  check(default_body["max_tokens"] == 16384, "anthropic body: 默认 max_tokens");
+  check(default_body["thinking"]["budget_tokens"] == 15360,
+        "anthropic body: high 预算受 max_tokens 约束");
+
+  ChatRequest low = request;
+  low.thinking_level = "low";
+  low.max_tokens = 32000;
+  check(pi::provider::build_anthropic_body(config, low)["thinking"]["budget_tokens"] == 2048,
+        "anthropic body: low 预算");
+
+  ChatRequest tight = request;
+  tight.max_tokens = 2048;
+  const Json tight_body = pi::provider::build_anthropic_body(config, tight);
+  check(tight_body["max_tokens"] == 2048 && tight_body["thinking"]["budget_tokens"] == 1024,
+        "anthropic body: 最小预算");
+
+  ChatRequest tiny = request;
+  tiny.max_tokens = 1;
+  const Json tiny_body = pi::provider::build_anthropic_body(config, tiny);
+  check(tiny_body["max_tokens"] == 2048 && tiny_body["thinking"]["budget_tokens"] == 1024,
+        "anthropic body: max_tokens 过小时抬到可思考下限");
 
   cached.cache_retention = pi::provider::CacheRetention::Long;
   const Json long_body = pi::provider::build_anthropic_body(config, cached);
@@ -1724,6 +1799,7 @@ int main() {
   test_responses_body();
   test_openai_parser_chunked();
   test_anthropic_parser();
+  test_truncated_streams();
   test_openai_request();
   test_anthropic_request();
   test_session_message();

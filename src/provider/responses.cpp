@@ -326,6 +326,7 @@ void ResponsesStreamParser::handle_sse(pi::sse::Event&& event) {
     return;
   }
   if (type == "response.completed" || type == "response.incomplete") {
+    finished_ = true;
     const auto response = chunk.find("response");
     if (response != chunk.end() && response->is_object()) {
       apply_usage(*response);
@@ -401,6 +402,10 @@ void ResponsesStreamParser::feed(std::string_view bytes) {
 }
 
 void ResponsesStreamParser::finish() {
+  if (!finished_) {
+    throw ProviderError{ErrorKind::Network,
+                        "Responses 流在 response.completed 之前中断，响应可能不完整"};
+  }
   if (result_.stop_reason.empty()) {
     result_.stop_reason = result_.has_tool_calls() ? "toolUse" : "stop";
   }

@@ -82,7 +82,8 @@ public:
                             const agent::ToolContext& context) override {
     (void)context;
     auto response = process_->request(
-        "tool/execute", agent::Json{{"name", spec_.name}, {"arguments", arguments}});
+        "tool/execute", agent::Json{{"name", spec_.name}, {"arguments", arguments}}, 0,
+        context.abort);
     if (!response) {
       return agent::ToolResult{response.error().message, true, agent::Json::object()};
     }
@@ -205,10 +206,11 @@ bool PluginProcess::write_line(const std::string& line) {
   return true;
 }
 
-Result<Json> PluginProcess::request(std::string_view method, const Json& params, int timeout_ms) {
+Result<Json> PluginProcess::request(std::string_view method, const Json& params, int timeout_ms,
+                                   const std::atomic_bool* abort) {
   const std::int64_t id = next_id_.fetch_add(1, std::memory_order_relaxed);
-  auto promise = std::make_shared<std::promise<Result<Json>>>();
-  std::future<Result<Json>> future = promise->get_future();
+  auto promise = std::make_shared<std::promise<PendingResponse>>();
+  std::future<PendingResponse> future = promise->get_future();
   {
     std::lock_guard lock(pending_mutex_);
     pending_[id] = promise;
@@ -222,12 +224,29 @@ Result<Json> PluginProcess::request(std::string_view method, const Json& params,
     pending_.erase(id);
     return fail("写入插件失败");
   }
-  if (future.wait_for(std::chrono::milliseconds(timeout_ms)) != std::future_status::ready) {
-    std::lock_guard lock(pending_mutex_);
-    pending_.erase(id);
-    return fail("插件请求超时: " + std::string{method});
+  const auto deadline =
+      timeout_ms > 0 ? std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms)
+                     : std::chrono::steady_clock::time_point::max();
+  while (true) {
+    if (abort != nullptr && abort->load(std::memory_order_relaxed)) {
+      std::lock_guard lock(pending_mutex_);
+      pending_.erase(id);
+      return fail("插件请求已中止: " + std::string{method});
+    }
+    const auto now = std::chrono::steady_clock::now();
+    if (now >= deadline) {
+      std::lock_guard lock(pending_mutex_);
+      pending_.erase(id);
+      return fail("插件请求超时: " + std::string{method});
+    }
+    const auto slice = std::min<std::chrono::milliseconds>(
+        std::chrono::milliseconds(50), std::chrono::duration_cast<std::chrono::milliseconds>(
+                                           deadline - now));
+    if (future.wait_for(slice) == std::future_status::ready) {
+      break;
+    }
   }
-  return future.get();
+  return future.get().value;
 }
 
 void PluginProcess::notify(std::string_view method, const Json& params) {
@@ -311,6 +330,14 @@ void PluginProcess::read_loop() {
           write_line(response.dump() + "\n");
           continue;
         }
+        if (ui_blocked_.load(std::memory_order_relaxed)) {
+          Json response = Json::object();
+          response["id"] = *request_id;
+          response["error"] = Json{{"message",
+                                     "会话钩子执行期间不支持同步 UI 请求，请改用通知/异步流程"}};
+          write_line(response.dump() + "\n");
+          continue;
+        }
         UiHandler handler;
         {
           std::lock_guard lock(ui_mutex_);
@@ -336,7 +363,7 @@ void PluginProcess::read_loop() {
         continue;
       }
       const std::int64_t id = id_it->get<std::int64_t>();
-      std::shared_ptr<std::promise<Result<Json>>> promise;
+      std::shared_ptr<std::promise<PendingResponse>> promise;
       {
         std::lock_guard lock(pending_mutex_);
         const auto it = pending_.find(id);
@@ -346,7 +373,7 @@ void PluginProcess::read_loop() {
         promise = it->second;
         pending_.erase(it);
       }
-      promise->set_value(parse_response(line));
+      promise->set_value(PendingResponse{parse_response(line)});
     }
     if (start > 0) {
       buffer.erase(0, start);
@@ -394,7 +421,7 @@ void PluginProcess::stop() {
   std::lock_guard lock(pending_mutex_);
   for (auto& [id, promise] : pending_) {
     (void)id;
-    promise->set_value(fail("插件已停止"));
+    promise->set_value(PendingResponse{fail("插件已停止")});
   }
   pending_.clear();
 }
@@ -498,9 +525,11 @@ SessionEventResult Manager::intercept_session_event(std::string_view event, cons
     }
     const Json before = result.payload;
     const auto started = std::chrono::steady_clock::now();
+    process->set_ui_blocked(true);
     auto response = process->request(
         "session_before",
         Json{{"event", std::string{event}}, {"payload", result.payload}}, 2000);
+    process->set_ui_blocked(false);
     // 插件未实现该协议或超时：按放行处理，避免会话被坏插件卡死。
     if (!response) {
       record_hook(PluginHookRecord{std::string{event}, process->manifest().name, "error", {},
@@ -591,8 +620,10 @@ Json Manager::intercept_provider_request(const Json& payload) {
     }
     const Json before = current;
     const auto started = std::chrono::steady_clock::now();
+    process->set_ui_blocked(true);
     auto response =
         process->request("before_provider_request", Json{{"payload", current}}, 2000);
+    process->set_ui_blocked(false);
     // 未实现/超时/报错：保持原请求，避免坏插件阻断对话。
     if (!response) {
       record_hook(PluginHookRecord{"before_provider_request", process->manifest().name, "error", {},
@@ -624,7 +655,9 @@ Json Manager::intercept_context(const Json& messages) {
     }
     const Json before = current;
     const auto started = std::chrono::steady_clock::now();
+    process->set_ui_blocked(true);
     auto response = process->request("context", Json{{"messages", current}}, 2000);
+    process->set_ui_blocked(false);
     if (!response) {
       record_hook(PluginHookRecord{"context", process->manifest().name, "error", {},
                                    "请求失败/超时", elapsed_us(started)});
@@ -675,7 +708,9 @@ Json Manager::discover_resources(const Json& payload) {
       continue;
     }
     const auto started = std::chrono::steady_clock::now();
+    process->set_ui_blocked(true);
     auto response = process->request("resources_discover", payload, 2000);
+    process->set_ui_blocked(false);
     if (!response) {
       record_hook(PluginHookRecord{"resources_discover", process->manifest().name, "error", {},
                                    "请求失败/超时", elapsed_us(started)});
@@ -701,8 +736,10 @@ Result<Json> Manager::intercept_tool(std::string_view tool, const Json& argument
       continue;
     }
     const auto started = std::chrono::steady_clock::now();
+    process->set_ui_blocked(true);
     auto response = process->request(
         "tool_call", Json{{"tool", tool}, {"arguments", current}}, 2000);
+    process->set_ui_blocked(false);
     const auto elapsed = elapsed_us(started);
     if (!response) {
       record_hook(PluginHookRecord{"tool_call", process->manifest().name, "error", {},

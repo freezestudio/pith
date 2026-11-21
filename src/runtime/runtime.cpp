@@ -915,6 +915,8 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
   agent_options.thinking = thinking.thinking;
   agent_options.effort = thinking.effort;
   agent_options.thinking_level = thinking.level;
+  // 请求级输出上限：Anthropic 必填，其他协议用于约束生成长度。
+  agent_options.max_tokens = runtime.model.max_tokens > 0 ? runtime.model.max_tokens : 16'384;
   agent_options.max_turns = options.max_turns;
   agent_options.on_tools_changed = [session = runtime.session.get(),
                                     tools = runtime.tools.get(), prompt = runtime.prompt]() {
@@ -1076,6 +1078,10 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
         payload["text"] = event.text;
       }
       plugins->notify(name, payload);
+      if (event.kind == agent::AgentEvent::Kind::AgentEnd) {
+        plugins->notify("agent_settled",
+                        provider::Json{{"aborted", event.reason == "aborted"}});
+      }
     };
   } else {
     agent_options.before_tool = std::move(extension_before);
@@ -1109,6 +1115,41 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
             const provider::Json updated = plugins->intercept_provider_request(payload);
             provider::apply_chat_request_json(updated, request);
           };
+    }
+    if (plugins->has_event_subscribers("input")) {
+      runtime.agent_options.input =
+          [plugins](const std::string& text) -> std::optional<std::string> {
+        const provider::Json payload{{"text", text}, {"source", "user"}};
+        const plugin::SessionEventResult result =
+            plugins->intercept_session_event("input", payload);
+        if (!result.allow) {
+          return std::nullopt;
+        }
+        const auto it = result.payload.find("text");
+        if (it != result.payload.end() && it->is_string()) {
+          return it->get<std::string>();
+        }
+        return text;
+      };
+    }
+    if (plugins->has_event_subscribers("before_agent_start")) {
+      const std::string system_prompt = runtime.agent_options.system;
+      runtime.agent_options.before_agent_start =
+          [plugins, system_prompt](const std::string& prompt) -> std::optional<std::string> {
+        provider::Json payload{{"prompt", prompt},
+                               {"systemPrompt", system_prompt},
+                               {"messageType", "user"}};
+        const plugin::SessionEventResult result =
+            plugins->intercept_session_event("before_agent_start", payload);
+        if (!result.allow) {
+          return std::nullopt;
+        }
+        const auto it = result.payload.find("prompt");
+        if (it != result.payload.end() && it->is_string()) {
+          return it->get<std::string>();
+        }
+        return prompt;
+      };
     }
     if (stream_batcher) {
       runtime.agent_options.on_provider_stream_event =
@@ -1199,6 +1240,7 @@ Result<provider::ModelInfo> Runtime::switch_model(const std::string& pattern,
   loop_options.image_resize = model.image_resize;
   loop_options.provider = model.provider;
   loop_options.model = model.id;
+  loop_options.max_tokens = model.max_tokens > 0 ? model.max_tokens : 16'384;
   loop_options.cost_rates =
       provider::CostRates{model.cost_input, model.cost_output, model.cost_cache_read,
                           model.cost_cache_write, model.cost_tiers};

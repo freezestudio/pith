@@ -55,9 +55,21 @@ struct ServerConfig {
                                                          bool load_project = true);
 
 struct CallResult {
+  // 模型可见文本（已按 20 KB 中截）。
   std::string text;
   bool is_error = false;
+  // 富内容块（text/image），交给 ToolResult.content 进入会话。
+  std::vector<agent::Json> content;
+  // truncation / fullOutputPath / structuredContent 等诊断信息。
+  agent::Json details = agent::Json::object();
 };
+
+// 把 tools/call 的 CallToolResult 转成模型可见结果：
+// text 分块合并、image 保留、structuredContent 进 details、超长中截到临时文件。
+[[nodiscard]] CallResult convert_call_result(const agent::Json& result);
+
+// mcp__<server>__<tool>，按 provider 限制做字符规范化与 64 字符截断。
+[[nodiscard]] std::string mcp_tool_name(std::string_view server, std::string_view tool);
 
 struct PromptArgument {
   std::string name;

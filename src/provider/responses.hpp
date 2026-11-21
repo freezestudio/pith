@@ -34,6 +34,7 @@ private:
   std::string error_;
   std::unordered_map<std::string, std::size_t> tool_index_;
   int next_tool_index_ = 0;
+  bool finished_ = false;
 };
 
 } // namespace pi::provider

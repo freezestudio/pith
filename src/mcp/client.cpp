@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <cerrno>
 #include <chrono>
+#include <cstdio>
 #include <cstring>
 #include <fstream>
 #include <iterator>
@@ -26,6 +27,67 @@ namespace pi::mcp {
 namespace {
 
 using pi::agent::Json;
+
+constexpr std::size_t kMaxModelOutputBytes = 20 * 1024;
+constexpr std::size_t kMaxBufferedLineBytes = 16 * 1024 * 1024;
+
+std::string sanitize_tool_segment(std::string_view value) {
+  std::string out;
+  out.reserve(value.size());
+  for (const char c : value) {
+    const bool ascii_alnum = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+                             (c >= '0' && c <= '9');
+    if (ascii_alnum || c == '_' || c == '-' || c == '.') {
+      out.push_back(c);
+    } else {
+      out.push_back('_');
+    }
+  }
+  return out.empty() ? std::string{"tool"} : out;
+}
+
+std::uint64_t fnv1a(std::string_view text) {
+  std::uint64_t hash = 1469598103934665603ULL;
+  for (const char c : text) {
+    hash ^= static_cast<unsigned char>(c);
+    hash *= 1099511628211ULL;
+  }
+  return hash;
+}
+
+std::string middle_truncate(std::string_view text, std::size_t max_bytes, bool& truncated) {
+  if (text.size() <= max_bytes) {
+    truncated = false;
+    return std::string{text};
+  }
+  truncated = true;
+  const std::size_t head = max_bytes / 2;
+  const std::size_t tail = max_bytes - head;
+  std::size_t head_end = head;
+  while (head_end < text.size() &&
+         (static_cast<unsigned char>(text[head_end]) & 0xC0) == 0x80) {
+    ++head_end;
+  }
+  std::size_t tail_start = text.size() - tail;
+  while (tail_start < text.size() &&
+         (static_cast<unsigned char>(text[tail_start]) & 0xC0) == 0x80) {
+    ++tail_start;
+  }
+  std::string out{text.substr(0, head_end)};
+  out += "\n\n... [MCP 输出过长，中间部分已截断] ...\n\n";
+  out += text.substr(tail_start);
+  return out;
+}
+
+std::filesystem::path write_full_output(std::string_view text) {
+  static std::atomic<std::uint64_t> counter{0};
+  const auto name = "pith-mcp-" + std::to_string(::getpid()) + "-" +
+                    std::to_string(counter.fetch_add(1, std::memory_order_relaxed)) + ".txt";
+  const std::filesystem::path path = std::filesystem::temp_directory_path() / name;
+  std::ofstream out(path, std::ios::binary);
+  out.write(text.data(), static_cast<std::streamsize>(text.size()));
+  return path;
+}
 
 std::string prompt_text(const Json& content) {
   if (content.is_string()) {
@@ -186,11 +248,105 @@ std::vector<ServerConfig> load_file(const std::filesystem::path& path,
   return out;
 }
 
-std::string mcp_tool_name(const std::string& server, const std::string& tool) {
-  return "mcp__" + server + "__" + tool;
+} // namespace
+
+std::string mcp_tool_name(std::string_view server, std::string_view tool) {
+  std::string name = "mcp__" + sanitize_tool_segment(server) + "__" + sanitize_tool_segment(tool);
+  if (name.size() > 64) {
+    char suffix[10];
+    std::snprintf(suffix, sizeof(suffix), "_%08x",
+                  static_cast<unsigned>(fnv1a(name) & 0xFFFFFFFFu));
+    name.resize(64 - 9);
+    name += suffix;
+  }
+  return name;
 }
 
-} // namespace
+CallResult convert_call_result(const Json& result) {
+  CallResult call;
+  call.is_error = result.value("isError", false);
+
+  std::vector<std::string> text_segments;
+  std::vector<Json> image_blocks;
+  const auto content = result.find("content");
+  if (content != result.end() && content->is_array()) {
+    for (const auto& block : *content) {
+      if (!block.is_object()) {
+        continue;
+      }
+      const std::string type = block.value("type", "");
+      if (type == "text") {
+        const std::string text = block.value("text", "");
+        if (!text.empty()) {
+          text_segments.push_back(text);
+        }
+      } else if (type == "image") {
+        const std::string data = block.value("data", "");
+        const std::string mime = block.value("mimeType", "image/png");
+        if (!data.empty()) {
+          image_blocks.push_back(Json{{"type", "image"}, {"data", data}, {"mimeType", mime}});
+          text_segments.push_back("[image: " + mime + "]");
+        }
+      } else if (type == "resource") {
+        const auto resource = block.find("resource");
+        if (resource != block.end() && resource->is_object()) {
+          const std::string text = resource->value("text", "");
+          if (!text.empty()) {
+            text_segments.push_back(text);
+          } else {
+            text_segments.push_back(resource->value("uri", "[resource]"));
+          }
+        }
+      } else if (type == "resource_link") {
+        std::string label = block.value("name", block.value("uri", "[resource]"));
+        const std::string uri = block.value("uri", "");
+        if (!uri.empty() && uri != label) {
+          label += " (" + uri + ")";
+        }
+        text_segments.push_back(label);
+      } else if (type == "audio") {
+        text_segments.push_back("[audio: " + block.value("mimeType", std::string{"unknown"}) + "]");
+      }
+    }
+  }
+
+  std::string full_text;
+  for (const auto& segment : text_segments) {
+    if (!full_text.empty()) {
+      full_text.push_back('\n');
+    }
+    full_text += segment;
+  }
+
+  bool truncated = false;
+  std::string visible = middle_truncate(full_text, kMaxModelOutputBytes, truncated);
+  if (truncated) {
+    const auto path = write_full_output(full_text);
+    call.details["truncated"] = true;
+    call.details["fullOutputPath"] = path.native();
+    if (!visible.empty()) {
+      visible += "\n\n";
+    }
+    visible += "完整输出已写入: " + path.native();
+  }
+
+  if (const auto structured = result.find("structuredContent");
+      structured != result.end() && !structured->is_null()) {
+    call.details["structuredContent"] = *structured;
+    if (visible.empty()) {
+      visible = structured->dump();
+    }
+  }
+
+  call.text = std::move(visible);
+  if (!image_blocks.empty()) {
+    call.content = std::move(image_blocks);
+    if (!call.text.empty()) {
+      call.content.insert(call.content.begin(), Json{{"type", "text"}, {"text", call.text}});
+    }
+  }
+  return call;
+}
 
 std::vector<ServerConfig> load_all_configs(const std::filesystem::path& agent_dir,
                                            const std::filesystem::path& project_dir,
@@ -285,6 +441,11 @@ void Client::reader_loop() {
       break;
     }
     buffer.append(chunk, static_cast<std::size_t>(n));
+    // 恶意/故障 server 不换行会无限增长；超过上限直接断开（fail-closed）。
+    if (buffer.size() > kMaxBufferedLineBytes &&
+        buffer.find('\n') == std::string::npos) {
+      break;
+    }
     std::size_t start = 0;
     while (true) {
       const std::size_t newline = buffer.find('\n', start);
@@ -738,38 +899,7 @@ CallResult Client::call_tool(const std::string& name, const Json& arguments,
       Json{{"name", name}, {"arguments", arguments.is_object() ? arguments : Json::object()}},
       kToolCallTimeoutMs, abort);
 
-  CallResult call;
-  call.is_error = result.value("isError", false);
-  const auto content = result.find("content");
-  if (content == result.end() || !content->is_array()) {
-    return call;
-  }
-  for (const auto& block : *content) {
-    if (!block.is_object()) {
-      continue;
-    }
-    const std::string type = block.value("type", "");
-    if (type == "text") {
-      if (!call.text.empty()) {
-        call.text.push_back('\n');
-      }
-      call.text += block.value("text", "");
-    } else if (type == "image") {
-      if (!call.text.empty()) {
-        call.text.push_back('\n');
-      }
-      call.text += "[image: " + block.value("mimeType", std::string{"unknown"}) + "]";
-    } else if (type == "resource") {
-      const auto resource = block.find("resource");
-      if (resource != block.end() && resource->is_object()) {
-        if (!call.text.empty()) {
-          call.text.push_back('\n');
-        }
-        call.text += resource->value("text", resource->value("uri", std::string{"[resource]"}));
-      }
-    }
-  }
-  return call;
+  return convert_call_result(result);
 }
 
 Json Client::list_resources(const std::string& cursor, const std::atomic_bool* abort) {
@@ -850,7 +980,7 @@ public:
                             const agent::ToolContext& context) override {
     try {
       const CallResult result = client_->call_tool(remote_name_, arguments, context.abort);
-      return agent::ToolResult{result.text, result.is_error, agent::Json::object()};
+      return agent::ToolResult{result.text, result.is_error, result.details, result.content};
     } catch (const std::exception& e) {
       return agent::ToolResult{std::string{"MCP 调用失败: "} + e.what(), true,
                                agent::Json::object()};

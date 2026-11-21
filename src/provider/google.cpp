@@ -297,6 +297,7 @@ void GoogleStreamParser::handle_sse(pi::sse::Event&& event) {
 
   const std::string finish = candidate.value("finishReason", "");
   if (!finish.empty()) {
+    finished_ = true;
     result_.stop_reason = map_finish_reason(finish);
   }
 }
@@ -306,6 +307,10 @@ void GoogleStreamParser::feed(std::string_view bytes) {
 }
 
 void GoogleStreamParser::finish() {
+  if (!finished_) {
+    throw ProviderError{ErrorKind::Network,
+                        "Gemini 流在 finishReason 之前中断，响应可能不完整"};
+  }
   if (result_.stop_reason.empty()) {
     result_.stop_reason = result_.has_tool_calls() ? "toolUse" : "stop";
   }

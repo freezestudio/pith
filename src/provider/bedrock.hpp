@@ -37,6 +37,7 @@ private:
   std::string error_;
   std::unordered_map<int, std::size_t> block_tool_index_;
   int next_tool_index_ = 0;
+  bool finished_ = false;
 };
 
 [[nodiscard]] std::unique_ptr<Provider> make_bedrock_provider(Config config);

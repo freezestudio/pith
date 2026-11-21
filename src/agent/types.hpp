@@ -125,6 +125,11 @@ struct AgentOptions {
   std::function<void()> on_tools_changed;
   // 发送 provider 请求前的可修改钩子（插件 before_provider_request）。
   std::function<void(provider::ChatRequest&)> before_provider_request;
+  // 用户输入改写/拒绝（插件 input），在 before_agent_start 之前执行。
+  std::function<std::optional<std::string>(const std::string& text)> input;
+  // 运行开始前改写/拒绝用户输入（插件 before_agent_start）。
+  // 返回 nullopt 表示拒绝；返回字符串表示最终 prompt。
+  std::function<std::optional<std::string>(const std::string& prompt)> before_agent_start;
   // 每次 LLM 请求前修改消息列表（插件 context，pi 语义：不含 system）。
   std::function<void(std::vector<Json>&)> context_hook;
   // provider 流事件的只读观察者（插件 provider_stream_event）。

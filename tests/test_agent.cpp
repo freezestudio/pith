@@ -1293,6 +1293,150 @@ void test_permission_ask() {
   check(result.completed && allowed_raw->calls == 1, "permission: ask 允许后执行");
 }
 
+void test_before_agent_start_hook() {
+  TempDir dir;
+  auto session = pi::session::Session::create(dir.path / "before-start.jsonl", "/tmp");
+  ToolRegistry tools;
+  MockProvider provider;
+  provider.handler = [](const ChatRequest&, const std::atomic_bool*) { return text_reply("ok"); };
+
+  AgentOptions options;
+  options.before_agent_start = [](const std::string& prompt) {
+    return std::optional<std::string>{prompt + " [rewritten]"};
+  };
+  AgentLoop loop(provider, session, tools, options);
+  const auto result = loop.run("原始输入");
+  check(result.completed, "before_agent_start: 完成");
+  check(provider.requests.size() == 1, "before_agent_start: 一次请求");
+  if (!provider.requests.empty() && !provider.requests[0].messages.empty()) {
+    check(provider.requests[0].messages.back()["content"][0]["text"] ==
+              "原始输入 [rewritten]",
+          "before_agent_start: prompt 被改写");
+  }
+
+  TempDir reject_dir;
+  auto reject_session =
+      pi::session::Session::create(reject_dir.path / "before-start-reject.jsonl", "/tmp");
+  MockProvider reject_provider;
+  reject_provider.handler = [](const ChatRequest&, const std::atomic_bool*) {
+    return text_reply("不该被调用");
+  };
+  AgentOptions reject_options;
+  reject_options.before_agent_start = [](const std::string&) {
+    return std::optional<std::string>{};
+  };
+  AgentLoop reject_loop(reject_provider, reject_session, tools, reject_options);
+  const auto rejected = reject_loop.run("拒绝");
+  check(!rejected.completed && !rejected.error.empty(), "before_agent_start: 可拒绝输入");
+  check(reject_provider.requests.empty(), "before_agent_start: 拒绝后不发请求");
+}
+
+void test_error_stop_reason() {
+  TempDir dir;
+  auto session = pi::session::Session::create(dir.path / "error-stop.jsonl", "/tmp");
+  ToolRegistry tools;
+  MockProvider provider;
+  provider.handler = [](const ChatRequest&, const std::atomic_bool*) {
+    ChatResult result = text_reply("半截回答");
+    result.stop_reason = "error";
+    return result;
+  };
+  AgentLoop loop(provider, session, tools, AgentOptions{});
+
+  std::vector<AgentEvent> events;
+  const auto result = loop.run("x", [&](const AgentEvent& event) { events.push_back(event); });
+
+  check(!result.completed && !result.aborted, "error stop: 不算完成");
+  check(!result.error.empty(), "error stop: 返回错误");
+  check(count_events(events, AgentEvent::Kind::TurnEnd) == 1, "error stop: 仍发 turn_end");
+  check(count_events(events, AgentEvent::Kind::AgentEnd) == 1, "error stop: agent_end 一次");
+  if (!events.empty()) {
+    check(events.back().kind == AgentEvent::Kind::AgentEnd && events.back().reason == "error",
+          "error stop: agent_end 原因是 error");
+  }
+}
+
+void test_content_filter_stop_reason() {
+  TempDir dir;
+  auto session = pi::session::Session::create(dir.path / "filter.jsonl", "/tmp");
+  ToolRegistry tools;
+  MockProvider provider;
+  provider.handler = [](const ChatRequest&, const std::atomic_bool*) {
+    ChatResult result = text_reply("被过滤");
+    result.stop_reason = "content_filter";
+    return result;
+  };
+  AgentLoop loop(provider, session, tools, AgentOptions{});
+
+  const auto result = loop.run("x");
+  check(!result.completed && !result.aborted && !result.error.empty(),
+        "content_filter: 视为错误");
+  check(result.error.find("content_filter") != std::string::npos,
+        "content_filter: 错误文本带原因");
+}
+
+void test_truncated_tool_calls_not_executed() {
+  TempDir dir;
+  auto session = pi::session::Session::create(dir.path / "truncated.jsonl", "/tmp");
+  ToolRegistry tools;
+  auto echo = std::make_shared<MockTool>("echo");
+  MockTool* echo_raw = echo.get();
+  tools.add(echo);
+
+  MockProvider provider;
+  int requests = 0;
+  provider.handler = [&](const ChatRequest&, const std::atomic_bool*) {
+    if (requests++ == 0) {
+      ChatResult result = tool_reply({make_call(0, "call_1", "echo", R"({"text":"一"})")});
+      result.stop_reason = "length";
+      result.text = "开始调用";
+      return result;
+    }
+    return text_reply("已重发");
+  };
+  AgentLoop loop(provider, session, tools, AgentOptions{});
+
+  std::vector<AgentEvent> events;
+  const auto result = loop.run("x", [&](const AgentEvent& event) { events.push_back(event); });
+
+  check(result.completed, "truncated: 最终完成");
+  check(echo_raw->calls == 0, "truncated: 不执行被截断的工具");
+  check(provider.requests.size() == 2, "truncated: 让模型重发");
+  check(count_events(events, AgentEvent::Kind::ToolStart) == 1, "truncated: 发 ToolStart");
+  check(count_events(events, AgentEvent::Kind::ToolEnd) == 1, "truncated: 发 ToolEnd");
+  check(count_events(events, AgentEvent::Kind::TurnEnd) == 2, "truncated: 两轮 turn_end");
+
+  check(session.size() == 4, "truncated: 会话四条");
+  const auto branch = session.active_branch();
+  if (branch.size() == 4) {
+    check(branch[2]->message().is_error(), "truncated: 工具结果是错误");
+    check(branch[2]->message().text().find("not executed") != std::string::npos,
+          "truncated: 错误文本说明未执行");
+  }
+  check(provider.requests.size() == 2 &&
+            provider.requests[1].messages.back().value("role", "") == "toolResult",
+        "truncated: 错误结果进入下一次请求");
+}
+
+void test_aborted_stop_reason_emits_turn_end() {
+  TempDir dir;
+  auto session = pi::session::Session::create(dir.path / "aborted-stop.jsonl", "/tmp");
+  ToolRegistry tools;
+  MockProvider provider;
+  provider.handler = [](const ChatRequest&, const std::atomic_bool*) {
+    ChatResult result = text_reply("中止前");
+    result.stop_reason = "aborted";
+    return result;
+  };
+  AgentLoop loop(provider, session, tools, AgentOptions{});
+
+  std::vector<AgentEvent> events;
+  const auto result = loop.run("x", [&](const AgentEvent& event) { events.push_back(event); });
+
+  check(result.aborted && !result.completed, "aborted stop: 标记中止");
+  check(count_events(events, AgentEvent::Kind::TurnEnd) == 1, "aborted stop: 补 turn_end");
+}
+
 void test_usage_cost() {
   TempDir dir;
   auto session = pi::session::Session::create(dir.path / "cost.jsonl", "/tmp");
@@ -1578,6 +1722,11 @@ int main() {
   test_unlimited_turns();
   test_tool_search_activation();
   test_nested_tool_calls();
+  test_before_agent_start_hook();
+  test_error_stop_reason();
+  test_content_filter_stop_reason();
+  test_truncated_tool_calls_not_executed();
+  test_aborted_stop_reason_emits_turn_end();
   test_usage_cost();
   test_tool_updates();
   test_permission_gate();

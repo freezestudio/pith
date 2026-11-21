@@ -342,11 +342,67 @@ void test_mcp_http() {
 
 } // namespace
 
+void test_call_result_conversion() {
+  Json result = Json::parse(R"({
+    "content": [
+      {"type": "text", "text": "第一段"},
+      {"type": "image", "data": "AAAA", "mimeType": "image/png"},
+      {"type": "resource_link", "name": "docs", "uri": "file:///tmp/docs"}
+    ],
+    "structuredContent": {"count": 3}
+  })");
+  const auto call = pi::mcp::convert_call_result(result);
+  check(call.text.find("第一段") != std::string::npos, "mcp convert: 文本");
+  check(call.text.find("docs") != std::string::npos, "mcp convert: resource_link");
+  check(call.text.find("[image: image/png]") != std::string::npos, "mcp convert: 图片占位");
+  check(call.content.size() == 2, "mcp convert: 文本 + 图片块");
+  if (call.content.size() == 2) {
+    check(call.content[0]["type"] == "text", "mcp convert: 文本块在前");
+    check(call.content[1]["type"] == "image" && call.content[1]["data"] == "AAAA",
+          "mcp convert: 图片数据保留");
+  }
+  check(call.details.contains("structuredContent") &&
+            call.details["structuredContent"]["count"] == 3,
+        "mcp convert: structuredContent 进 details");
+
+  Json error = Json::parse(R"({"content":[{"type":"text","text":"boom"}],"isError":true})");
+  check(pi::mcp::convert_call_result(error).is_error, "mcp convert: isError");
+
+  std::string huge(30 * 1024, 'x');
+  Json long_result = Json{{"content", Json::array({Json{{"type", "text"}, {"text", huge}}})}};
+  const auto truncated = pi::mcp::convert_call_result(long_result);
+  check(truncated.details.value("truncated", false), "mcp convert: 超长标记 truncated");
+  check(truncated.text.find("完整输出已写入") != std::string::npos,
+        "mcp convert: 截断提示带完整路径");
+  check(!truncated.details.value("fullOutputPath", std::string{}).empty(),
+        "mcp convert: fullOutputPath");
+  if (truncated.details.contains("fullOutputPath")) {
+    const auto path = truncated.details["fullOutputPath"].get<std::string>();
+    std::ifstream in(path, std::ios::binary);
+    const std::string saved((std::istreambuf_iterator<char>(in)),
+                            std::istreambuf_iterator<char>());
+    check(saved.size() == huge.size(), "mcp convert: 完整输出落盘");
+    std::error_code ec;
+    std::filesystem::remove(path, ec);
+  }
+
+  check(pi::mcp::mcp_tool_name("my server", "tool/name") ==
+            "mcp__my_server__tool_name",
+        "mcp name: 非法字符规范化");
+  const std::string long_a = pi::mcp::mcp_tool_name(
+      std::string(40, 's'), std::string(40, 'a'));
+  const std::string long_b = pi::mcp::mcp_tool_name(
+      std::string(40, 's'), std::string(40, 'b'));
+  check(long_a.size() <= 64 && long_a.starts_with("mcp__"), "mcp name: 限长");
+  check(long_a != long_b, "mcp name: 截断后仍区分");
+}
+
 int main() {
   std::srand(42);
   test_mcp_stdio();
   test_config_merge();
   test_mcp_http();
+  test_call_result_conversion();
 
   if (g_failures != 0) {
     std::fprintf(stderr, "%d 项失败\n", g_failures);

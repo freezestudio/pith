@@ -173,8 +173,21 @@ void App::submit() {
 
 void App::run_shell(std::string command) {
   auto* bash = runtime_.tools != nullptr ? runtime_.tools->find("bash") : nullptr;
+  std::string denied_reason;
+  if (runtime_.plugins && runtime_.plugins->has_event_subscribers("user_bash")) {
+    plugin::SessionEventResult result = runtime_.plugins->intercept_session_event(
+        "user_bash", provider::Json{{"command", command}});
+    if (!result.allow) {
+      denied_reason = result.reason;
+    } else if (const auto it = result.payload.find("command");
+               it != result.payload.end() && it->is_string()) {
+      command = it->get<std::string>();
+    }
+  }
   if (bash == nullptr) {
     emit_line(paint("\u2717 bash 工具不可用", c_error()));
+  } else if (!denied_reason.empty()) {
+    emit_line(paint("\u2717 " + denied_reason, c_error()));
   } else {
     agent::ToolContext context;
     context.cwd = cwd_;

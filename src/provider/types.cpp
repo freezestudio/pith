@@ -243,7 +243,7 @@ Json ChatResult::to_session_message(std::int64_t timestamp_ms) const {
 
 std::string map_stop_reason(Api api, std::string_view raw) {
   if (api == Api::OpenAiCompletions) {
-    if (raw == "tool_calls") {
+    if (raw == "tool_calls" || raw == "function_call") {
       return "toolUse";
     }
     if (raw == "stop") {
@@ -255,7 +255,8 @@ std::string map_stop_reason(Api api, std::string_view raw) {
     if (raw == "aborted") {
       return "aborted";
     }
-    if (raw == "insufficient_system_resource") {
+    if (raw == "insufficient_system_resource" || raw == "content_filter" ||
+        raw == "content_filtered" || raw == "safety") {
       return "error";
     }
     return std::string{raw};
