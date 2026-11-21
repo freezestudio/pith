@@ -1,5 +1,7 @@
 #include "provider/types.hpp"
 
+#include "base/utf8.hpp"
+
 #include <stdexcept>
 #include <utility>
 
@@ -139,6 +141,19 @@ void append_session_affinity_headers(std::vector<std::string>& headers,
     headers.push_back("x-client-request-id: " + session_id);
     headers.push_back("x-session-affinity: " + session_id);
   }
+}
+
+std::string clamp_prompt_cache_key(std::string_view key, std::size_t max_codepoints) {
+  std::size_t count = 0;
+  std::size_t offset = 0;
+  while (offset < key.size()) {
+    if (count == max_codepoints) {
+      return std::string{key.substr(0, offset)};
+    }
+    offset += pi::utf8::decode(key, offset).length;
+    ++count;
+  }
+  return std::string{key};
 }
 
 void enforce_request_limit(const Json& body, const Config& config) {

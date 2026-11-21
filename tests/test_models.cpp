@@ -363,7 +363,9 @@ void test_compat_detection() {
         "apiKey": "k",
         "models": [{"id": "m", "compat": {
           "sendSessionAffinityHeaders": true,
-          "sessionAffinityFormat": "openai-nosession"
+          "sessionAffinityFormat": "openai-nosession",
+          "promptCacheKeyMode": "enabled",
+          "supportsLongCacheRetention": false
         }}]
       }
     }
@@ -418,6 +420,9 @@ void test_compat_detection() {
   check(affinity.model != nullptr && affinity.model->compat.send_session_affinity_headers &&
             affinity.model->compat.session_affinity_format == "openai-nosession",
         "compat: 显式会话亲和覆盖");
+  check(affinity.model != nullptr && affinity.model->compat.prompt_cache_key_mode == "enabled" &&
+            !affinity.model->compat.supports_long_cache_retention,
+        "compat: prompt cache 字段覆盖");
 }
 
 void test_catalog() {

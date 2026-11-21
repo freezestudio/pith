@@ -321,6 +321,8 @@ Result<ProviderBuild> prepare_provider(const Options& options, const provider::M
   out.config.session_id = session_id;
   out.config.send_session_affinity_headers = model.compat.send_session_affinity_headers;
   out.config.session_affinity_format = model.compat.session_affinity_format;
+  out.config.prompt_cache_key_mode = model.compat.prompt_cache_key_mode;
+  out.config.supports_long_cache_retention = model.compat.supports_long_cache_retention;
   return out;
 }
 

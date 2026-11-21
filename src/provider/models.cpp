@@ -292,6 +292,8 @@ ModelCompat detect_openai_compat(const std::string& provider, const std::string&
   // 其他端点默认格式 openai，但需要 models.json 显式开启才发送。
   compat.send_session_affinity_headers = is_openrouter;
   compat.session_affinity_format = is_openrouter ? "openrouter" : "openai";
+  compat.supports_long_cache_retention =
+      !(is_together || is_cloudflare_workers || is_cloudflare_gateway || is_nvidia || is_ant_ling);
   return compat;
 }
 
@@ -330,6 +332,10 @@ void apply_compat_json(ModelCompat& compat, const Json& value) {
       value.value("sendSessionAffinityHeaders", compat.send_session_affinity_headers);
   compat.session_affinity_format =
       string_or(value, "sessionAffinityFormat", compat.session_affinity_format);
+  compat.prompt_cache_key_mode =
+      string_or(value, "promptCacheKeyMode", compat.prompt_cache_key_mode);
+  compat.supports_long_cache_retention =
+      value.value("supportsLongCacheRetention", compat.supports_long_cache_retention);
 }
 
 ModelInfo model_from_json(const Json& value, const std::string& provider,

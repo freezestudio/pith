@@ -58,6 +58,9 @@
   （`openai` / `openai-nosession` / `openrouter`）：OpenAI Chat、Responses 与
   Anthropic 请求按 pi 语义携带会话亲和头，默认仅 OpenRouter 开启；会话 ID
   来自会话 header，提升 prompt cache 路由命中。
+- OpenAI prompt cache：`promptCacheKeyMode` / `supportsLongCacheRetention`，
+  cache retention 非 none 时发送 `prompt_cache_key`（64 码点截断），long 且
+  支持时追加 `prompt_cache_retention: "24h"`；Chat/Responses 均支持。
 
 ## 0.1.11 — 2026-11-20
 

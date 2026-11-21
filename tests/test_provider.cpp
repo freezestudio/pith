@@ -1639,6 +1639,57 @@ void test_session_affinity_headers() {
   check(has_header(anthropic, "x-session-id: sid"), "affinity: openrouter anthropic");
 }
 
+void test_prompt_cache_fields() {
+  Config config;
+  config.model = "m";
+  config.session_id = "sess-123";
+  config.prompt_cache_key_mode = "enabled";
+  config.supports_long_cache_retention = true;
+  ChatRequest request;
+  request.messages.push_back(user_text("hi"));
+  request.cache_retention = pi::provider::CacheRetention::Short;
+
+  Json body = pi::provider::build_openai_body(config, request);
+  check(body.value("prompt_cache_key", "") == "sess-123", "prompt cache: short key");
+  check(!body.contains("prompt_cache_retention"), "prompt cache: short 不发 retention");
+
+  request.cache_retention = pi::provider::CacheRetention::Long;
+  body = pi::provider::build_openai_body(config, request);
+  check(body.value("prompt_cache_retention", "") == "24h", "prompt cache: long retention");
+
+  config.prompt_cache_key_mode = "disabled";
+  request.cache_retention = pi::provider::CacheRetention::Short;
+  body = pi::provider::build_openai_body(config, request);
+  check(!body.contains("prompt_cache_key"), "prompt cache: disabled 不发 key");
+
+  config.prompt_cache_key_mode = "auto";
+  config.base_url = "https://proxy.example.com/v1";
+  body = pi::provider::build_openai_body(config, request);
+  check(!body.contains("prompt_cache_key"), "prompt cache: auto 非 OpenAI 不发 key");
+  config.base_url = "https://api.openai.com/v1";
+  body = pi::provider::build_openai_body(config, request);
+  check(body.contains("prompt_cache_key"), "prompt cache: auto OpenAI 发 key");
+
+  config.supports_long_cache_retention = false;
+  request.cache_retention = pi::provider::CacheRetention::Long;
+  body = pi::provider::build_openai_body(config, request);
+  check(!body.contains("prompt_cache_retention"), "prompt cache: 不支持长缓存");
+
+  request.cache_retention = pi::provider::CacheRetention::Short;
+  body = pi::provider::build_responses_body(config, request);
+  check(body.value("prompt_cache_key", "") == "sess-123", "prompt cache: responses key");
+
+  const std::string long_key(70, 'a');
+  check(pi::provider::clamp_prompt_cache_key(long_key).size() == 64,
+        "prompt cache: 64 字节 key");
+  std::string cjk_key;
+  for (int i = 0; i < 70; ++i) {
+    cjk_key += "中";
+  }
+  check(pi::provider::clamp_prompt_cache_key(cjk_key).size() == 64 * 3,
+        "prompt cache: UTF-8 边界截断");
+}
+
 void test_session_affinity_http() {
   Config config;
   config.api_key = "k";
@@ -1693,6 +1744,7 @@ int main() {
   test_provider_urls();
   test_session_affinity_headers();
   test_session_affinity_http();
+  test_prompt_cache_fields();
   test_live();
 
   if (g_failures != 0) {

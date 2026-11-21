@@ -43,6 +43,10 @@ struct ModelCompat {
   bool send_session_affinity_headers = false;
   // openai / openai-nosession / openrouter；默认 openai。
   std::string session_affinity_format = "openai";
+  // OpenAI prompt cache：auto / enabled / disabled。
+  std::string prompt_cache_key_mode = "auto";
+  // 是否支持 prompt_cache_retention / cache_control ttl 长缓存。
+  bool supports_long_cache_retention = true;
 };
 
 struct ModelInfo {

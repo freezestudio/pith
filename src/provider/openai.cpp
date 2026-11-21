@@ -200,6 +200,21 @@ Json build_openai_body(const Config& config, const ChatRequest& request) {
   if (config.supports_store) {
     body["store"] = false;
   }
+  const std::string prompt_mode =
+      config.prompt_cache_key_mode.empty() ? "auto" : config.prompt_cache_key_mode;
+  const bool supports_prompt_cache_key =
+      prompt_mode == "enabled" ||
+      (prompt_mode == "auto" &&
+       (config.base_url.find("api.openai.com") != std::string::npos ||
+        (request.cache_retention == CacheRetention::Long &&
+         config.supports_long_cache_retention)));
+  if (request.cache_retention != CacheRetention::None && supports_prompt_cache_key &&
+      !config.session_id.empty()) {
+    body["prompt_cache_key"] = clamp_prompt_cache_key(config.session_id);
+  }
+  if (request.cache_retention == CacheRetention::Long && config.supports_long_cache_retention) {
+    body["prompt_cache_retention"] = "24h";
+  }
 
   const bool effort_allowed = config.supports_reasoning_effort;
   const std::string& effort = request.effort;

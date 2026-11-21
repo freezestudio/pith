@@ -87,7 +87,8 @@ scripts/gen_models.py --pi-data <pi-ai/dist/providers/data>
   `ant-ling` / `string-thinking`）、`supportsStore`、`supportsDeveloperRole`、
   `supportsUsageInStreaming`、`supportsStrictMode`、`supportsTemperature`、
   `forceAdaptiveThinking`、`sendSessionAffinityHeaders`、`sessionAffinityFormat`
-  （`openai` / `openai-nosession` / `openrouter`）。
+  （`openai` / `openai-nosession` / `openrouter`）、`promptCacheKeyMode`
+  （`auto` / `enabled` / `disabled`）、`supportsLongCacheRetention`。
 - 会话亲和请求头把同一会话路由到同一后端，提升 prompt cache 命中。默认只有
   OpenRouter 端点开启（`x-session-id`）；其他端点需在 `compat` 里显式
   `sendSessionAffinityHeaders: true`。格式语义与 pi 一致：`openai` 发送
@@ -95,6 +96,10 @@ scripts/gen_models.py --pi-data <pi-ai/dist/providers/data>
   `session-id` + `x-client-request-id`），`openai-nosession` 省略 `session_id`，
   `openrouter` 只发送 `x-session-id`；Anthropic 使用 `x-session-affinity`
   或 `x-session-id`。会话 ID 取自会话文件 header 的 `id`，fork/切换会话后随之变化。
+- OpenAI prompt cache：cache retention 非 none 时发送 `prompt_cache_key`（会话 ID
+  截断到 64 个码点）。Chat Completions 的 `auto` 仅在 `api.openai.com` 或
+  long + `supportsLongCacheRetention` 时发送；Responses 在 `disabled` 之外发送。
+  long retention 且支持时追加 `prompt_cache_retention: "24h"`。
 - OpenAI 兼容模型未写 `compat` 时按 pi 的 detectCompat 规则推断：DeepSeek /
   Z.ai / Together / Moonshot / NVIDIA / Cerebras / Cloudflare / OpenCode /
   Ant Ling 等走 `max_tokens` 且不发 `store`；OpenAI 使用
@@ -313,8 +318,8 @@ ctest --test-dir build --output-on-failure
 ## 五、限制
 
 - 更多专用 provider API、provider composer 未实现。
-- 长尾 `compat`（mid-conversation 工具/系统消息、tool history、grammar tools、
-  prompt_cache_key 等）尚未实现；session affinity 已支持。
+- 长尾 `compat`（mid-conversation 工具/系统消息、tool history、grammar tools 等）
+  尚未实现；session affinity 与 OpenAI prompt cache key 已支持。
 - 图片缩放只覆盖 PNG/JPEG，且依赖可选的 libpng/libjpeg；GIF/WebP 与 EXIF 方向未处理。
 - 已有 `--models` 循环（TUI Ctrl+P）与 `/model`/RPC `set_model` 热切换。
 - skills/templates 不跟随 Pi packages；没有 `/reload`。

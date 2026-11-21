@@ -53,6 +53,15 @@ Json build_responses_body(const Config& config, const ChatRequest& request) {
   body["model"] = config.model;
   body["stream"] = true;
   body["store"] = false;
+  const std::string prompt_mode =
+      config.prompt_cache_key_mode.empty() ? "auto" : config.prompt_cache_key_mode;
+  if (request.cache_retention != CacheRetention::None && prompt_mode != "disabled" &&
+      !config.session_id.empty()) {
+    body["prompt_cache_key"] = clamp_prompt_cache_key(config.session_id);
+  }
+  if (request.cache_retention == CacheRetention::Long && config.supports_long_cache_retention) {
+    body["prompt_cache_retention"] = "24h";
+  }
   if (!request.system.empty()) {
     body["instructions"] = request.system;
   }

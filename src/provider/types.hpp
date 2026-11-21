@@ -83,6 +83,10 @@ void append_session_affinity_headers(std::vector<std::string>& headers,
                                      const std::string& session_id, bool send,
                                      const std::string& format, SessionAffinityStyle style);
 
+// OpenAI prompt_cache_key 最多 64 个码点；按 UTF-8 边界截断。
+[[nodiscard]] std::string clamp_prompt_cache_key(std::string_view key,
+                                                 std::size_t max_codepoints = 64);
+
 // inputLimits.maxRequestBytes 超限时抛 ProviderError(BadRequest)。
 void enforce_request_limit(const Json& body, const Config& config);
 
@@ -189,6 +193,9 @@ struct Config {
   bool send_session_affinity_headers = false;
   // openai / openai-nosession / openrouter；默认 openai。
   std::string session_affinity_format = "openai";
+  // OpenAI prompt cache：auto / enabled / disabled。
+  std::string prompt_cache_key_mode = "auto";
+  bool supports_long_cache_retention = true;
   // 自由 sampling 参数；按 OpenAI 兼容请求体字段合并（后者覆盖前者）。
   Json sampling_params = Json::object();
   Json sampling_params_by_thinking_level = Json::object();
