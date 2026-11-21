@@ -208,6 +208,11 @@ public:
     return last_request_;
   }
 
+  [[nodiscard]] std::vector<std::string> requests() const {
+    std::lock_guard lock(mutex_);
+    return requests_;
+  }
+
 private:
   void run() {
     for (const auto& reply : replies_) {
@@ -218,6 +223,7 @@ private:
       {
         std::lock_guard lock(mutex_);
         last_request_ = read_http_request(client);
+        requests_.push_back(last_request_);
       }
       ++request_count_;
       std::string response = "HTTP/1.1 " + std::to_string(reply.status) + " X\r\n";
@@ -246,6 +252,7 @@ private:
   std::atomic_size_t request_count_{0};
   mutable std::mutex mutex_;
   std::string last_request_;
+  std::vector<std::string> requests_;
 };
 
 constexpr const char* kGoogleStream =
@@ -899,6 +906,128 @@ void test_anthropic_request() {
     check(messages[1]["role"] == "user", "anthropic: tool_result 使用 user 角色");
     check(messages[1]["content"].size() == 2, "anthropic: 两个 tool_result");
     check(messages[1]["content"][1]["is_error"] == true, "anthropic: is_error");
+  }
+}
+
+std::string anthropic_thread_stream(const std::string& id, const std::string& text) {
+  return "event: message_start\n"
+         R"(data: {"type":"message_start","message":{"id":")" + id +
+         R"(","type":"message","role":"assistant","model":"claude-test","content":[],"usage":{"input_tokens":10,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":0}}})"
+         "\n\n"
+         "event: content_block_start\n"
+         R"(data: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}})"
+         "\n\n"
+         "event: content_block_delta\n"
+         R"(data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":")" +
+         text +
+         R"("}})"
+         "\n\n"
+         "event: content_block_stop\n"
+         R"(data: {"type":"content_block_stop","index":0})"
+         "\n\n"
+         "event: message_delta\n"
+         R"(data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":5}})"
+         "\n\n"
+         "event: message_stop\n"
+         R"(data: {"type":"message_stop"})"
+         "\n\n";
+}
+
+Json http_json_body(const std::string& raw) {
+  const std::size_t split = raw.find("\r\n\r\n");
+  if (split == std::string::npos) {
+    return Json::object();
+  }
+  return Json::parse(raw.substr(split + 4), nullptr, false);
+}
+
+void test_anthropic_threads() {
+  LocalHttpServer server({{200, anthropic_thread_stream("msg_1", "first"), {}},
+                          {200, anthropic_thread_stream("msg_2", "second"), {}}});
+  Config config;
+  config.base_url = "http://127.0.0.1:" + std::to_string(server.port());
+  config.api_key = "test-key";
+  config.model = "claude-test";
+  config.provider = "anthropic";
+  config.supports_message_threads = true;
+  config.threads = std::make_shared<pi::provider::ThreadState>();
+  config.max_retries = 0;
+  auto provider = pi::provider::make_anthropic_provider(config);
+
+  ChatRequest first;
+  first.session_id = "session-1";
+  first.thinking = false;
+  first.max_tokens = 2048;
+  first.system = "SYS";
+  first.messages = {user_text("hello")};
+  first.tools.push_back(pi::provider::ToolSpec{
+      "probe", "probe", Json::parse(R"({"type":"object","properties":{}})")});
+  const auto reply1 = provider->chat(first);
+  check(reply1.response_id == "msg_1", "threads: 第一次回复 id");
+
+  const auto requests1 = server.requests();
+  check(requests1.size() == 1, "threads: 第一次请求");
+  Json body1 = requests1.empty() ? Json::object() : http_json_body(requests1[0]);
+  check(body1["thread"]["type"] == "create", "threads: 首次 create");
+  check(body1.contains("system") && body1.contains("tools"), "threads: 首次带 system/tools");
+
+  ChatRequest second;
+  second.session_id = "session-1";
+  second.thinking = false;
+  second.max_tokens = 2048;
+  second.system = "SYS";
+  second.tools = first.tools;
+  second.messages = first.messages;
+  Json assistant = Json::object();
+  assistant["role"] = "assistant";
+  assistant["content"] = Json::array({Json{{"type", "text"}, {"text", "first"}}});
+  second.messages.push_back(assistant);
+  second.messages.push_back(user_text("again"));
+  const auto reply2 = provider->chat(second);
+  check(reply2.response_id == "msg_2", "threads: 第二次回复 id");
+
+  const auto requests2 = server.requests();
+  check(requests2.size() == 2, "threads: 第二次请求");
+  Json body2 = requests2.size() < 2 ? Json::object() : http_json_body(requests2[1]);
+  check(body2["thread"]["type"] == "continue", "threads: 第二次 continue");
+  check(body2["thread"]["previous_message_id"] == "msg_1", "threads: continue 引用上一条回复");
+  check(!body2.contains("system") && !body2.contains("tools"), "threads: continue 省略 system/tools");
+  check(body2["messages"].size() == 1 &&
+            body2["messages"][0]["content"][0]["text"] == "again",
+        "threads: continue 只发新消息");
+}
+
+void test_anthropic_thread_fallback() {
+  LocalHttpServer server(
+      {{400,
+        R"({"type":"error","error":{"type":"invalid_request_error","message":"gone","details":{"error_code":"thread_not_found"}}})",
+        {}},
+       {200, anthropic_thread_stream("msg_2", "ok"), {}}});
+  Config config;
+  config.base_url = "http://127.0.0.1:" + std::to_string(server.port());
+  config.api_key = "test-key";
+  config.model = "claude-test";
+  config.provider = "anthropic";
+  config.supports_message_threads = true;
+  config.threads = std::make_shared<pi::provider::ThreadState>();
+  config.max_retries = 0;
+  auto provider = pi::provider::make_anthropic_provider(config);
+
+  ChatRequest request;
+  request.session_id = "session-2";
+  request.thinking = false;
+  request.max_tokens = 1024;
+  request.messages = {user_text("hello")};
+  const auto reply = provider->chat(request);
+  check(reply.text == "ok", "thread fallback: 重发成功");
+
+  const auto requests = server.requests();
+  check(requests.size() == 2, "thread fallback: 两次请求");
+  if (requests.size() == 2) {
+    check(http_json_body(requests[0])["thread"]["type"] == "create",
+          "thread fallback: 首次 create");
+    check(http_json_body(requests[1])["thread"]["type"] == "create",
+          "thread fallback: 失败后新建 thread");
   }
 }
 
@@ -1856,6 +1985,8 @@ int main() {
   test_truncated_streams();
   test_openai_request();
   test_anthropic_request();
+  test_anthropic_threads();
+  test_anthropic_thread_fallback();
   test_session_message();
   test_empty_assistant_replay();
   test_tool_result_images();

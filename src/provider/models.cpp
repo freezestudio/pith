@@ -328,6 +328,8 @@ void apply_compat_json(ModelCompat& compat, const Json& value) {
       value.value("supportsTemperature", compat.supports_temperature);
   compat.force_adaptive_thinking =
       value.value("forceAdaptiveThinking", compat.force_adaptive_thinking);
+  compat.supports_message_threads =
+      value.value("supportsMessageThreads", compat.supports_message_threads);
   compat.send_session_affinity_headers =
       value.value("sendSessionAffinityHeaders", compat.send_session_affinity_headers);
   compat.session_affinity_format =

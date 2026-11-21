@@ -39,6 +39,8 @@ struct ModelCompat {
   bool supports_temperature = true;
   // Anthropic：thinking 使用 adaptive 而不是 budget。
   bool force_adaptive_thinking = false;
+  // Anthropic message threads：服务端保存会话，后续请求只发送新增消息。
+  bool supports_message_threads = false;
   // 会话亲和：把同一会话路由到同一后端，提升 prompt cache 命中。
   bool send_session_affinity_headers = false;
   // openai / openai-nosession / openrouter；默认 openai。

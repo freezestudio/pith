@@ -527,6 +527,67 @@ void AnthropicStreamParser::finish() {
 
 namespace {
 
+std::uint64_t fnv1a(std::string_view text) {
+  std::uint64_t hash = 1469598103934665603ULL;
+  for (const char c : text) {
+    hash ^= static_cast<unsigned char>(c);
+    hash *= 1099511628211ULL;
+  }
+  return hash;
+}
+
+void strip_cache_control(Json& value) {
+  if (value.is_object()) {
+    value.erase("cache_control");
+    for (auto& [key, child] : value.items()) {
+      (void)key;
+      strip_cache_control(child);
+    }
+  } else if (value.is_array()) {
+    for (auto& child : value) {
+      strip_cache_control(child);
+    }
+  }
+}
+
+// 哈希“服务端已持有的前缀”：固定设置 + 前 prefix_count 条消息。
+// cache_control 每次都会移动，不参与哈希。
+std::string thread_prefix_hash(const Json& body, std::size_t prefix_count) {
+  Json copy = body;
+  copy.erase("thread");
+  if (const auto messages = copy.find("messages");
+      messages != copy.end() && messages->is_array()) {
+    Json prefix = Json::array();
+    for (std::size_t i = 0; i < messages->size() && i < prefix_count; ++i) {
+      prefix.push_back((*messages)[i]);
+    }
+    copy["messages"] = std::move(prefix);
+  }
+  strip_cache_control(copy);
+  return std::to_string(fnv1a(copy.dump()));
+}
+
+std::string thread_error_code(const HttpResponse& response) {
+  const Json body = Json::parse(response.body, nullptr, false);
+  if (!body.is_object()) {
+    return {};
+  }
+  const auto error = body.find("error");
+  if (error == body.end() || !error->is_object()) {
+    return {};
+  }
+  const auto details = error->find("details");
+  if (details == error->end() || !details->is_object()) {
+    return {};
+  }
+  return details->value("error_code", std::string{});
+}
+
+bool is_new_thread_error(std::string_view code) {
+  return code == "thread_not_found" || code == "thread_already_continued" ||
+         code == "thread_continue_in_flight" || code == "thread_fingerprint_mismatch";
+}
+
 class AnthropicProvider final : public Provider {
 public:
   explicit AnthropicProvider(Config config) : config_(std::move(config)) {}
@@ -542,7 +603,46 @@ public:
     // 与 pi 一致：baseUrl 是服务根路径，Anthropic SDK 统一追加 /v1/messages。
     const std::string url = anthropic_messages_url(config_.base_url);
 
-    const Json body = build_anthropic_body(config_, request);
+    Json body = build_anthropic_body(config_, request);
+    const Json full_body = body;
+    const std::string thread_key = config_.provider + "|" + config_.base_url + "|" +
+                                   config_.model + "|" + request.session_id;
+    bool thread_used = false;
+    if (config_.supports_message_threads && config_.threads && !request.session_id.empty()) {
+      std::lock_guard lock(config_.threads->mutex);
+      if (config_.threads->key != thread_key) {
+        config_.threads->reset();
+        config_.threads->key = thread_key;
+      }
+      if (!config_.threads->disabled) {
+        const auto messages = body.find("messages");
+        const std::size_t prefix = config_.threads->prefix_count;
+        const bool can_continue =
+            prefix > 0 && messages != body.end() && messages->is_array() &&
+            messages->size() > prefix && (*messages)[prefix].is_object() &&
+            (*messages)[prefix].value("role", "") == "assistant" &&
+            thread_prefix_hash(full_body, prefix) == config_.threads->prefix_hash;
+        if (can_continue) {
+          // 服务端已有 assistant 回复；只发它之后的新消息（toolResult / 新 user）。
+          Json sliced = Json::array();
+          for (std::size_t i = prefix + 1; i < messages->size(); ++i) {
+            sliced.push_back((*messages)[i]);
+          }
+          body["messages"] = std::move(sliced);
+          body.erase("system");
+          body.erase("tools");
+          body["thread"] =
+              Json{{"type", "continue"}, {"previous_message_id", config_.threads->reply_id}};
+          // 每次回复只能 continue 一次；发送前清空，成功后再记录。
+          config_.threads->prefix_count = 0;
+          config_.threads->reply_id.clear();
+          thread_used = true;
+        } else {
+          body["thread"] = Json{{"type", "create"}};
+          thread_used = true;
+        }
+      }
+    }
 
     std::vector<std::string> headers{
         config_.bearer_auth ? "Authorization: Bearer " + config_.api_key
@@ -576,8 +676,12 @@ public:
       headers.emplace_back("x-app: cli");
       headers.emplace_back("anthropic-dangerous-direct-browser-access: true");
     }
+    if (config_.supports_message_threads) {
+      headers.emplace_back("anthropic-beta: message-threads-2026-08-12");
+    }
     headers.insert(headers.end(), config_.headers.begin(), config_.headers.end());
 
+    bool thread_retried = false;
     for (int attempt = 0;; ++attempt) {
       AnthropicStreamParser parser(on_event);
       const HttpResponse response = post_json_stream(
@@ -592,7 +696,38 @@ public:
         if (result.model.empty()) {
           result.model = config_.model;
         }
+        if (thread_used && !result.response_id.empty() && config_.threads) {
+          std::lock_guard lock(config_.threads->mutex);
+          config_.threads->key = thread_key;
+          config_.threads->prefix_count = full_body["messages"].size();
+          config_.threads->prefix_hash =
+              thread_prefix_hash(full_body, full_body["messages"].size());
+          config_.threads->reply_id = result.response_id;
+        }
         return result;
+      }
+
+      // thread 被服务端拒绝：重发一次完整请求（新建 thread 或退回普通请求）。
+      if (!thread_retried && thread_used && response.status == 400 && config_.threads) {
+        const std::string code = thread_error_code(response);
+        const bool unsupported =
+            code == "thread_unsupported_request" ||
+            (code.empty() && response.body.find("thread") != std::string::npos);
+        if (is_new_thread_error(code) || unsupported) {
+          thread_retried = true;
+          thread_used = !unsupported;
+          body = full_body;
+          if (unsupported) {
+            std::lock_guard lock(config_.threads->mutex);
+            config_.threads->disabled = true;
+            config_.threads->prefix_count = 0;
+            config_.threads->reply_id.clear();
+          } else {
+            body["thread"] = Json{{"type", "create"}};
+            thread_used = true;
+          }
+          continue;
+        }
       }
 
       if (attempt < config_.max_retries && is_retryable_response(response)) {

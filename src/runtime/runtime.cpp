@@ -186,6 +186,7 @@ struct ProviderBuild {
 Result<ProviderBuild> prepare_provider(const Options& options, const provider::ModelInfo& model,
                                        const std::filesystem::path& agent_dir,
                                        const std::string& session_id,
+                                       const std::shared_ptr<provider::ThreadState>& threads,
                                        bool allow_overrides = true) {
   ProviderBuild out;
   // fallback 模型不应继承主模型的 --api/--api-key/--base-url 覆盖。
@@ -325,6 +326,11 @@ Result<ProviderBuild> prepare_provider(const Options& options, const provider::M
   out.config.supports_developer_role = model.compat.supports_developer_role;
   out.config.supports_usage_in_streaming = model.compat.supports_usage_in_streaming;
   out.config.supports_strict_mode = model.compat.supports_strict_mode;
+  out.config.threads = threads;
+  out.config.supports_message_threads =
+      api == "anthropic-messages" &&
+      (model.compat.supports_message_threads ||
+       out.config.base_url.find("api.anthropic.com") != std::string::npos);
   out.config.supports_temperature = model.compat.supports_temperature;
   out.config.force_adaptive_thinking = model.compat.force_adaptive_thinking;
   out.config.sampling_params = model.sampling_params;
@@ -370,15 +376,16 @@ struct ProviderChain {
 Result<ProviderChain> build_provider_chain(
     const Options& options, const provider::ModelResolveResult& resolved,
     const std::filesystem::path& agent_dir, const std::shared_ptr<plugin::Manager>& plugins,
-    int max_retries, const std::string& session_id) {
-  auto primary = prepare_provider(options, *resolved.model, agent_dir, session_id);
+    int max_retries, const std::string& session_id,
+    const std::shared_ptr<provider::ThreadState>& threads) {
+  auto primary = prepare_provider(options, *resolved.model, agent_dir, session_id, threads);
   if (!primary) {
     return fail(primary.error().message);
   }
   std::vector<ProviderBuild> fallbacks;
   fallbacks.reserve(resolved.fallbacks.size());
   for (const auto* fallback : resolved.fallbacks) {
-    auto build = prepare_provider(options, *fallback, agent_dir, session_id, false);
+    auto build = prepare_provider(options, *fallback, agent_dir, session_id, threads, false);
     if (!build) {
       continue;
     }
@@ -719,9 +726,11 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
     }
   });
 
+  runtime.thread_state = std::make_shared<provider::ThreadState>();
   auto provider_chain =
       build_provider_chain(options, resolved, runtime.agent_dir, runtime.plugins,
-                           options.max_retries, runtime.session->header().id);
+                           options.max_retries, runtime.session->header().id,
+                           runtime.thread_state);
   if (!provider_chain) {
     std::fprintf(stderr, "pith: %s\n", provider_chain.error().message.c_str());
     exit_code = 2;
@@ -1244,7 +1253,8 @@ Result<provider::ModelInfo> Runtime::switch_model(const std::string& pattern,
   const provider::ModelInfo previous = model;
 
   auto provider_chain = build_provider_chain(options, resolved, agent_dir, plugins,
-                                             options.max_retries, session->header().id);
+                                             options.max_retries, session->header().id,
+                                             thread_state);
   if (!provider_chain) {
     return fail(provider_chain.error().message);
   }

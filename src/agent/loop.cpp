@@ -371,6 +371,7 @@ provider::ChatRequest AgentLoop::build_request() const {
   provider::ChatRequest request;
   request.provider = options_.provider;
   request.model = options_.model;
+  request.session_id = std::string{session_.header().id};
   request.system = options_.system;
   request.thinking = options_.thinking;
   request.reasoning_model = options_.model_reasoning;

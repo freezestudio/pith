@@ -76,6 +76,8 @@ struct Runtime {
   std::shared_ptr<PluginHookSink> plugin_hook_sink;
   std::unique_ptr<session::Session> session;
   std::shared_ptr<provider::RelayProvider> provider;
+  // Anthropic message threads：同一 Runtime/会话共享的前缀状态。
+  std::shared_ptr<provider::ThreadState> thread_state;
   std::unique_ptr<agent::ToolRegistry> tools;
   agent::AgentOptions agent_options;
 

@@ -44,6 +44,9 @@
   2× input 计价。
 - 模型目录重新生成：新增 `bedrock-converse-stream` 的 208 个模型（共 1555 个 /
   40 provider）；运行时从 bedrock baseUrl 推导 region。
+- Anthropic message threads：按会话记录前缀哈希与回复 id，后续请求只发送新增
+  消息并带 `thread: continue`；前缀变化时新建 thread；`thread_not_found` 等
+  错误自动重发一次，端点不支持时退回普通请求并关闭该会话的 threads。
 
 ### 构建与发布
 

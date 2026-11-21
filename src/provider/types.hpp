@@ -12,6 +12,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <mutex>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -71,6 +72,24 @@ struct Usage {
 struct ChatRequest;
 struct Config;
 
+// Anthropic message threads 的会话级状态：记录上一次完整请求的前缀与回复 id。
+struct ThreadState {
+  std::mutex mutex;
+  std::string key;
+  std::size_t prefix_count = 0;
+  std::string prefix_hash;
+  std::string reply_id;
+  bool disabled = false;
+
+  void reset() {
+    key.clear();
+    prefix_count = 0;
+    prefix_hash.clear();
+    reply_id.clear();
+    disabled = false;
+  }
+};
+
 // 按单价写回 usage.cost_* 与 usage.cost；无单价时全部为 0。
 void apply_cost(Usage& usage, const CostRates& rates);
 
@@ -127,6 +146,8 @@ struct ChatRequest {
   // 元数据：不参与协议编码，仅供事件钩子/日志识别当前模型。
   std::string provider;
   std::string model;
+  // 当前会话 id；Anthropic threads 用它绑定服务端会话。
+  std::string session_id;
   std::string system;
   // pi 会话里的 message 对象（role/content/toolCallId/...）。
   std::vector<Json> messages;
@@ -196,6 +217,9 @@ struct Config {
   bool supports_strict_mode = false;
   bool supports_temperature = true;
   bool force_adaptive_thinking = false;
+  // Anthropic message threads；仅当 endpoint 支持时由 runtime 打开。
+  bool supports_message_threads = false;
+  std::shared_ptr<ThreadState> threads;
   // 会话亲和：把同一会话路由到同一后端，提升 prompt cache 命中。
   std::string session_id;
   bool send_session_affinity_headers = false;
