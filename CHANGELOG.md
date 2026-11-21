@@ -75,9 +75,10 @@
 - TUI 渲染整帧缓冲一次写出，减少 syscall；`PITH_TUI_STATS` 增加 slow 帧计数。
 - TUI 状态栏增加 git 分支（支持 worktree 与 detached 短 hash），上下文占用
   ≥50% 用 warning 色、≥75% 用 error 色；状态栏宽度计算兼容 ANSI 着色。
-- TUI 启动页增加 pi 风格配色的 `pith` wordmark（不再复用 pi 的图形 logo），
-  版本号改为 CMake 注入的真实版本（不再硬编码 0.1.0）；`/changelog` 与
-  `/bug` 同步使用 `PITH_VERSION`。
+- TUI 启动页使用独立的 pith 图形 mark：4×2 半块像素 “P”，沿用 pi 的
+  珊瑚/蓝/黄色板；Apple Terminal 回退为 `pith` wordmark。版本号改为 CMake
+  注入的真实版本（不再硬编码 0.1.0）；`/changelog` 与 `/bug` 同步使用
+  `PITH_VERSION`。
 - `pith --help` 扩充命令列表、分组选项、示例、环境变量、内置工具与文档入口；
   新增 `-v` 版本别名；`doctor` / `sign` / `verify` 支持 `--help`。
 - `provider_stream_event` 单插件预算（默认 500 事件/秒、2 MiB/秒）：

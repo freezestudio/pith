@@ -45,11 +45,34 @@ using namespace detail;
 
 namespace {
 
-// pith 品牌 wordmark：沿用 pi 的珊瑚/黄/蓝色板，固定不随主题变化。
+// pith 图形 mark：4 格宽、2 行高，用半块字符画一个 “P”；
+// 品牌色固定（珊瑚/蓝/黄），不随主题变化。
 constexpr const char* kCoral = "\x1b[38;2;228;138;122m";
 constexpr const char* kYellow = "\x1b[38;2;234;182;93m";
 constexpr const char* kBlue = "\x1b[38;2;79;142;179m";
 constexpr const char* kLogoReset = "\x1b[0m";
+
+std::string pith_logo_top(bool color) {
+  if (!color) {
+    return "\u2588\u2580\u2588 ";
+  }
+  return std::string{kBlue} + "\u2588" + kLogoReset + kCoral + "\u2580" + kLogoReset +
+         kYellow + "\u2588" + kLogoReset + " ";
+}
+
+std::string pith_logo_bottom(bool color) {
+  if (!color) {
+    return "\u2588\u2580\u2580 ";
+  }
+  return std::string{kBlue} + "\u2588" + kLogoReset + kCoral + "\u2580" + kLogoReset +
+         kCoral + "\u2580" + kLogoReset + " ";
+}
+
+// Apple Terminal 对半块字符的行间对齐有间隙，退回文字标识。
+bool supports_pixel_logo() {
+  const char* program = std::getenv("TERM_PROGRAM");
+  return program == nullptr || std::strcmp(program, "Apple_Terminal") != 0;
+}
 
 std::string pith_wordmark(bool color) {
   if (!color) {
@@ -263,7 +286,8 @@ void App::print_startup() {
   const std::string hints =
       "Esc 中止  \u00b7  Ctrl-C 清空  \u00b7  Ctrl-D 退出  \u00b7  / 命令  \u00b7  "
       "@ 文件  \u00b7  ! bash";
-  std::string header = pith_wordmark(color_);
+  const bool pixel_logo = supports_pixel_logo();
+  std::string header = pixel_logo ? pith_logo_top(color_) : pith_wordmark(color_);
   header += paint(" v" PITH_VERSION "  \u00b7  ", c_dim()) +
             paint(runtime_.model.provider + "/" + model_, c_dim()) +
             paint("  \u00b7  ", c_dim()) + cwd_.native();
@@ -272,8 +296,12 @@ void App::print_startup() {
     header += paint("  \u00b7  ", c_dim()) + name;
   }
   emit_line(header);
-  // wordmark 占 4 格，提示行缩进 5 格与其对齐。
-  emit_line("     " + paint(hints, c_dim()));
+  // logo 占 4 格；提示行缩进 5 格与其对齐。
+  if (pixel_logo) {
+    emit_line(pith_logo_bottom(color_) + " " + paint(hints, c_dim()));
+  } else {
+    emit_line("     " + paint(hints, c_dim()));
+  }
   if (!runtime_.project_trusted && runtime_.project_has_local_resources && !trust_prompt_active_) {
     emit_line(paint("项目本地资源未信任，已跳过；执行 /trust 后重启生效", c_warning()));
   }
