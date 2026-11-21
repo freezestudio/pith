@@ -29,14 +29,25 @@ using ToolSpec = ::pi::ToolSpec;
 enum class CacheRetention { None, Short, Long };
 
 // 模型单价，单位：USD / 百万 token。来自 models.json，与 pi 的 ModelCost 对齐。
+// 阶梯价：按请求总输入 token 选择最高匹配档，整单按该档单价计费。
+struct CostTier {
+  std::int64_t input_tokens_above = 0;
+  double input = 0.0;
+  double output = 0.0;
+  double cache_read = 0.0;
+  double cache_write = 0.0;
+};
+
 struct CostRates {
   double input = 0.0;
   double output = 0.0;
   double cache_read = 0.0;
   double cache_write = 0.0;
+  std::vector<CostTier> tiers;
 
   [[nodiscard]] bool any() const noexcept {
-    return input != 0.0 || output != 0.0 || cache_read != 0.0 || cache_write != 0.0;
+    return input != 0.0 || output != 0.0 || cache_read != 0.0 || cache_write != 0.0 ||
+           !tiers.empty();
   }
 };
 

@@ -18,7 +18,10 @@
   （插件提供 skills/prompts/themes 路径）。
 - models.json 支持 `thinkingLevelMap`（null 关闭 thinking）与 `compat` 子集
   （reasoningEffort / maxTokensField / reasoningContent / thinkingFormat）；
-  `apiKey` 支持 `!command`。OpenAI Chat Completions 按 compat 调整请求字段。
+  `apiKey` 支持 `!command`，`$$` / `$!` 转义。OpenAI Chat Completions 按 compat
+  调整请求字段。
+- models.json 支持 provider 级 `modelOverrides`（按字段合并）与 `cost.tiers`
+  （请求级阶梯价，按总输入 token 选择档位）。
 
 ## 0.1.11 — 2026-11-20
 

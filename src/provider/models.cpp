@@ -37,6 +37,9 @@ std::string resolve_secret(std::string value) {
   if (value.starts_with("$$")) {
     return "$" + value.substr(2);
   }
+  if (value.starts_with("$!")) {
+    return "!" + value.substr(2);
+  }
   if (value.starts_with("!")) {
     // 凭证代理：命令由用户自己的 models.json 提供，等同本地配置的信任级别。
     const std::string command = value.substr(1);
@@ -184,6 +187,23 @@ ModelInfo model_from_json(const Json& value, const std::string& provider,
     model.cost_output = double_or(*cost, "output", 0.0);
     model.cost_cache_read = double_or(*cost, "cacheRead", 0.0);
     model.cost_cache_write = double_or(*cost, "cacheWrite", 0.0);
+    if (const auto tiers = cost->find("tiers"); tiers != cost->end() && tiers->is_array()) {
+      for (const auto& item : *tiers) {
+        if (!item.is_object()) {
+          continue;
+        }
+        CostTier tier;
+        tier.input_tokens_above = number_or(item, "inputTokensAbove", -1);
+        if (tier.input_tokens_above < 0) {
+          continue;
+        }
+        tier.input = double_or(item, "input", 0.0);
+        tier.output = double_or(item, "output", 0.0);
+        tier.cache_read = double_or(item, "cacheRead", 0.0);
+        tier.cache_write = double_or(item, "cacheWrite", 0.0);
+        model.cost_tiers.push_back(std::move(tier));
+      }
+    }
   }
   if (const auto cache = value.find("promptCache"); cache != value.end() && cache->is_object()) {
     model.prompt_cache_short = number_or(*cache, "short", 0);
@@ -215,6 +235,69 @@ ModelInfo model_from_json(const Json& value, const std::string& provider,
     model.id.clear();
   }
   return model;
+}
+
+void apply_model_override(ModelInfo& model, const Json& value) {
+  model.name = string_or(value, "name", model.name);
+  model.reasoning = value.value("reasoning", model.reasoning);
+  model.context_window = number_or(value, "contextWindow", model.context_window);
+  model.max_tokens = number_or(value, "maxTokens", model.max_tokens);
+  if (const auto input = value.find("input"); input != value.end() && input->is_array()) {
+    model.image_input = false;
+    for (const auto& item : *input) {
+      if (item.is_string() && item.get<std::string>() == "image") {
+        model.image_input = true;
+      }
+    }
+  }
+  if (const auto cost = value.find("cost"); cost != value.end() && cost->is_object()) {
+    model.cost_input = double_or(*cost, "input", model.cost_input);
+    model.cost_output = double_or(*cost, "output", model.cost_output);
+    model.cost_cache_read = double_or(*cost, "cacheRead", model.cost_cache_read);
+    model.cost_cache_write = double_or(*cost, "cacheWrite", model.cost_cache_write);
+    if (const auto tiers = cost->find("tiers"); tiers != cost->end() && tiers->is_array()) {
+      model.cost_tiers.clear();
+      for (const auto& item : *tiers) {
+        if (!item.is_object()) {
+          continue;
+        }
+        CostTier tier;
+        tier.input_tokens_above = number_or(item, "inputTokensAbove", -1);
+        if (tier.input_tokens_above < 0) {
+          continue;
+        }
+        tier.input = double_or(item, "input", 0.0);
+        tier.output = double_or(item, "output", 0.0);
+        tier.cache_read = double_or(item, "cacheRead", 0.0);
+        tier.cache_write = double_or(item, "cacheWrite", 0.0);
+        model.cost_tiers.push_back(std::move(tier));
+      }
+    }
+  }
+  if (const auto cache = value.find("promptCache"); cache != value.end() && cache->is_object()) {
+    model.prompt_cache_short = number_or(*cache, "short", model.prompt_cache_short);
+    model.prompt_cache_long = number_or(*cache, "long", model.prompt_cache_long);
+  }
+  if (const auto levels = value.find("thinkingLevelMap");
+      levels != value.end() && levels->is_object()) {
+    for (const auto& [level, mapped] : levels->items()) {
+      if (mapped.is_string()) {
+        model.thinking_level_map[level] = mapped.get<std::string>();
+      } else if (mapped.is_null()) {
+        model.thinking_level_map[level] = std::nullopt;
+      }
+    }
+  }
+  if (const auto compat = value.find("compat"); compat != value.end() && compat->is_object()) {
+    model.compat.supports_reasoning_effort =
+        compat->value("supportsReasoningEffort", model.compat.supports_reasoning_effort);
+    model.compat.max_tokens_field =
+        string_or(*compat, "maxTokensField", model.compat.max_tokens_field);
+    model.compat.requires_reasoning_content = compat->value(
+        "requiresReasoningContentOnAssistantMessages", model.compat.requires_reasoning_content);
+    model.compat.thinking_format =
+        string_or(*compat, "thinkingFormat", model.compat.thinking_format);
+  }
 }
 
 void apply_provider_file(std::vector<ModelInfo>& models,
@@ -287,6 +370,24 @@ void apply_provider_file(std::vector<ModelInfo>& models,
       continue;
     }
 
+    const auto apply_overrides = [&] {
+      const auto overrides = config.find("modelOverrides");
+      if (overrides == config.end() || !overrides->is_object()) {
+        return;
+      }
+      for (const auto& [id, override] : overrides->items()) {
+        if (!override.is_object()) {
+          continue;
+        }
+        for (auto& model : models) {
+          if (model.provider == provider && model.id == id) {
+            apply_model_override(model, override);
+            break;
+          }
+        }
+      }
+    };
+
     const auto list = config.find("models");
     if (list == config.end() || !list->is_array()) {
       // 只覆盖已知 provider 的 baseUrl/apiKey。
@@ -301,6 +402,7 @@ void apply_provider_file(std::vector<ModelInfo>& models,
           }
         }
       }
+      apply_overrides();
       continue;
     }
 
@@ -324,6 +426,7 @@ void apply_provider_file(std::vector<ModelInfo>& models,
         models.push_back(std::move(model));
       }
     }
+    apply_overrides();
   }
 }
 

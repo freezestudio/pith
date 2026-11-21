@@ -850,7 +850,8 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
   agent_options.model = runtime.model.id;
   agent_options.cost_rates =
       provider::CostRates{runtime.model.cost_input, runtime.model.cost_output,
-                          runtime.model.cost_cache_read, runtime.model.cost_cache_write};
+                          runtime.model.cost_cache_read, runtime.model.cost_cache_write,
+                          runtime.model.cost_tiers};
   const CacheResolution cache = resolve_cache(options, runtime.settings, runtime.model);
   agent_options.cache_retention = cache.retention;
   agent_options.cache_ttl_ms = cache.ttl_ms;
@@ -1096,8 +1097,9 @@ Result<provider::ModelInfo> Runtime::switch_model(const std::string& pattern,
   loop_options.supports_images = model.image_input;
   loop_options.provider = model.provider;
   loop_options.model = model.id;
-  loop_options.cost_rates = provider::CostRates{model.cost_input, model.cost_output,
-                                                model.cost_cache_read, model.cost_cache_write};
+  loop_options.cost_rates =
+      provider::CostRates{model.cost_input, model.cost_output, model.cost_cache_read,
+                          model.cost_cache_write, model.cost_tiers};
   loop_options.compaction.cost_rates = loop_options.cost_rates;
   const CacheResolution cache = resolve_cache(options, settings, model);
   loop_options.cache_retention = cache.retention;

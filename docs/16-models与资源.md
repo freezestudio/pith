@@ -47,10 +47,14 @@
   `google-generative-ai`、`azure-openai-completions`、`azure-openai-responses`、
   `bedrock-converse-stream`；其他值会跳过并打印警告。
 - provider 无 `models` 时，只覆盖已知 provider 的 `baseUrl` / `apiKey`。
-- `apiKey` 支持字面量、`$ENV`、`${ENV}` 与 `!command`（执行命令取 stdout，
-  去掉行尾换行；与本地配置同等信任级别）。
+- `apiKey` 支持字面量、`$ENV`、`${ENV}`、`!command`（执行命令取 stdout，
+  去掉行尾换行；与本地配置同等信任级别）；`$$` / `$!` 分别转义 `$` / `!`。
 - 模型字段：`id`、`name`、`api`、`baseUrl`、`reasoning`、`contextWindow`、`maxTokens`、
-  `input`（text/image）、`cost`、`promptCache`、`thinkingLevelMap`、`compat`。
+  `input`（text/image）、`cost`（含 `tiers`）、`promptCache`、`thinkingLevelMap`、
+  `compat`。
+- provider 级 `modelOverrides`：按模型 ID 修改内置/已有模型的元数据，不替换 `models`
+  列表；对象字段（`cost`/`promptCache`/`thinkingLevelMap`/`compat`）按字段合并，
+  其他字段整体替换，未知 ID 忽略。
 - `thinkingLevelMap` 把用户级别映射为 provider effort；值为 `null` 表示该级别不启用
   thinking：
   ```json
@@ -102,8 +106,9 @@
 - 摘要与分支摘要请求同样按当前模型单价计费，写入 compaction / branch_summary entry。
 - TUI 状态栏与 RPC `get_session_stats` 汇总 assistant message、compaction 与
   branch_summary 的 `cost.total`（`Session::usage_snapshot()`，线程安全）。
-- 只做目录价估算：不支持 provider 回传的账单金额、阶梯价（tiers）与 Anthropic 1h
-  缓存写入的 2x 输入价。
+- 支持请求级阶梯价：`cost.tiers[].inputTokensAbove` 按总输入 token（input + cacheRead
+  + cacheWrite）选择最高匹配档，整单按该档单价计费。
+- 只做目录价估算：不支持 provider 回传的账单金额与 Anthropic 1h 缓存写入的 2x 输入价。
 - 内置默认模型不带价格；没有在 models.json 配置 `cost` 时成本为 0。
 
 ### prompt cache 与 cache warming
@@ -256,8 +261,8 @@ ctest --test-dir build --output-on-failure
 ## 五、限制
 
 - 浏览器 PKCE OAuth、更多专用 provider API、虚拟模型/别名、provider composer 未实现。
-- models.json 的 `modelOverrides`、阶梯价与更完整的 `compat`（store/usage streaming/
-  tool history 等）未实现。
+- 更完整的 `compat`（store / usage streaming / tool history 等）与
+  `samplingParams` / `inputLimits` 未实现。
 - 已有 `--models` 循环（TUI Ctrl+P）与 `/model`/RPC `set_model` 热切换。
 - skills/templates 不跟随 Pi packages；没有 `/reload`。
 - 项目 `.pith` 资源（`--inherit-pi-resources` 时可只读继承 `.pi`）已接入 trust 门控。

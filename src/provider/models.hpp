@@ -5,6 +5,8 @@
 // models.json 只实现核心字段：providers.<id>.{baseUrl,api,apiKey,models[]}，
 // 每个 model 支持 id/name/api/baseUrl/reasoning/contextWindow/maxTokens/input/cost。
 
+#include "provider/types.hpp"
+
 #include <cstdint>
 #include <filesystem>
 #include <optional>
@@ -41,6 +43,7 @@ struct ModelInfo {
   double cost_output = 0.0;
   double cost_cache_read = 0.0;
   double cost_cache_write = 0.0;
+  std::vector<CostTier> cost_tiers;
   // promptCache：缓存条目存活时间（秒）。0 表示该档位不可用。
   std::int64_t prompt_cache_short = 0;
   std::int64_t prompt_cache_long = 0;

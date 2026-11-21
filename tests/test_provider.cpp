@@ -349,6 +349,24 @@ void test_cost_helpers() {
   free.output_tokens = 100;
   pi::provider::apply_cost(free, CostRates{});
   check(free.cost == 0.0 && !CostRates{}.any(), "cost: 无单价时为 0");
+
+  using pi::provider::CostTier;
+  CostRates tiered{1.0, 2.0, 0.1, 0.2, {CostTier{1'000'000, 3.0, 4.0, 0.2, 0.4}}};
+  Usage large;
+  large.input_tokens = 2'000'000;
+  large.output_tokens = 100'000;
+  large.cache_read_tokens = 500'000;
+  pi::provider::apply_cost(large, tiered);
+  check(near(large.cost_input, 6.0), "cost tier: input 使用高档");
+  check(near(large.cost_output, 0.4), "cost tier: output 使用高档");
+  check(near(large.cost_cache_read, 0.1), "cost tier: cacheRead 使用高档");
+  check(near(large.cost, 6.5), "cost tier: total");
+
+  Usage small;
+  small.input_tokens = 500'000;
+  small.output_tokens = 100'000;
+  pi::provider::apply_cost(small, tiered);
+  check(near(small.cost_input, 0.5), "cost tier: 未达阈值用基础价");
 }
 
 void test_google_body() {

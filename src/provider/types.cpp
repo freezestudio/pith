@@ -54,12 +54,31 @@ std::string_view api_name(Api api) noexcept {
 }
 
 void apply_cost(Usage& usage, const CostRates& rates) {
-  usage.cost_input = static_cast<double>(usage.input_tokens) * rates.input / kMillion;
-  usage.cost_output = static_cast<double>(usage.output_tokens) * rates.output / kMillion;
-  usage.cost_cache_read =
-      static_cast<double>(usage.cache_read_tokens) * rates.cache_read / kMillion;
-  usage.cost_cache_write =
-      static_cast<double>(usage.cache_write_tokens) * rates.cache_write / kMillion;
+  double input = rates.input;
+  double output = rates.output;
+  double cache_read = rates.cache_read;
+  double cache_write = rates.cache_write;
+  if (!rates.tiers.empty()) {
+    const std::int64_t request_input =
+        usage.input_tokens + usage.cache_read_tokens + usage.cache_write_tokens;
+    const CostTier* selected = nullptr;
+    for (const auto& tier : rates.tiers) {
+      if (request_input > tier.input_tokens_above &&
+          (selected == nullptr || tier.input_tokens_above > selected->input_tokens_above)) {
+        selected = &tier;
+      }
+    }
+    if (selected != nullptr) {
+      input = selected->input;
+      output = selected->output;
+      cache_read = selected->cache_read;
+      cache_write = selected->cache_write;
+    }
+  }
+  usage.cost_input = static_cast<double>(usage.input_tokens) * input / kMillion;
+  usage.cost_output = static_cast<double>(usage.output_tokens) * output / kMillion;
+  usage.cost_cache_read = static_cast<double>(usage.cache_read_tokens) * cache_read / kMillion;
+  usage.cost_cache_write = static_cast<double>(usage.cache_write_tokens) * cache_write / kMillion;
   usage.cost =
       usage.cost_input + usage.cost_output + usage.cost_cache_read + usage.cost_cache_write;
 }

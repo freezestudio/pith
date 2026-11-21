@@ -60,7 +60,16 @@ void test_models() {
             "maxTokens": 4096,
             "reasoning": true,
             "input": ["text", "image"],
-            "cost": {"input": 1.5, "output": 2.5, "cacheRead": 0.1, "cacheWrite": 0.2},
+            "cost": {
+              "input": 1.5,
+              "output": 2.5,
+              "cacheRead": 0.1,
+              "cacheWrite": 0.2,
+              "tiers": [
+                {"inputTokensAbove": 1000, "input": 3.0, "output": 4.0,
+                 "cacheRead": 0.2, "cacheWrite": 0.4}
+              ]
+            },
             "promptCache": {"short": 300, "long": 3600},
             "thinkingLevelMap": {
               "minimal": null,
@@ -85,9 +94,25 @@ void test_models() {
         "apiKey": "!printf command-key",
         "models": [{"id": "cmd-model"}]
       },
+      "literal": {
+        "baseUrl": "http://localhost:2/v1",
+        "api": "openai-completions",
+        "apiKey": "$!literal-key",
+        "models": [{"id": "lit-model"}]
+      },
       "deepseek": {
         "baseUrl": "https://proxy.example.com",
-        "apiKey": "$PI_TEST_MODEL_KEY"
+        "apiKey": "$PI_TEST_MODEL_KEY",
+        "modelOverrides": {
+          "deepseek-flash": {
+            "name": "DeepSeek Flash Override",
+            "contextWindow": 500000,
+            "cost": {"input": 0.5},
+            "thinkingLevelMap": {"high": "max"},
+            "compat": {"thinkingFormat": "deepseek"}
+          },
+          "missing-model": {"name": "ignored"}
+        }
       }
     }
   })json");
@@ -128,6 +153,10 @@ void test_models() {
           "models: compat maxTokensField");
     check(ollama.model->compat.requires_reasoning_content, "models: compat reasoning content");
     check(ollama.model->compat.thinking_format == "openai", "models: compat thinkingFormat");
+    check(ollama.model->cost_tiers.size() == 1 &&
+              ollama.model->cost_tiers[0].input_tokens_above == 1000 &&
+              ollama.model->cost_tiers[0].input == 3.0,
+          "models: cost tiers");
 
     const auto high = pi::provider::resolve_thinking(*ollama.model, "high", true);
     check(high.thinking && high.level == "high" && high.effort == "high",
@@ -141,12 +170,22 @@ void test_models() {
   const auto command = registry.resolve("command/cmd-model", "");
   check(command.model != nullptr && command.model->api_key == "command-key",
         "models: !command apiKey");
+  const auto literal = registry.resolve("literal/lit-model", "");
+  check(literal.model != nullptr && literal.model->api_key == "!literal-key",
+        "models: $! 转义");
 
   const auto deepseek = registry.resolve("deepseek-flash", "");
   check(deepseek.model != nullptr, "models: 内置默认模型");
   if (deepseek.model != nullptr) {
     check(deepseek.model->base_url == "https://proxy.example.com", "models: provider baseUrl 覆盖");
     check(deepseek.model->api_key == "secret-key", "models: $ENV apiKey");
+    check(deepseek.model->name == "DeepSeek Flash Override", "models: modelOverrides name");
+    check(deepseek.model->context_window == 500000, "models: modelOverrides contextWindow");
+    check(deepseek.model->cost_input == 0.5, "models: modelOverrides cost 合并");
+    check(deepseek.model->compat.thinking_format == "deepseek",
+          "models: modelOverrides compat");
+    const auto mapped = pi::provider::resolve_thinking(*deepseek.model, "high", true);
+    check(mapped.thinking && mapped.effort == "max", "models: modelOverrides thinkingLevelMap");
     const auto minimal = pi::provider::resolve_thinking(*deepseek.model, "minimal", true);
     check(minimal.thinking && minimal.effort == "low", "models: 无 map 时保持旧映射");
   }
