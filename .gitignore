@@ -4,6 +4,12 @@ build-*/
 out/
 cmake-build-*/
 
+# CMake 在源码树误生成的缓存
+/CMakeFiles/
+
+# 本地运行时临时目录
+.pith-tmp/
+
 # 编译数据库与缓存
 compile_commands.json
 .cache/

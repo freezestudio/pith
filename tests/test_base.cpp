@@ -31,8 +31,15 @@ int main() {
   static_assert(PITH_HAS_SPAN, "需要 std::span");
   static_assert(PITH_HAS_RANGES, "需要 std::ranges");
   static_assert(PITH_HAS_JTHREAD, "需要 std::jthread");
-  static_assert(PITH_HAS_GENERATOR, "需要 std::generator");
-  static_assert(PITH_HAS_MOVE_ONLY_FUNCTION, "需要 std::move_only_function");
+  // std::generator / std::move_only_function 在部分 C++23 工具链（如 Apple
+  // libc++）尚未提供，项目源码也未依赖它们；仅在可用时校验版本，避免
+  // macOS 的 C++23 回退构建被误判为失败。
+#if PITH_HAS_GENERATOR
+  static_assert(__cpp_lib_generator >= 202207L, "std::generator 版本不匹配");
+#endif
+#if PITH_HAS_MOVE_ONLY_FUNCTION
+  static_assert(__cpp_lib_move_only_function >= 202110L, "std::move_only_function 版本不匹配");
+#endif
 
   check(pi::base::glob_match("read*", "read_file"), "base: glob match");
   check(!pi::base::glob_match("read", "write"), "base: glob mismatch");

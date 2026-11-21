@@ -5,7 +5,7 @@ pi（https://pi.dev）核心功能的 C++ 移植版。可执行文件名为 `pit
 
 ## 状态
 
-骨架可编译，已实现：
+主干已可构建、测试与发布（当前 `0.1.11`，29 个 CTest），已实现：
 
 - [x] CMake + C++26 + stdexec（锁 commit）
 - [x] stdexec 薄封装（线程池 / sender / parallel_map）
@@ -53,6 +53,11 @@ pith 默认使用 `~/.pith` 与项目 `.pith/`，不会读写 pi 的 `~/.pi/agen
 skills/prompts/themes/keybindings，`pith migrate --from-pi` 可迁移历史配置。
 
 ## 构建
+
+构建目录约定：本地开发统一使用 `build/`；`build-*/` 仅用于临时验证
+（CI / 基准 / golden），已被 `.gitignore` 忽略，可随时删除。复用已有目录前
+先确认 `CMakeCache.txt` 中的 `PICPP_STD` 与 `PICPP_STDEXEC_DIR`，避免
+C++23/C++26 或 stdexec 路径混淆。
 
 ```bash
 # 已下载 stdexec 源码时（推荐，避免重复拉取）
@@ -102,7 +107,7 @@ PICPP_STDEXEC_DIR=/path/to/stdexec ./scripts/release.sh
 ./scripts/install.sh --uninstall
 ```
 
-变更记录见 `CHANGELOG.md`（当前 `0.1.2`）。打 tag 触发 Gitea Actions 发布
+变更记录见 `CHANGELOG.md`（当前 `0.1.11`）。打 tag 触发 Gitea Actions 发布
 （`.gitea/workflows/release.yml`，使用 annotated tag 说明作为 Release notes）：
 
 ```bash
