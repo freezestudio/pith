@@ -255,15 +255,19 @@ Result<ProviderBuild> prepare_provider(const Options& options, const provider::M
   if (auth_credential && !auth_credential->base_url.empty() && !base_override) {
     out.config.base_url = auth_credential->base_url;
   }
+  out.config.bearer_auth = model.bearer_auth;
+  out.config.headers = model.headers;
   if (auth_credential && auth_credential->oauth &&
       (model.provider == "github-copilot" || model.provider == "copilot")) {
-    out.config.bearer_auth = api == "anthropic-messages";
-    out.config.headers = {
+    out.config.bearer_auth = out.config.bearer_auth || api == "anthropic-messages";
+    std::vector<std::string> headers = {
         "User-Agent: GitHubCopilotChat/0.35.0",       "Editor-Version: vscode/1.107.0",
         "Editor-Plugin-Version: copilot-chat/0.35.0", "Copilot-Integration-Id: vscode-chat",
         "X-GitHub-Api-Version: 2026-06-01",           "X-Initiator: user",
         "Openai-Intent: conversation-edits",
     };
+    headers.insert(headers.end(), model.headers.begin(), model.headers.end());
+    out.config.headers = std::move(headers);
   }
   out.config.api_key = std::move(api_key);
   out.config.region = model.region;

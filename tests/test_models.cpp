@@ -52,6 +52,8 @@ void test_models() {
         "baseUrl": "http://localhost:11434/v1",
         "api": "openai-completions",
         "apiKey": "ollama",
+        "headers": {"X-Provider": "$PI_TEST_HEADER"},
+        "authHeader": true,
         "models": [
           {
             "id": "qwen2.5-coder:7b",
@@ -87,7 +89,8 @@ void test_models() {
             },
             "samplingParams": {"temperature": 0.2, "top_p": 0.9},
             "samplingParamsByThinkingLevel": {"high": {"temperature": 0.7}},
-            "inputLimits": {"maxRequestBytes": 123456}
+            "inputLimits": {"maxRequestBytes": 123456},
+            "headers": {"X-Model": "model-value", "X-Provider": "model-override"}
           }
         ]
       },
@@ -113,7 +116,8 @@ void test_models() {
             "cost": {"input": 0.5},
             "thinkingLevelMap": {"high": "max"},
             "compat": {"thinkingFormat": "deepseek"},
-            "samplingParams": {"top_k": 5}
+            "samplingParams": {"top_k": 5},
+            "headers": {"X-Override": "yes"}
           },
           "missing-model": {"name": "ignored"}
         }
@@ -122,6 +126,7 @@ void test_models() {
   })json");
 
   setenv("PI_TEST_MODEL_KEY", "secret-key", 1);
+  setenv("PI_TEST_HEADER", "provider-value", 1);
   std::vector<std::string> warnings;
   const auto registry = pi::provider::ModelRegistry::load(agent, dir.path / ".pi", warnings);
   check(warnings.empty(), "models: 无警告");
@@ -167,6 +172,19 @@ void test_models() {
               0.7,
           "models: samplingParamsByThinkingLevel");
     check(ollama.model->max_request_bytes == 123456, "models: inputLimits maxRequestBytes");
+    check(ollama.model->bearer_auth, "models: authHeader");
+    bool provider_header = false;
+    bool model_header = false;
+    for (const auto& header : ollama.model->headers) {
+      if (header == "X-Provider: model-override") {
+        provider_header = true;
+      }
+      if (header == "X-Model: model-value") {
+        model_header = true;
+      }
+    }
+    check(provider_header, "models: model headers 覆盖 provider");
+    check(model_header, "models: model headers 追加");
 
     const auto high = pi::provider::resolve_thinking(*ollama.model, "high", true);
     check(high.thinking && high.level == "high" && high.effort == "high",
@@ -196,6 +214,13 @@ void test_models() {
           "models: modelOverrides compat");
     check(deepseek.model->sampling_params.value("top_k", 0) == 5,
           "models: modelOverrides samplingParams");
+    bool override_header = false;
+    for (const auto& header : deepseek.model->headers) {
+      if (header == "X-Override: yes") {
+        override_header = true;
+      }
+    }
+    check(override_header, "models: modelOverrides headers");
     const auto mapped = pi::provider::resolve_thinking(*deepseek.model, "high", true);
     check(mapped.thinking && mapped.effort == "max", "models: modelOverrides thinkingLevelMap");
     const auto minimal = pi::provider::resolve_thinking(*deepseek.model, "minimal", true);

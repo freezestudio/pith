@@ -88,6 +88,38 @@ std::string string_or(const Json& object, const char* key, std::string fallback 
   return it != object.end() && it->is_string() ? it->get<std::string>() : std::move(fallback);
 }
 
+std::vector<std::string> parse_headers(const Json& value) {
+  std::vector<std::string> headers;
+  if (!value.is_object()) {
+    return headers;
+  }
+  for (const auto& [name, item] : value.items()) {
+    if (item.is_string()) {
+      headers.push_back(name + ": " + resolve_secret(item.get<std::string>()));
+    }
+  }
+  return headers;
+}
+
+std::vector<std::string> merge_headers(std::vector<std::string> base,
+                                       const std::vector<std::string>& extra) {
+  for (const auto& header : extra) {
+    const std::string name = header.substr(0, header.find(':'));
+    bool replaced = false;
+    for (auto& existing : base) {
+      if (existing.substr(0, existing.find(':')) == name) {
+        existing = header;
+        replaced = true;
+        break;
+      }
+    }
+    if (!replaced) {
+      base.push_back(header);
+    }
+  }
+  return base;
+}
+
 std::string normalize_effort(std::string_view level) {
   if (level == "minimal" || level == "low") {
     return "low";
@@ -132,7 +164,9 @@ const std::unordered_map<std::string, ProviderDefaults>& provider_defaults() {
 
 ModelInfo model_from_json(const Json& value, const std::string& provider,
                           const std::string& provider_base, const std::string& provider_api,
-                          const std::string& provider_key, std::vector<std::string>& warnings);
+                          const std::string& provider_key,
+                          const std::vector<std::string>& provider_headers, bool provider_auth_header,
+                          std::vector<std::string>& warnings);
 
 void add_builtin_defaults(std::vector<ModelInfo>& models) {
   Json root = Json::parse(kBuiltinModelsJson, nullptr, false);
@@ -153,7 +187,7 @@ void add_builtin_defaults(std::vector<ModelInfo>& models) {
     }
     std::vector<std::string> warnings;
     ModelInfo model = model_from_json(entry, provider, string_or(entry, "baseUrl"),
-                                      string_or(entry, "api"), "", warnings);
+                                      string_or(entry, "api"), "", {}, false, warnings);
     if (!model.id.empty()) {
       models.push_back(std::move(model));
     }
@@ -162,7 +196,9 @@ void add_builtin_defaults(std::vector<ModelInfo>& models) {
 
 ModelInfo model_from_json(const Json& value, const std::string& provider,
                           const std::string& provider_base, const std::string& provider_api,
-                          const std::string& provider_key, std::vector<std::string>& warnings) {
+                          const std::string& provider_key,
+                          const std::vector<std::string>& provider_headers, bool provider_auth_header,
+                          std::vector<std::string>& warnings) {
   ModelInfo model;
   model.provider = provider;
   model.id = string_or(value, "id");
@@ -171,6 +207,11 @@ ModelInfo model_from_json(const Json& value, const std::string& provider,
   model.base_url = string_or(value, "baseUrl", provider_base);
   model.api_key = provider_key;
   model.region = string_or(value, "region");
+  model.headers = provider_headers;
+  model.bearer_auth = provider_auth_header;
+  if (const auto headers = value.find("headers"); headers != value.end()) {
+    model.headers = merge_headers(std::move(model.headers), parse_headers(*headers));
+  }
   model.reasoning = value.value("reasoning", false);
   model.context_window = number_or(value, "contextWindow", 128'000);
   model.max_tokens = number_or(value, "maxTokens", 16'384);
@@ -328,6 +369,9 @@ void apply_model_override(ModelInfo& model, const Json& value) {
   if (const auto limits = value.find("inputLimits"); limits != value.end() && limits->is_object()) {
     model.max_request_bytes = number_or(*limits, "maxRequestBytes", model.max_request_bytes);
   }
+  if (const auto headers = value.find("headers"); headers != value.end()) {
+    model.headers = merge_headers(std::move(model.headers), parse_headers(*headers));
+  }
 }
 
 void apply_provider_file(std::vector<ModelInfo>& models,
@@ -390,6 +434,9 @@ void apply_provider_file(std::vector<ModelInfo>& models,
       const char* env = std::getenv(defaults_it->second.env_key.c_str());
       api_key = env == nullptr ? std::string{} : std::string{env};
     }
+    const std::vector<std::string> provider_headers =
+        parse_headers(config.value("headers", Json::object()));
+    const bool auth_header = config.value("authHeader", false);
 
     if (base_url.empty()) {
       warnings.push_back("models.json: provider " + provider + " 缺少 baseUrl");
@@ -430,6 +477,8 @@ void apply_provider_file(std::vector<ModelInfo>& models,
           if (!api_key.empty()) {
             model.api_key = api_key;
           }
+          model.headers = merge_headers(std::move(model.headers), provider_headers);
+          model.bearer_auth = auth_header;
         }
       }
       apply_overrides();
@@ -440,7 +489,8 @@ void apply_provider_file(std::vector<ModelInfo>& models,
       if (!entry.is_object() || string_or(entry, "id").empty()) {
         continue;
       }
-      ModelInfo model = model_from_json(entry, provider, base_url, api, api_key, warnings);
+      ModelInfo model = model_from_json(entry, provider, base_url, api, api_key,
+                                        provider_headers, auth_header, warnings);
       if (model.id.empty()) {
         continue;
       }

@@ -24,6 +24,8 @@
   （请求级阶梯价，按总输入 token 选择档位）。
 - models.json 支持 `samplingParams` / `samplingParamsByThinkingLevel`（OpenAI
   兼容请求体最后合并）与 `inputLimits.maxRequestBytes`（请求体上限）。
+- models.json 支持 provider/model 级 `headers` 与 provider `authHeader`；
+  model 级同名头覆盖 provider，值支持环境变量与 `!command`。
 
 ## 0.1.11 — 2026-11-20
 

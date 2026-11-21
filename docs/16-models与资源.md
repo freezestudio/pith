@@ -49,10 +49,12 @@
 - provider 无 `models` 时，只覆盖已知 provider 的 `baseUrl` / `apiKey`。
 - `apiKey` 支持字面量、`$ENV`、`${ENV}`、`!command`（执行命令取 stdout，
   去掉行尾换行；与本地配置同等信任级别）；`$$` / `$!` 分别转义 `$` / `!`。
+- provider/model 级 `headers` 支持同样的取值规则，model 级同名头覆盖 provider；
+  provider `authHeader: true` 时 API key 走 `Authorization: Bearer`。
 - 模型字段：`id`、`name`、`api`、`baseUrl`、`reasoning`、`contextWindow`、`maxTokens`、
   `input`（text/image）、`cost`（含 `tiers`）、`promptCache`、`thinkingLevelMap`、
   `compat`、`samplingParams`、`samplingParamsByThinkingLevel`、
-  `inputLimits.maxRequestBytes`。
+  `inputLimits.maxRequestBytes`、`headers`。
 - provider 级 `modelOverrides`：按模型 ID 修改内置/已有模型的元数据，不替换 `models`
   列表；对象字段（`cost`/`promptCache`/`thinkingLevelMap`/`compat`）按字段合并，
   其他字段整体替换，未知 ID 忽略。
