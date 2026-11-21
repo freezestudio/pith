@@ -17,7 +17,7 @@ jobs="${PICPP_JOBS:-$(nproc)}"
 
 cmake_args=(
   -DCMAKE_BUILD_TYPE=Release
-  -DPICPP_BUILD_TESTS=OFF
+  -DPICPP_BUILD_TESTS=ON
   -DPICPP_STATIC_RUNTIME=ON
   -DSTDEXEC_BUILD_EXAMPLES=OFF
   -DSTDEXEC_BUILD_TESTS=OFF
@@ -33,6 +33,8 @@ echo "== configure $build_dir =="
 cmake -S "$root" -B "$build_dir" "${cmake_args[@]}"
 echo "== build =="
 cmake --build "$build_dir" -j"$jobs"
+echo "== test（发布前必须全绿）=="
+ctest --test-dir "$build_dir" --output-on-failure
 
 binary="$build_dir/pith"
 version="$("$binary" --version | awk '{print $2}')"

@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.28)
 
 project(pith
-  VERSION 0.1.11
+  VERSION 0.1.12
   DESCRIPTION "C++ port of the pi agent harness"
   LANGUAGES CXX)
 
@@ -83,15 +83,20 @@ pith_add_module(pith_base STATIC
     nlohmann_json::nlohmann_json
   STD_PCH)
 
+# 版本宏随 pith_base 导出，find_package(pith) 的消费者也能拿到正确版本。
+target_compile_definitions(pith_base PUBLIC PITH_VERSION="${PROJECT_VERSION}")
+
 # 图片缩放（inputLimits.images.resize）：libpng + libjpeg 可选。
 # 缺失时 resize_image 返回 nullopt，构建与运行不受影响。
 find_package(PNG QUIET)
 find_package(JPEG QUIET)
 if(PNG_FOUND AND JPEG_FOUND)
+  set(PITH_WITH_IMAGE_CODECS ON)
   target_link_libraries(pith_base PUBLIC PNG::PNG JPEG::JPEG)
   target_compile_definitions(pith_base PUBLIC PITH_HAS_IMAGE_CODECS=1)
   message(STATUS "图片缩放: 启用（libpng ${PNG_VERSION_STRING}, libjpeg）")
 else()
+  set(PITH_WITH_IMAGE_CODECS OFF)
   target_compile_definitions(pith_base PUBLIC PITH_HAS_IMAGE_CODECS=0)
   message(STATUS "图片缩放: 未启用（需要 libpng 与 libjpeg 开发包）")
 endif()

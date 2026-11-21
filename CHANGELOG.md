@@ -2,6 +2,34 @@
 
 ## 未发布
 
+### 正确性（M17）
+
+- Anthropic 请求补齐 `max_tokens` 与旧模型的 `budget_tokens`；`output_config.effort`
+  只对 adaptive thinking 发送，修复 Claude 直连必然 400 的问题。
+- `max_tokens` 按模型目录注入请求；模型未声明时兜底 16K。
+- `stopReason=error`/`content_filter`/未知值不再当作完成；`length` 且带工具调用时
+  不执行工具，全部返回“参数可能被截断”的错误结果；abort/error 路径补 `turn_end`。
+- OpenAI/Anthropic/Gemini/Responses/Bedrock 流解析器校验终止事件，半截响应当错误
+  而非成功。
+- MCP `CallToolResult` 分块转换：保留图片、`structuredContent`、resource link；
+  超过 20 KB 中截并把完整输出写入临时文件；工具名按 provider 限制规范化到 64 字符；
+  stdio 读缓冲增加 16 MB 单行上限。
+- 插件工具执行不再受 5 秒硬超时限制，支持 abort；`session_before_*`/`context`/
+  `before_provider_request` 等钩子内的同步 UI 请求快速失败，避免与主线程互等。
+- 新增插件事件 `input`、`before_agent_start`（可改写/拒绝输入）、`user_bash`
+  （TUI `!` 命令可审计/拒绝/改写）与 `agent_settled`。
+
+### 构建与发布
+
+- 修复 C++26 在 libc++ 下 `std::expected` 与 nlohmann 比较约束递归导致的编译失败；
+  C++26 全量构建与测试重新可用。
+- `fake_native_plugin` 显式链接 nlohmann，干净 macOS 构建不再依赖手工 include 路径。
+- `find_package(pith)` 补齐 CURL/Threads/PNG/JPEG 依赖与版本宏。
+- `install.sh` 按语义版本选择最新产物，不再把 0.1.11 装成 0.1.9。
+- release 构建启用测试并在上传前校验产物；CI 恢复 C++26 + C++23 双档。
+
+### 其他
+
 - JSON/RPC 事件与 pi 1.6.0 对拍：新增 `session`、`turn_end`、`agent_settled`；
   user/system/toolResult 补齐 `message_start`/`message_end`；
   `message_update.assistantMessageEvent` 覆盖 `text_*`/`thinking_*`/

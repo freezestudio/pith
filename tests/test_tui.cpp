@@ -196,6 +196,9 @@ void test_terminal_image() {
   unsetenv("TERM_PROGRAM");
   unsetenv("LC_TERMINAL");
   unsetenv("PITH_INLINE_IMAGES");
+  // kitty 集成会设置这些变量；不清理会让下面的 iTerm2 断言在 kitty 终端里失败。
+  unsetenv("KITTY_WINDOW_ID");
+  unsetenv("KITTY_PID");
   check(pi::tui::detect_image_protocol() == ImageProtocol::Kitty, "image: 检测 kitty");
   const std::string base64(5000, 'A');
   const std::string sequence =

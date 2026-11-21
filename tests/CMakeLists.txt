@@ -108,7 +108,7 @@ add_executable(fake_plugin fake_plugin.cpp)
 target_link_libraries(fake_plugin PRIVATE pith_base)
 
 add_executable(test_plugin_host test_plugin_host.cpp)
-target_link_libraries(test_plugin_host PRIVATE pith_plugin pith_runtime)
+target_link_libraries(test_plugin_host PRIVATE pith_runtime)
 target_compile_definitions(test_plugin_host PRIVATE FAKE_PLUGIN_PATH="$<TARGET_FILE:fake_plugin>")
 add_dependencies(test_plugin_host fake_plugin)
 add_test(NAME plugin_host COMMAND test_plugin_host)
@@ -123,6 +123,7 @@ add_test(NAME plugin_cli COMMAND test_plugin_cli)
 
 add_library(fake_native_plugin MODULE fake_native_plugin.cpp)
 target_include_directories(fake_native_plugin PRIVATE ${CMAKE_SOURCE_DIR}/include ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(fake_native_plugin PRIVATE nlohmann_json::nlohmann_json)
 set_target_properties(fake_native_plugin PROPERTIES PREFIX "")
 
 add_executable(test_plugin_native test_plugin_native.cpp)

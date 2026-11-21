@@ -43,7 +43,21 @@ if [[ -n "$source_path" ]]; then
     exit 2
   fi
 else
-  tarball="$(find "$root/dist" -maxdepth 1 -type f -name 'pith-*.tar.gz' 2>/dev/null | sort | tail -n 1)"
+  # 按语义版本取最新，避免字典序把 0.1.9 排在 0.1.11 之后。
+  tarball=""
+  latest_key=""
+  for candidate in "$root"/dist/pith-*.tar.gz; do
+    [[ -f "$candidate" ]] || continue
+    candidate_name="$(basename "$candidate")"
+    candidate_version="${candidate_name#pith-}"
+    candidate_version="${candidate_version%%-*}"
+    candidate_key="$(printf '%s\n' "$candidate_version" |
+      awk -F. '{printf "%010d%010d%010d", $1, $2, $3}')"
+    if [[ -z "$latest_key" || "$candidate_key" > "$latest_key" ]]; then
+      latest_key="$candidate_key"
+      tarball="$candidate"
+    fi
+  done
   if [[ -n "$tarball" ]]; then
     tmp="$(mktemp -d "${TMPDIR:-/tmp}/pith-install-XXXXXX")"
     tar -xzf "$tarball" -C "$tmp"

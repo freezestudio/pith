@@ -27,7 +27,7 @@ jobs:
           SUDO=""
           if command -v sudo >/dev/null 2>&1; then SUDO="sudo"; fi
           $SUDO apt-get update || true
-          $SUDO apt-get install -y cmake make libcurl4-openssl-dev nlohmann-json3-dev git curl || true
+          $SUDO apt-get install -y cmake make libcurl4-openssl-dev nlohmann-json3-dev libpng-dev libjpeg-dev zlib1g-dev git curl || true
           if ! command -v g++-14 >/dev/null 2>&1 && ! command -v g++-13 >/dev/null 2>&1; then
             $SUDO apt-get install -y g++ || true
           fi
@@ -51,6 +51,19 @@ jobs:
           mkdir -p "${PITH_DIST}-bin"
           cp "$PICPP_RELEASE_BUILD_DIR/pith" "${PITH_DIST}-bin/pith"
           ls -lh "$PICPP_DIST_DIR"
+      - name: verify dist before upload
+        run: |
+          set -eux
+          version="${GITHUB_REF_NAME#v}"
+          package="pith-${version}-linux-x86_64"
+          cd "$PITH_DIST"
+          ls -lh
+          sha256sum -c "${package}.tar.gz.sha256"
+          tar -xzf "${package}.tar.gz"
+          "./${package}/pith" --version
+          "./${package}/pith" --selftest >/dev/null
+          python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["version"]==sys.argv[2], d; print("pre-upload build-info", d["version"], d["commit"])' \
+            "${package}.build-info.json" "$version"
       - name: publish release assets
         env:
           TOKEN: ${{ secrets.RELEASE_TOKEN }}
