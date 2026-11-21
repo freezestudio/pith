@@ -991,11 +991,17 @@ bool Server::apply_thinking_level(const std::string& requested) {
     return std::string{value};
   };
 
+  const std::string previous =
+      loop_.options().thinking ? loop_.options().thinking_level : std::string{"off"};
   loop_.options().thinking = level != "off";
   loop_.options().thinking_level = level;
   loop_.options().effort = effort_for(level);
   meta_.thinking_level = level;
   session_.append_thinking_level(level);
+  if (level != previous && session_control_.notify) {
+    session_control_.notify("thinking_level_select",
+                            Json{{"level", level}, {"previousLevel", previous}});
+  }
   return true;
 }
 

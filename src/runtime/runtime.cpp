@@ -1,5 +1,6 @@
 #include "runtime/runtime.hpp"
 
+#include "agent/event_json.hpp"
 #include "auth/auth.hpp"
 #include "config/paths.hpp"
 #include "config/tool_filter.hpp"
@@ -138,7 +139,7 @@ const char* agent_event_name(agent::AgentEvent::Kind kind) noexcept {
   case Kind::MessageStart:
     return "message_start";
   case Kind::MessageDelta:
-    return nullptr;
+    return "message_update";
   case Kind::MessageEnd:
     return "message_end";
   case Kind::ToolStart:
@@ -1042,6 +1043,20 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
       }
       if (!event.tool_arguments.empty()) {
         payload["arguments"] = event.tool_arguments;
+        payload["args"] = event.tool_arguments;
+      }
+      if (event.kind == agent::AgentEvent::Kind::ToolUpdate && !event.text.empty()) {
+        payload["partialResult"] = event.text;
+      }
+      if (event.kind == agent::AgentEvent::Kind::MessageDelta) {
+        const provider::Json delta = agent::agent_event_to_json(event);
+        payload["assistantMessageEvent"] =
+            delta.value("assistantMessageEvent", provider::Json::object());
+        if (delta.contains("delta")) {
+          payload["delta"] = delta["delta"];
+        }
+        payload["channel"] = event.channel;
+        payload["phase"] = event.phase;
       }
       if (!event.tool_message.empty()) {
         payload["message"] = event.tool_message;
@@ -1164,7 +1179,9 @@ Result<provider::ModelInfo> Runtime::switch_model(const std::string& pattern,
   model = *resolved.model;
   api = provider_chain->api_name;
 
-  std::string level = loop_options.thinking ? loop_options.thinking_level : "off";
+  const std::string previous_level =
+      loop_options.thinking ? loop_options.thinking_level : "off";
+  std::string level = previous_level;
   bool thinking_enabled = loop_options.thinking;
   if (!resolved.thinking_level.empty()) {
     level = resolved.thinking_level;
@@ -1201,6 +1218,11 @@ Result<provider::ModelInfo> Runtime::switch_model(const std::string& pattern,
       payload["previousModel"] = model_select_json(previous);
     }
     plugins->notify("model_select", payload);
+    if (thinking.level != previous_level) {
+      plugins->notify("thinking_level_select",
+                      provider::Json{{"level", thinking.level},
+                                     {"previousLevel", previous_level}});
+    }
   }
 
   return model;

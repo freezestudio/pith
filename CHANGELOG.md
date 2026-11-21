@@ -16,6 +16,9 @@
 - 插件补齐 M14 剩余事件：`context`（每次 LLM 请求前改写消息，不含 system）、
   `model_select`（set/cycle 通知，含 previousModel）、`resources_discover`
   （插件提供 skills/prompts/themes 路径）。
+- 插件事件继续补齐：`message_update`（含 assistantMessageEvent/delta/channel/
+  phase）、`thinking_level_select`（含 previousLevel）、
+  `tool_execution_update.partialResult`。
 - models.json 支持 `thinkingLevelMap`（null 关闭 thinking）与 `compat` 子集
   （reasoningEffort / maxTokensField / reasoningContent / thinkingFormat）；
   `apiKey` 支持 `!command`，`$$` / `$!` 转义。OpenAI Chat Completions 按 compat

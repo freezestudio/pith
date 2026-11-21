@@ -157,6 +157,8 @@ void App::apply_thinking_level(const std::string& raw) {
   if (!is_thinking_level(level)) {
     return;
   }
+  const std::string previous =
+      loop_.options().thinking ? loop_.options().thinking_level : std::string{"off"};
   if (level == "off") {
     loop_.options().thinking = false;
     loop_.options().thinking_level = "off";
@@ -166,6 +168,10 @@ void App::apply_thinking_level(const std::string& raw) {
     loop_.options().effort = provider_effort(level);
   }
   session_.append_thinking_level(level);
+  if (level != previous) {
+    notify_plugins("thinking_level_select",
+                   provider::Json{{"level", level}, {"previousLevel", previous}});
+  }
   emit_line(paint("\u2713 thinking \u2192 " + level, c_success()));
 }
 

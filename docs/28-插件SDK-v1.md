@@ -220,8 +220,10 @@ TUI 里可用 `/plugins` 查看同一套状态（签名、能力、工具与最�
   `tests/test_plugin_signature.cpp` / `tests/test_crypto.cpp`：
   清单、ABI、fake 进程插件、fake `.so`、CLI add/remove/list、签名与验签。
 - 事件转发：`session_start`、`agent_start`、`turn_start`/`turn_end`、
-  `message_start` / `message_end`（system/user/assistant/toolResult）、
-  `tool_execution_start/update/end`、`compaction_start/end`、
+  `message_start` / `message_update` / `message_end`（system/user/assistant/
+  toolResult；`message_update` 携带 `assistantMessageEvent`、`delta`、
+  `channel` 与 `phase`）、`tool_execution_start/update/end`
+  （`update` 携带 `partialResult`）、`compaction_start/end`、
   `auto_retry_start/end`、`agent_end`；`tool_call` / `tool_result` 仍由
   before/after hook 发送。
 - `context`：每次 LLM 请求前把不含 system 的消息数组交给插件；返回
@@ -231,6 +233,8 @@ TUI 里可用 `/plugins` 查看同一套状态（签名、能力、工具与最�
   themes 由 TUI 作为额外主题目录加载。
 - `model_select`：`/model`、Ctrl+P 与 RPC `set_model` 切换成功后通知
   `{model, previousModel, source}`，`source` 为 `set` / `cycle`。
+- `thinking_level_select`：TUI、RPC 或切换模型导致 thinking 级别变化时通知
+  `{level, previousLevel}`。
 - 插件 UI：`Manager::set_ui_handler`（进程外 `ui/request`、进程内
   `host.ui_request`）；fake 进程插件与 fake `.so` 均覆盖。
 - 工具拦截：`AgentOptions::intercept_tool` + `Manager::intercept_tool`；

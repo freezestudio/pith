@@ -53,7 +53,8 @@ int main() {
     "capabilities": ["tool", "event", "ui"],
     "events": ["tool_call", "session_before_*", "before_provider_request",
                "provider_stream_event", "session_shutdown", "context",
-               "resources_discover", "model_select"],
+               "resources_discover", "model_select", "message_update",
+               "thinking_level_select", "tool_execution_update"],
     "sandbox": "workspace",
     "tools": [
       {"name": "echo", "description": "Echo", "parameters": {"type": "object"}},
@@ -155,6 +156,32 @@ int main() {
   check(!model_event.is_error && model_event.text.find("model_select") != std::string::npos &&
             model_event.text.find("cycle") != std::string::npos,
         "plugin host: model_select 事件");
+
+  manager->notify("message_update",
+                  pi::agent::Json{{"assistantMessageEvent",
+                                   pi::agent::Json{{"type", "text_delta"}, {"delta", "hi"}}},
+                                  {"channel", "text"}});
+  const auto update_event = manager->tools()[1]->execute(pi::agent::Json::object(), context);
+  check(!update_event.is_error &&
+            update_event.text.find("message_update") != std::string::npos &&
+            update_event.text.find("text_delta") != std::string::npos,
+        "plugin host: message_update 事件");
+
+  manager->notify("thinking_level_select",
+                  pi::agent::Json{{"level", "high"}, {"previousLevel", "medium"}});
+  const auto thinking_event = manager->tools()[1]->execute(pi::agent::Json::object(), context);
+  check(!thinking_event.is_error &&
+            thinking_event.text.find("thinking_level_select") != std::string::npos &&
+            thinking_event.text.find("previousLevel") != std::string::npos,
+        "plugin host: thinking_level_select 事件");
+
+  manager->notify("tool_execution_update",
+                  pi::agent::Json{{"toolCallId", "c1"}, {"partialResult", "chunk"}});
+  const auto tool_update_event =
+      manager->tools()[1]->execute(pi::agent::Json::object(), context);
+  check(!tool_update_event.is_error &&
+            tool_update_event.text.find("partialResult") != std::string::npos,
+        "plugin host: tool_execution_update partialResult");
 
   int observed_hooks = 0;
   manager->set_hook_observer(
