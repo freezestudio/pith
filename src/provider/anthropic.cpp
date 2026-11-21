@@ -214,6 +214,10 @@ void apply_message_cache_control(Json& messages, const Json& control) {
 
 } // namespace
 
+std::string anthropic_messages_url(std::string_view base_url) {
+  return trim_trailing_slash(std::string{base_url}) + "/v1/messages";
+}
+
 Json build_anthropic_body(const Config& config, const ChatRequest& request) {
   std::string system = request.system;
   for (const auto& message : request.messages) {
@@ -472,13 +476,8 @@ public:
       throw std::runtime_error("Anthropic provider: 缺少 api_key");
     }
 
-    std::string base = trim_trailing_slash(config_.base_url);
-    std::string url;
-    if (base.size() >= 10 && base.compare(base.size() - 10, 10, "/anthropic") == 0) {
-      url = base + "/v1/messages";
-    } else {
-      url = base + "/anthropic/v1/messages";
-    }
+    // 与 pi 一致：baseUrl 是服务根路径，Anthropic SDK 统一追加 /v1/messages。
+    const std::string url = anthropic_messages_url(config_.base_url);
 
     const Json body = build_anthropic_body(config_, request);
 

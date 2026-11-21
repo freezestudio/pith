@@ -28,3 +28,6 @@ _deps/
 
 # 发布产物
 dist/
+
+# macOS
+.DS_Store

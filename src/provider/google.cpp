@@ -109,6 +109,18 @@ std::string map_finish_reason(const std::string& reason) {
 
 } // namespace
 
+std::string google_stream_url(std::string_view base_url, std::string_view model) {
+  std::string base = trim_trailing_slash(std::string{base_url});
+  if (base.empty()) {
+    base = "https://generativelanguage.googleapis.com";
+  }
+  // 目录里的 baseUrl 可能已带 /v1beta（与 pi 一致），这里统一去掉再拼接。
+  if (base.ends_with("/v1beta")) {
+    base.resize(base.size() - std::string_view{"/v1beta"}.size());
+  }
+  return base + "/v1beta/models/" + std::string{model} + ":streamGenerateContent?alt=sse";
+}
+
 Json build_google_body(const Config& config, const ChatRequest& request) {
   Json body = Json::object();
   if (!request.system.empty()) {
@@ -322,12 +334,7 @@ public:
       throw std::runtime_error("Google provider: 缺少 api_key");
     }
 
-    std::string base = trim_trailing_slash(config_.base_url);
-    if (base.empty()) {
-      base = "https://generativelanguage.googleapis.com";
-    }
-    const std::string url =
-        base + "/v1beta/models/" + config_.model + ":streamGenerateContent?alt=sse";
+    const std::string url = google_stream_url(config_.base_url, config_.model);
     const Json body = build_google_body(config_, request);
 
     const std::vector<std::string> headers{

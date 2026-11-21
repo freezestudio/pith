@@ -25,8 +25,23 @@ include(cmake/Dependencies.cmake)
 include(cmake/PithModule.cmake)
 include(GNUInstallDirs)
 
-# 内置模型目录：data/models.json -> 生成的 C++ 字符串，避免运行时读文件。
+# 内置模型目录：data/models.json -> 生成的分片 C++ 字符串，避免运行时读文件。
+# 目录由 scripts/gen_models.py 生成；数据变化时自动重新配置。
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+  "${CMAKE_CURRENT_SOURCE_DIR}/data/models.json")
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/data/models.json" PITH_MODELS_JSON_TEXT)
+string(LENGTH "${PITH_MODELS_JSON_TEXT}" PITH_MODELS_JSON_LENGTH)
+set(PITH_MODELS_JSON_PARTS "")
+set(_models_offset 0)
+set(_models_chunk 60000)
+while(_models_offset LESS PITH_MODELS_JSON_LENGTH)
+  string(SUBSTRING "${PITH_MODELS_JSON_TEXT}" ${_models_offset} ${_models_chunk} _models_part)
+  string(REPLACE "\\" "\\\\" _models_part "${_models_part}")
+  string(REPLACE "\"" "\\\"" _models_part "${_models_part}")
+  string(REPLACE "\n" "\\n" _models_part "${_models_part}")
+  string(APPEND PITH_MODELS_JSON_PARTS "  \"${_models_part}\",\n")
+  math(EXPR _models_offset "${_models_offset} + ${_models_chunk}")
+endwhile()
 configure_file(
   "${CMAKE_CURRENT_SOURCE_DIR}/cmake/models_builtin.hpp.in"
   "${CMAKE_CURRENT_BINARY_DIR}/generated/models_builtin.hpp"

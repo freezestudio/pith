@@ -7,11 +7,22 @@
 
 ### 来源与优先级
 
-1. 内置默认模型（来自 `data/models.json`，构建时生成 C++ 字符串嵌入；
-   覆盖 DeepSeek/Claude/Gemini/Groq/Mistral/xAI/Ollama/Together/Fireworks/Cerebras；
-   可在 models.json 覆盖）
+1. 内置默认模型（`data/models.json`，由 `scripts/gen_models.py` 从 pi 的
+   provider 目录生成，构建时按 60 KB 分片嵌入 C++；约 1350 个模型 / 40 个
+   provider，覆盖 OpenAI、Anthropic、Gemini、DeepSeek、OpenRouter、Groq、
+   Mistral、xAI、Together、Fireworks、Cerebras、HuggingFace、Ollama、LM Studio
+   等；可在 models.json 覆盖）
 2. `~/.pith/models.json`（或 `PITH_AGENT_DIR`）
 3. `<cwd>/.pith/models.json`（同名 provider 覆盖前者；需要项目 trust）
+
+pi 目录里没有的 provider 放在 `data/models.extra.json`（目前是 Mistral 的
+OpenAI 兼容端点、Ollama、LM Studio）；同 provider/id 以 pi 目录为准。
+
+```bash
+scripts/gen_models.py            # 重新生成 data/models.json（自动定位已安装的 pi）
+scripts/gen_models.py --check    # 校验仓库内数据是否最新
+scripts/gen_models.py --pi-data <pi-ai/dist/providers/data>
+```
 
 ### 支持的 models.json 子集
 
@@ -51,6 +62,11 @@
   去掉行尾换行；与本地配置同等信任级别）；`$$` / `$!` 分别转义 `$` / `!`。
 - provider/model 级 `headers` 支持同样的取值规则，model 级同名头覆盖 provider；
   provider `authHeader: true` 时 API key 走 `Authorization: Bearer`。
+- `baseUrl` 支持 `{ENV_NAME}` 占位符（Cloudflare 等）；请求前展开，缺少环境变量时
+  报错并提示变量名。
+- Anthropic 兼容端点按 pi 语义把 `baseUrl` 当作服务根路径，请求发往
+  `{baseUrl}/v1/messages`；DeepSeek 的 Anthropic 端点需写
+  `https://api.deepseek.com/anthropic`。
 - 模型字段：`id`、`name`、`api`、`baseUrl`、`reasoning`、`contextWindow`、`maxTokens`、
   `input`（text/image）、`cost`（含 `tiers`）、`promptCache`、`thinkingLevelMap`、
   `compat`、`samplingParams`、`samplingParamsByThinkingLevel`、
@@ -115,7 +131,7 @@
 - 支持请求级阶梯价：`cost.tiers[].inputTokensAbove` 按总输入 token（input + cacheRead
   + cacheWrite）选择最高匹配档，整单按该档单价计费。
 - 只做目录价估算：不支持 provider 回传的账单金额与 Anthropic 1h 缓存写入的 2x 输入价。
-- 内置默认模型不带价格；没有在 models.json 配置 `cost` 时成本为 0。
+- 内置目录已带 pi 的目录价；models.json 未配置 `cost` 的自定义模型成本为 0。
 
 ### prompt cache 与 cache warming
 
@@ -162,7 +178,9 @@ pith --cache-warming idle      # off / idle，默认 idle
 |---|---|
 | `--api-key` | 最高 |
 | models.json 的 `apiKey` | 次之 |
-| 环境变量（DEEPSEEK/ANTHROPIC/OPENAI） | 最后 |
+| 环境变量（按 provider 的默认变量，如 `GROQ_API_KEY` / `OPENROUTER_API_KEY`；Google 也接受 `GOOGLE_API_KEY`，Anthropic 也接受 `ANTHROPIC_API_KEY`） | 最后 |
+
+未知 provider（自定义 models.json）回退顺序为 `OPENAI_API_KEY` → `DEEPSEEK_API_KEY`。
 
 `--base-url`、`--api` 显式设置时覆盖模型元数据。上下文窗口默认取模型的
 `contextWindow`，可用 `--context-window` 覆盖。
@@ -178,7 +196,11 @@ pith --model deepseek/deepseek-flash:high
 
 - `--model` 支持精确 ID、`provider/id`、id/name 子串与 `:thinking` 后缀。
 - `--provider` 只过滤 provider；未给 `--model` 时选该 provider 的第一个模型。
-- `--list-models` 输出 provider / model / context / max-out / thinking / images。
+- `--list-models` 输出 provider / model / context / max-out / thinking / images，
+  列宽按内容自适应。
+- 未配置 `settings.models` 时，Ctrl+P 只循环“可用”模型（auth.json / 环境变量 /
+  自定义 apiKey，或本地 Ollama/LM Studio），与 pi 的 available models 语义一致；
+  `/scoped-models` 保存后按保存的模式循环。
 - TUI `/model` 列出/切换模型；RPC `set_model` + `get_available_models` 同样支持。
 
 ## 二、Skills

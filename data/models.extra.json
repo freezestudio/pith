@@ -1,0 +1,60 @@
+{
+  "_comment": "pi provider 目录里没有、但 pith 需要内置的模型；同 provider/id 以 pi 目录为准。",
+  "models": [
+    {
+      "provider": "mistral",
+      "id": "mistral-large-latest",
+      "name": "Mistral Large",
+      "api": "openai-completions",
+      "baseUrl": "https://api.mistral.ai/v1",
+      "reasoning": false,
+      "input": ["text"],
+      "contextWindow": 128000,
+      "maxTokens": 32768
+    },
+    {
+      "provider": "mistral",
+      "id": "mistral-small-latest",
+      "name": "Mistral Small",
+      "api": "openai-completions",
+      "baseUrl": "https://api.mistral.ai/v1",
+      "reasoning": false,
+      "input": ["text"],
+      "contextWindow": 128000,
+      "maxTokens": 32768
+    },
+    {
+      "provider": "ollama",
+      "id": "qwen2.5-coder:7b",
+      "name": "Qwen2.5 Coder 7B (Ollama)",
+      "api": "openai-completions",
+      "baseUrl": "http://localhost:11434/v1",
+      "reasoning": false,
+      "input": ["text"],
+      "contextWindow": 32768,
+      "maxTokens": 8192
+    },
+    {
+      "provider": "ollama",
+      "id": "llama3.1:8b",
+      "name": "Llama 3.1 8B (Ollama)",
+      "api": "openai-completions",
+      "baseUrl": "http://localhost:11434/v1",
+      "reasoning": false,
+      "input": ["text"],
+      "contextWindow": 128000,
+      "maxTokens": 8192
+    },
+    {
+      "provider": "lmstudio",
+      "id": "local-model",
+      "name": "Local Model (LM Studio)",
+      "api": "openai-completions",
+      "baseUrl": "http://localhost:1234/v1",
+      "reasoning": false,
+      "input": ["text"],
+      "contextWindow": 128000,
+      "maxTokens": 8192
+    }
+  ]
+}

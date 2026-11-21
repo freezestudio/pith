@@ -15,6 +15,10 @@ namespace pi::provider {
 
 [[nodiscard]] Json build_google_body(const Config& config, const ChatRequest& request);
 
+// 流式请求 URL；baseUrl 可带 /v1beta，函数会归一化。
+[[nodiscard]] std::string google_stream_url(std::string_view base_url,
+                                            std::string_view model);
+
 class GoogleStreamParser {
 public:
   explicit GoogleStreamParser(EventCallback on_event = {});

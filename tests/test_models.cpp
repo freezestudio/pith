@@ -106,6 +106,12 @@ void test_models() {
         "apiKey": "$!literal-key",
         "models": [{"id": "lit-model"}]
       },
+      "plain": {
+        "baseUrl": "http://localhost:3/v1",
+        "api": "openai-completions",
+        "apiKey": "plain-key",
+        "models": [{"id": "plain-model", "reasoning": true}]
+      },
       "deepseek": {
         "baseUrl": "https://proxy.example.com",
         "apiKey": "$PI_TEST_MODEL_KEY",
@@ -139,7 +145,7 @@ void test_models() {
         "models: 虚拟模型 fallback");
 
   const auto groq = registry.resolve("groq/llama-3.3-70b-versatile", "");
-  check(groq.model != nullptr && groq.model->context_window == 128'000,
+  check(groq.model != nullptr && groq.model->context_window == 131'072,
         "models: 内置 Groq 模型");
   const auto builtin_ollama = registry.resolve("ollama/llama3.1:8b", "");
   check(builtin_ollama.model != nullptr, "models: 内置 Ollama 模型");
@@ -202,6 +208,14 @@ void test_models() {
   check(literal.model != nullptr && literal.model->api_key == "!literal-key",
         "models: $! 转义");
 
+  const auto plain = registry.resolve("plain/plain-model", "");
+  check(plain.model != nullptr && plain.model->thinking_level_map.empty(),
+        "models: 无 thinkingLevelMap");
+  if (plain.model != nullptr) {
+    const auto legacy = pi::provider::resolve_thinking(*plain.model, "minimal", true);
+    check(legacy.thinking && legacy.effort == "low", "models: 无 map 时保持旧映射");
+  }
+
   const auto deepseek = registry.resolve("deepseek-flash", "");
   check(deepseek.model != nullptr, "models: 内置默认模型");
   if (deepseek.model != nullptr) {
@@ -223,28 +237,47 @@ void test_models() {
     check(override_header, "models: modelOverrides headers");
     const auto mapped = pi::provider::resolve_thinking(*deepseek.model, "high", true);
     check(mapped.thinking && mapped.effort == "max", "models: modelOverrides thinkingLevelMap");
-    const auto minimal = pi::provider::resolve_thinking(*deepseek.model, "minimal", true);
-    check(minimal.thinking && minimal.effort == "low", "models: 无 map 时保持旧映射");
   }
 
   const auto thinking = registry.resolve("deepseek-flash:high", "");
   check(thinking.model != nullptr && thinking.thinking_level == "high", "models: thinking 后缀");
 
   const auto fuzzy = registry.resolve("sonnet", "");
-  check(fuzzy.model != nullptr && fuzzy.model->provider == "anthropic", "models: 名称模糊匹配");
+  check(fuzzy.model != nullptr && fuzzy.model->id.find("sonnet") != std::string::npos,
+        "models: 名称模糊匹配");
 
   const auto search = registry.search("qwen");
-  check(search.size() == 1 && search[0]->id == "qwen2.5-coder:7b", "models: 搜索");
+  bool searched_custom = false;
+  for (const auto* model : search) {
+    if (model->provider == "ollama" && model->id == "qwen2.5-coder:7b") {
+      searched_custom = true;
+    }
+  }
+  check(search.size() > 1 && searched_custom, "models: 搜索");
+  check(registry.search("no-such-model").empty(), "models: 搜索无结果");
 
   const auto globbed = registry.match_patterns({"deepseek/*"});
-  check(globbed.size() == 2, "models: --models 通配 provider/*");
+  bool globbed_flash = false;
+  bool globbed_pro = false;
   for (const auto* model : globbed) {
-    check(model->provider == "deepseek", "models: 通配结果 provider");
+    if (model->provider == "deepseek" && model->id == "deepseek-flash") {
+      globbed_flash = true;
+    }
+    if (model->provider == "deepseek" && model->id == "deepseek-v4-pro") {
+      globbed_pro = true;
+    }
   }
+  check(globbed_flash && globbed_pro, "models: --models 通配 provider/*");
   const auto sonnet = registry.match_patterns({"*sonnet*"});
-  check(sonnet.size() == 1 && sonnet[0]->id == "claude-sonnet-4-5", "models: --models 名称通配");
-  const auto levelled = registry.match_patterns({"deepseek-flash:high"});
-  check(levelled.size() == 1 && levelled[0]->id == "deepseek-flash",
+  bool sonnet_builtin = false;
+  for (const auto* model : sonnet) {
+    if (model->provider == "anthropic" && model->id == "claude-sonnet-4-5") {
+      sonnet_builtin = true;
+    }
+  }
+  check(sonnet.size() > 1 && sonnet_builtin, "models: --models 名称通配");
+  const auto levelled = registry.match_patterns({"command/cmd-model:high"});
+  check(levelled.size() == 1 && levelled[0]->id == "cmd-model",
         "models: --models 忽略 thinking 后缀");
   check(registry.match_patterns({"no-such-model"}).empty(), "models: --models 无匹配");
   check(registry.match_patterns({}).size() == registry.all().size(),
@@ -275,11 +308,79 @@ void test_project_override() {
   check(model.model != nullptr && model.model->base_url == "http://b", "models: 项目 baseUrl");
 }
 
+void test_catalog() {
+  TempDir dir;
+  const auto agent = dir.path / "agent";
+  std::filesystem::create_directories(agent);
+
+  unsetenv("CLOUDFLARE_ACCOUNT_ID");
+  unsetenv("CLOUDFLARE_GATEWAY_ID");
+  std::vector<std::string> warnings;
+  const auto registry = pi::provider::ModelRegistry::load(agent, {}, warnings);
+  check(warnings.empty(), "catalog: 无警告");
+  check(registry.all().size() > 1000, "catalog: 模型数量");
+
+  const auto sonnet = registry.resolve("anthropic/claude-sonnet-4-5", "");
+  check(sonnet.model != nullptr, "catalog: anthropic 模型");
+  if (sonnet.model != nullptr) {
+    check(sonnet.model->api == "anthropic-messages", "catalog: anthropic api");
+    check(sonnet.model->reasoning, "catalog: anthropic reasoning");
+    check(sonnet.model->cost_input > 0.0, "catalog: anthropic 价格");
+    check(sonnet.model->max_tokens == 64'000, "catalog: anthropic maxTokens");
+  }
+
+  const auto gemini = registry.resolve("google/gemini-2.5-pro", "");
+  check(gemini.model != nullptr && gemini.model->api == "google-generative-ai",
+        "catalog: google api");
+
+  const auto grok = registry.resolve("xai/grok-4.3", "");
+  check(grok.model != nullptr && grok.model->api == "openai-responses", "catalog: xai api");
+  check(grok.model != nullptr && !grok.model->cost_tiers.empty(), "catalog: xai 阶梯价");
+
+  const auto flash = registry.resolve("deepseek/deepseek-flash", "");
+  check(flash.model != nullptr && flash.model->compat.thinking_format == "deepseek",
+        "catalog: deepseek compat");
+  check(flash.model != nullptr && flash.model->thinking_level_map.contains("minimal") &&
+            !flash.model->thinking_level_map.at("minimal").has_value(),
+        "catalog: deepseek thinkingLevelMap");
+
+  const auto openrouter = registry.resolve("openrouter/anthropic/claude-sonnet-4.5", "");
+  check(openrouter.model != nullptr && openrouter.model->provider == "openrouter",
+        "catalog: openrouter 模型");
+
+  check(registry.resolve("mistral/mistral-large-latest", "").model != nullptr,
+        "catalog: extra mistral");
+  check(registry.resolve("lmstudio/local-model", "").model != nullptr,
+        "catalog: extra lmstudio");
+
+  // Cloudflare 的 baseUrl 依赖环境变量；加载时保留占位符，请求前再展开。
+  const auto cloudflare =
+      registry.resolve("cloudflare-workers-ai/@cf/meta/llama-3.3-70b-instruct-fp8-fast", "");
+  check(cloudflare.model != nullptr &&
+            cloudflare.model->base_url.find("{CLOUDFLARE_ACCOUNT_ID}") != std::string::npos,
+        "catalog: baseUrl 保留占位符");
+
+  std::string expandable = "https://example.com/{PI_TEST_EXPAND_KEY}";
+  check(!pi::provider::expand_env_placeholders(expandable), "catalog: 缺少环境变量");
+  setenv("PI_TEST_EXPAND_KEY", "value", 1);
+  expandable = "https://example.com/{PI_TEST_EXPAND_KEY}";
+  check(pi::provider::expand_env_placeholders(expandable) &&
+            expandable == "https://example.com/value",
+        "catalog: baseUrl 环境变量展开");
+  unsetenv("PI_TEST_EXPAND_KEY");
+
+  check(pi::provider::provider_env_key("groq") == "GROQ_API_KEY", "catalog: groq env");
+  check(pi::provider::provider_env_key("openrouter") == "OPENROUTER_API_KEY",
+        "catalog: openrouter env");
+  check(pi::provider::provider_env_key("unknown-provider").empty(), "catalog: 未知 provider env");
+}
+
 } // namespace
 
 int main() {
   test_models();
   test_project_override();
+  test_catalog();
 
   if (g_failures != 0) {
     std::fprintf(stderr, "%d 项失败\n", g_failures);

@@ -26,6 +26,17 @@
   兼容请求体最后合并）与 `inputLimits.maxRequestBytes`（请求体上限）。
 - models.json 支持 provider/model 级 `headers` 与 provider `authHeader`；
   model 级同名头覆盖 provider，值支持环境变量与 `!command`。
+- 内置模型目录改为从 pi provider 目录生成（`scripts/gen_models.py`：
+  约 1350 个模型 / 40 provider），`data/models.extra.json` 补充 Mistral/Ollama/
+  LM Studio；生成结果按 60 KB 分片嵌入，避免超长字符串字面量告警。
+- API key 环境变量按 provider 解析（`provider_env_key`），新增 OpenRouter、
+  NVIDIA、HuggingFace、Moonshot、MiniMax、Z.ai、OpenCode 等 provider 的默认
+  baseUrl/api/env；未知 provider 保留 OPENAI/DEEPSEEK 回退。
+- `baseUrl` 支持 `{ENV_NAME}` 占位符（Cloudflare），请求前展开并给出缺失变量名。
+- Anthropic Messages 统一请求 `{baseUrl}/v1/messages`（与 pi 一致），修复
+  Anthropic/MiniMax/OpenRouter 等兼容端点；Gemini 兼容带 `/v1beta` 的 baseUrl。
+- `--list-models` 列宽自适应；Ctrl+P 未配置 models 时只循环可用模型
+  （auth.json / 环境变量 / 自定义 apiKey / 本地 Ollama、LM Studio）。
 
 ## 0.1.11 — 2026-11-20
 

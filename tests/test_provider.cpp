@@ -1452,6 +1452,27 @@ void test_request_json() {
   check(roundtrip.max_tokens == 2048, "request_json: 非法字段保持原值");
 }
 
+void test_provider_urls() {
+  check(pi::provider::anthropic_messages_url("https://api.anthropic.com") ==
+            "https://api.anthropic.com/v1/messages",
+        "url: anthropic 根路径");
+  check(pi::provider::anthropic_messages_url("https://openrouter.ai/api/") ==
+            "https://openrouter.ai/api/v1/messages",
+        "url: anthropic 兼容端点");
+  check(pi::provider::anthropic_messages_url("https://api.minimax.io/anthropic") ==
+            "https://api.minimax.io/anthropic/v1/messages",
+        "url: minimax anthropic");
+  check(pi::provider::google_stream_url("https://generativelanguage.googleapis.com/v1beta",
+                                        "gemini-2.5-pro") ==
+            "https://generativelanguage.googleapis.com/v1beta/models/"
+            "gemini-2.5-pro:streamGenerateContent?alt=sse",
+        "url: google 归一化 v1beta");
+  check(pi::provider::google_stream_url("", "gemini-2.5-pro") ==
+            "https://generativelanguage.googleapis.com/v1beta/models/"
+            "gemini-2.5-pro:streamGenerateContent?alt=sse",
+        "url: google 默认 base");
+}
+
 int main() {
   test_openai_parser();
   test_cost_helpers();
@@ -1478,6 +1499,7 @@ int main() {
   test_bedrock_http();
   test_retry_helpers();
   test_provider_retry();
+  test_provider_urls();
   test_live();
 
   if (g_failures != 0) {

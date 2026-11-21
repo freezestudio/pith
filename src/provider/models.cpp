@@ -9,6 +9,7 @@
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <fstream>
 #include <iterator>
 #include <string_view>
@@ -31,6 +32,25 @@ bool is_supported_api(const std::string& api) {
   return api == "openai-completions" || api == "anthropic-messages" || api == "openai-responses" ||
          api == "google-generative-ai" || api == "azure-openai-completions" ||
          api == "azure-openai-responses";
+}
+
+// baseUrl 里的 {ENV_NAME} 占位符（Cloudflare 等）。
+bool expand_env_placeholders_impl(std::string& value) {
+  std::size_t start = 0;
+  while ((start = value.find('{', start)) != std::string::npos) {
+    const std::size_t end = value.find('}', start + 1);
+    if (end == std::string::npos) {
+      break;
+    }
+    const std::string name = value.substr(start + 1, end - start - 1);
+    const char* env = name.empty() ? nullptr : std::getenv(name.c_str());
+    if (env == nullptr || *env == '\0') {
+      return false;
+    }
+    value.replace(start, end - start + 1, env);
+    start += std::strlen(env);
+  }
+  return true;
 }
 
 std::string resolve_secret(std::string value) {
@@ -142,7 +162,7 @@ const std::unordered_map<std::string, ProviderDefaults>& provider_defaults() {
       {"anthropic", {"https://api.anthropic.com", "anthropic-messages", "ANTHROPIC_API_KEY"}},
       {"openai", {"https://api.openai.com/v1", "openai-completions", "OPENAI_API_KEY"}},
       {"google",
-       {"https://generativelanguage.googleapis.com", "google-generative-ai", "GOOGLE_API_KEY"}},
+       {"https://generativelanguage.googleapis.com", "google-generative-ai", "GEMINI_API_KEY"}},
       {"azure", {"", "azure-openai-responses", "AZURE_OPENAI_API_KEY"}},
       {"amazon-bedrock", {"", "bedrock-converse-stream", "AWS_ACCESS_KEY_ID"}},
       {"github-copilot",
@@ -158,6 +178,60 @@ const std::unordered_map<std::string, ProviderDefaults>& provider_defaults() {
       {"cerebras", {"https://api.cerebras.ai/v1", "openai-completions", "CEREBRAS_API_KEY"}},
       {"ollama", {"http://localhost:11434/v1", "openai-completions", "OLLAMA_API_KEY"}},
       {"lmstudio", {"http://localhost:1234/v1", "openai-completions", "LMSTUDIO_API_KEY"}},
+      {"ant-ling", {"https://api.ant-ling.com/v1", "openai-completions", "ANT_LING_API_KEY"}},
+      {"baseten", {"https://inference.baseten.co/v1", "openai-completions", "BASETEN_API_KEY"}},
+      {"cloudflare-ai-gateway",
+       {"https://gateway.ai.cloudflare.com/v1/{CLOUDFLARE_ACCOUNT_ID}/{CLOUDFLARE_GATEWAY_ID}/"
+        "compat",
+        "openai-completions", "CLOUDFLARE_API_KEY"}},
+      {"cloudflare-workers-ai",
+       {"https://api.cloudflare.com/client/v4/accounts/{CLOUDFLARE_ACCOUNT_ID}/ai/v1",
+        "openai-completions", "CLOUDFLARE_API_KEY"}},
+      {"google-vertex",
+       {"https://aiplatform.googleapis.com", "google-generative-ai", "GOOGLE_CLOUD_API_KEY"}},
+      {"huggingface",
+       {"https://router.huggingface.co/v1", "openai-completions", "HF_TOKEN"}},
+      {"kimi-coding", {"https://api.kimi.com/coding/v1", "openai-completions", "KIMI_API_KEY"}},
+      {"meta", {"https://api.meta.ai/v1", "openai-responses", "META_API_KEY"}},
+      {"minimax", {"https://api.minimax.io/anthropic", "anthropic-messages", "MINIMAX_API_KEY"}},
+      {"minimax-cn",
+       {"https://api.minimaxi.com/anthropic", "anthropic-messages", "MINIMAX_CN_API_KEY"}},
+      {"moonshotai", {"https://api.moonshot.ai/v1", "openai-completions", "MOONSHOT_API_KEY"}},
+      {"moonshotai-cn", {"https://api.moonshot.cn/v1", "openai-completions", "MOONSHOT_API_KEY"}},
+      {"nvidia", {"https://integrate.api.nvidia.com/v1", "openai-completions", "NVIDIA_API_KEY"}},
+      {"opencode",
+       {"https://opencode.ai/inference/openai/v1", "openai-responses", "OPENCODE_API_KEY"}},
+      {"opencode-go",
+       {"https://opencode.ai/inference/go/openai/v1", "openai-completions", "OPENCODE_API_KEY"}},
+      {"qwen-token-plan",
+       {"https://token-plan.maas.qwencloudapi.com/compatible-mode/v1", "openai-completions",
+        "QWEN_TOKEN_PLAN_TEAM_API_KEY"}},
+      {"qwen-token-plan-cn",
+       {"https://token-plan.maas.qianwenaiapi.com/compatible-mode/v1", "openai-completions",
+        "QWEN_TOKEN_PLAN_TEAM_CN_API_KEY"}},
+      {"qwen-token-plan-individual",
+       {"https://token-plan.maas.qwencloudapi.com/compatible-mode/v1", "openai-completions",
+        "QWEN_TOKEN_PLAN_INDIVIDUAL_API_KEY"}},
+      {"qwen-token-plan-individual-cn",
+       {"https://token-plan.maas.qianwenaiapi.com/compatible-mode/v1", "openai-completions",
+        "QWEN_TOKEN_PLAN_INDIVIDUAL_CN_API_KEY"}},
+      {"vercel-ai-gateway",
+       {"https://ai-gateway.vercel.sh", "openai-completions", "AI_GATEWAY_API_KEY"}},
+      {"xiaomi", {"https://api.xiaomimimo.com/v1", "openai-completions", "XIAOMI_API_KEY"}},
+      {"xiaomi-token-plan-ams",
+       {"https://token-plan-ams.xiaomimimo.com/v1", "openai-completions",
+        "XIAOMI_TOKEN_PLAN_AMS_API_KEY"}},
+      {"xiaomi-token-plan-cn",
+       {"https://token-plan-cn.xiaomimimo.com/v1", "openai-completions",
+        "XIAOMI_TOKEN_PLAN_CN_API_KEY"}},
+      {"xiaomi-token-plan-sgp",
+       {"https://token-plan-sgp.xiaomimimo.com/v1", "openai-completions",
+        "XIAOMI_TOKEN_PLAN_SGP_API_KEY"}},
+      {"zai",
+       {"https://api.z.ai/api/coding/paas/v4", "openai-completions", "ZAI_API_KEY"}},
+      {"zai-coding-cn",
+       {"https://open.bigmodel.cn/api/coding/paas/v4", "openai-completions",
+        "ZAI_CODING_CN_API_KEY"}},
   };
   return defaults;
 }
@@ -169,29 +243,37 @@ ModelInfo model_from_json(const Json& value, const std::string& provider,
                           std::vector<std::string>& warnings);
 
 void add_builtin_defaults(std::vector<ModelInfo>& models) {
-  Json root = Json::parse(kBuiltinModelsJson, nullptr, false);
-  if (root.is_discarded() || !root.is_object()) {
-    return;
-  }
-  const auto entries = root.find("models");
-  if (entries == root.end() || !entries->is_array()) {
-    return;
-  }
-  for (const auto& entry : *entries) {
-    if (!entry.is_object()) {
-      continue;
+  // 1 MB 目录只在进程内解析一次；ModelRegistry::load 可能被反复调用。
+  static const std::vector<ModelInfo> builtin = [] {
+    static const std::string text = builtin_models_json();
+    const Json root = Json::parse(text, nullptr, false);
+    std::vector<ModelInfo> out;
+    if (root.is_discarded() || !root.is_object()) {
+      return out;
     }
-    const std::string provider = string_or(entry, "provider");
-    if (provider.empty()) {
-      continue;
+    const auto entries = root.find("models");
+    if (entries == root.end() || !entries->is_array()) {
+      return out;
     }
-    std::vector<std::string> warnings;
-    ModelInfo model = model_from_json(entry, provider, string_or(entry, "baseUrl"),
-                                      string_or(entry, "api"), "", {}, false, warnings);
-    if (!model.id.empty()) {
-      models.push_back(std::move(model));
+    out.reserve(entries->size());
+    for (const auto& entry : *entries) {
+      if (!entry.is_object()) {
+        continue;
+      }
+      const std::string provider = string_or(entry, "provider");
+      if (provider.empty()) {
+        continue;
+      }
+      std::vector<std::string> warnings;
+      ModelInfo model = model_from_json(entry, provider, string_or(entry, "baseUrl"),
+                                        string_or(entry, "api"), "", {}, false, warnings);
+      if (!model.id.empty()) {
+        out.push_back(std::move(model));
+      }
     }
-  }
+    return out;
+  }();
+  models.insert(models.end(), builtin.begin(), builtin.end());
 }
 
 ModelInfo model_from_json(const Json& value, const std::string& provider,
@@ -700,6 +782,15 @@ ModelRegistry::match_patterns(const std::vector<std::string>& patterns) const {
     }
   }
   return out;
+}
+
+bool expand_env_placeholders(std::string& value) {
+  return expand_env_placeholders_impl(value);
+}
+
+std::string provider_env_key(std::string_view provider) {
+  const auto it = provider_defaults().find(std::string{provider});
+  return it == provider_defaults().end() ? std::string{} : it->second.env_key;
 }
 
 std::string format_token_count(std::int64_t tokens) {

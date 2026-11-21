@@ -14,6 +14,7 @@
 #include "session/store.hpp"
 #include "frontend/tui/run.hpp"
 
+#include <algorithm>
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
@@ -22,6 +23,7 @@
 #include <iostream>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <unistd.h>
 
 namespace pi::cli {
@@ -71,14 +73,37 @@ void print_models(const std::filesystem::path& agent_dir, const std::filesystem:
     std::cerr << "pith: " << warning << '\n';
   }
 
-  std::cout << std::left << std::setw(12) << "provider" << std::setw(30) << "model" << std::right
-            << std::setw(8) << "context" << std::setw(9) << "max-out" << std::left << "  "
-            << std::setw(9) << "thinking" << "images" << '\n';
-  for (const auto* model : registry.search(search)) {
-    std::cout << std::left << std::setw(12) << model->provider << std::setw(30) << model->id
-              << std::right << std::setw(8)
+  const std::vector<const pi::provider::ModelInfo*> models = registry.search(search);
+  // 目录里有 qwen-token-plan-individual-cn 这类长 provider 与长模型 ID，
+  // 列宽按实际内容计算，避免相邻列粘连。
+  std::size_t provider_width = std::string_view{"provider"}.size();
+  std::size_t model_width = std::string_view{"model"}.size();
+  for (const auto* model : models) {
+    provider_width = std::max(provider_width, model->provider.size());
+    model_width = std::max(model_width, model->id.size());
+  }
+  provider_width += 2;
+  // 个别 gateway 模型 ID 很长（>60），限制列宽避免整张表被拉散；
+  // 超长 ID 仍然完整输出，只是后续列向右移。
+  model_width = std::min<std::size_t>(model_width, 46) + 2;
+  const auto pad = [](std::string_view text, std::size_t width) {
+    std::cout << text;
+    const std::size_t gap = text.size() < width ? width - text.size() : 2;
+    std::cout << std::string(gap, ' ');
+  };
+
+  std::cout << std::left;
+  pad("provider", provider_width);
+  pad("model", model_width);
+  std::cout << std::right << std::setw(8) << "context" << std::setw(9) << "max-out" << "  "
+            << std::left << std::setw(9) << "thinking" << "images" << '\n';
+  for (const auto* model : models) {
+    std::cout << std::left;
+    pad(model->provider, provider_width);
+    pad(model->id, model_width);
+    std::cout << std::right << std::setw(8)
               << pi::provider::format_token_count(model->context_window) << std::setw(9)
-              << pi::provider::format_token_count(model->max_tokens) << std::left << "  "
+              << pi::provider::format_token_count(model->max_tokens) << "  " << std::left
               << std::setw(9) << (model->reasoning ? "yes" : "no")
               << (model->image_input ? "yes" : "no") << '\n';
   }

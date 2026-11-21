@@ -122,6 +122,13 @@ private:
   std::unordered_map<std::string, VirtualModel> virtual_models_;
 };
 
+// provider 默认的 API key 环境变量名；未知 provider 返回空串。
+[[nodiscard]] std::string provider_env_key(std::string_view provider);
+
+// 展开字符串中的 {ENV_NAME} 占位符；缺少环境变量时返回 false。
+// 用于 Cloudflare 等把账号信息写进 baseUrl 的 provider。
+[[nodiscard]] bool expand_env_placeholders(std::string& value);
+
 [[nodiscard]] std::string format_token_count(std::int64_t tokens);
 
 } // namespace pi::provider

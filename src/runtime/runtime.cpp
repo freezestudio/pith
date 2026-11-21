@@ -14,12 +14,14 @@
 #include "provider/stream_event_json.hpp"
 #include "tool/tool_search.hpp"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <unordered_set>
 #include <utility>
 
 namespace pi::runtime {
@@ -220,23 +222,27 @@ Result<ProviderBuild> prepare_provider(const Options& options, const provider::M
     }
   }
   if (!uses_aws && api_key.empty()) {
-    const char* env_name = api == "anthropic-messages"     ? "ANTHROPIC_API_KEY"
-                           : api == "google-generative-ai" ? "GOOGLE_API_KEY"
-                           : api == "azure-openai-completions" || api == "azure-openai-responses"
-                               ? "AZURE_OPENAI_API_KEY"
-                           : model.provider == "deepseek" ? "DEEPSEEK_API_KEY"
-                                                          : "OPENAI_API_KEY";
-    if (const char* env = std::getenv(env_name); env != nullptr && *env != '\0') {
-      api_key = env;
+    std::vector<std::string> env_names;
+    const std::string provider_env = provider::provider_env_key(model.provider);
+    if (!provider_env.empty()) {
+      env_names.push_back(provider_env);
     }
-    if (api_key.empty() && api == "google-generative-ai") {
-      if (const char* env = std::getenv("GEMINI_API_KEY"); env != nullptr && *env != '\0') {
-        api_key = env;
-      }
+    if (api == "google-generative-ai") {
+      // 历史变量名 GOOGLE_API_KEY 与 pi 的 GEMINI_API_KEY 都接受。
+      env_names.push_back("GEMINI_API_KEY");
+      env_names.push_back("GOOGLE_API_KEY");
+    } else if (api == "azure-openai-completions" || api == "azure-openai-responses") {
+      env_names.push_back("AZURE_OPENAI_API_KEY");
     }
-    if (api_key.empty() && !key_override) {
-      if (const char* env = std::getenv("DEEPSEEK_API_KEY"); env != nullptr && *env != '\0') {
+    if (provider_env.empty()) {
+      // 自定义 provider 沿用历史回退顺序。
+      env_names.push_back("OPENAI_API_KEY");
+      env_names.push_back("DEEPSEEK_API_KEY");
+    }
+    for (const auto& name : env_names) {
+      if (const char* env = std::getenv(name.c_str()); env != nullptr && *env != '\0') {
         api_key = env;
+        break;
       }
     }
   }
@@ -254,6 +260,10 @@ Result<ProviderBuild> prepare_provider(const Options& options, const provider::M
   }
   if (auth_credential && !auth_credential->base_url.empty() && !base_override) {
     out.config.base_url = auth_credential->base_url;
+  }
+  if (!provider::expand_env_placeholders(out.config.base_url)) {
+    return fail("provider " + model.provider + " 的 baseUrl 缺少环境变量: " +
+                out.config.base_url);
   }
   out.config.bearer_auth = model.bearer_auth;
   out.config.headers = model.headers;
@@ -510,10 +520,35 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
 
   const std::vector<std::string> cycle_patterns =
       options.models.empty() ? runtime.settings.models : options.models;
-  runtime.model_cycle = runtime.registry.match_patterns(cycle_patterns);
-  if (!cycle_patterns.empty() && runtime.model_cycle.empty()) {
-    std::fprintf(stderr, "pith: 警告: models 没有匹配到任何模型，Ctrl+P 将使用全部模型\n");
-    runtime.model_cycle = runtime.registry.match_patterns({});
+  if (cycle_patterns.empty()) {
+    // 与 pi 一致：未配置 models 时只循环“可用”模型，避免 Ctrl+P 在
+    // 上千个目录模型里打转。可用 = 有凭据（env/auth.json/自定义 apiKey）
+    // 或本地 provider。
+    const std::vector<std::string> auth_providers = auth::list_auth_providers(runtime.agent_dir);
+    const std::unordered_set<std::string> authed(auth_providers.begin(), auth_providers.end());
+    for (const auto& model : runtime.registry.all()) {
+      bool available = !model.api_key.empty() || authed.contains(model.provider) ||
+                       model.provider == "ollama" || model.provider == "lmstudio";
+      if (!available) {
+        const std::string env_key = provider::provider_env_key(model.provider);
+        if (!env_key.empty()) {
+          const char* env = std::getenv(env_key.c_str());
+          available = env != nullptr && *env != '\0';
+        }
+      }
+      if (available) {
+        runtime.model_cycle.push_back(&model);
+      }
+    }
+    if (runtime.model_cycle.empty()) {
+      runtime.model_cycle = runtime.registry.match_patterns({});
+    }
+  } else {
+    runtime.model_cycle = runtime.registry.match_patterns(cycle_patterns);
+    if (runtime.model_cycle.empty()) {
+      std::fprintf(stderr, "pith: 警告: models 没有匹配到任何模型，Ctrl+P 将使用全部模型\n");
+      runtime.model_cycle = runtime.registry.match_patterns({});
+    }
   }
 
   std::string model_pattern = options.model;
@@ -562,6 +597,16 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
     return std::nullopt;
   }
   runtime.model = *resolved.model;
+  // Ctrl+P 的循环列表始终包含当前模型（例如 --api-key 覆盖或远程会话恢复时）。
+  const bool cycle_has_model =
+      std::any_of(runtime.model_cycle.begin(), runtime.model_cycle.end(),
+                  [&](const provider::ModelInfo* item) {
+                    return item->provider == runtime.model.provider &&
+                           item->id == runtime.model.id;
+                  });
+  if (!cycle_has_model) {
+    runtime.model_cycle.push_back(&runtime.model);
+  }
 
   // 插件先启动：provider 的响应回调需要拿到 event 插件集合。
   std::vector<std::filesystem::path> plugin_paths;

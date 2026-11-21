@@ -1,6 +1,20 @@
 #pragma once
 
 // 由 data/models.json 生成；不要手改。
-inline constexpr const char* kBuiltinModelsJson = R"json(
-@PITH_MODELS_JSON_TEXT@
-)json";
+//
+// 目录约 1 MB，超过编译器保证支持的单字符串字面量长度，
+// 因此按 60 KB 分片，运行时再拼成完整 JSON。
+
+#include <string>
+
+inline constexpr const char* kBuiltinModelsJsonParts[] = {
+@PITH_MODELS_JSON_PARTS@
+};
+
+[[nodiscard]] inline std::string builtin_models_json() {
+  std::string out;
+  for (const char* part : kBuiltinModelsJsonParts) {
+    out += part;
+  }
+  return out;
+}
