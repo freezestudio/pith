@@ -14,7 +14,13 @@
 set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 build_dir="${PICPP_BENCH_BUILD_DIR:-$root/build-bench}"
-jobs="${PICPP_JOBS:-$(nproc)}"
+if [[ -n "${PICPP_JOBS:-}" ]]; then
+  jobs="$PICPP_JOBS"
+elif command -v nproc >/dev/null 2>&1; then
+  jobs="$(nproc)"
+else
+  jobs="$(sysctl -n hw.ncpu 2>/dev/null || echo 4)"
+fi
 check=false
 if [[ "${1:-}" == "--check" ]]; then
   check=true

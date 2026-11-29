@@ -13,7 +13,13 @@ set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 build_dir="${PICPP_RELEASE_BUILD_DIR:-$root/build-release}"
 dist_dir="${PICPP_DIST_DIR:-$root/dist}"
-jobs="${PICPP_JOBS:-$(nproc)}"
+if [[ -n "${PICPP_JOBS:-}" ]]; then
+  jobs="$PICPP_JOBS"
+elif command -v nproc >/dev/null 2>&1; then
+  jobs="$(nproc)"
+else
+  jobs="$(sysctl -n hw.ncpu 2>/dev/null || echo 4)"
+fi
 
 cmake_args=(
   -DCMAKE_BUILD_TYPE=Release
@@ -62,6 +68,9 @@ mkdir -p "$dist_dir"
 tar -czf "$dist_dir/$package.tar.gz" -C "$dist_dir" "$package"
 if command -v sha256sum >/dev/null 2>&1; then
   (cd "$dist_dir" && sha256sum "$package.tar.gz" > "$package.tar.gz.sha256")
+elif command -v shasum >/dev/null 2>&1; then
+  # macOS 默认没有 sha256sum；shasum 的输出格式与 sha256sum 兼容。
+  (cd "$dist_dir" && shasum -a 256 "$package.tar.gz" > "$package.tar.gz.sha256")
 fi
 
 # 可选：Ed25519 签名（PITH_SIGNING_SEED 为 base64 32 字节种子）。

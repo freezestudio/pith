@@ -106,6 +106,8 @@ PICPP_STDEXEC_DIR=/path/to/stdexec ./scripts/bench.sh
 ```bash
 PICPP_STDEXEC_DIR=/path/to/stdexec ./scripts/release.sh
 # 输出 dist/pith-<version>-<os>-<arch>.tar.gz (+ .sha256)
+# macOS 同样可用：产物名为 pith-<version>-darwin-<arch>.tar.gz，
+# 缺少 sha256sum 时自动回退到 shasum -a 256。
 
 ./scripts/install.sh                 # 安装到 ~/.local/bin
 ./scripts/install.sh --uninstall

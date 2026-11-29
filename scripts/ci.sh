@@ -16,7 +16,13 @@ set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 stds="${PICPP_CI_STDS:-26 23}"
 build_root="${PICPP_CI_BUILD_ROOT:-$root/.ci}"
-jobs="${PICPP_CI_JOBS:-$(nproc)}"
+if [[ -n "${PICPP_CI_JOBS:-}" ]]; then
+  jobs="$PICPP_CI_JOBS"
+elif command -v nproc >/dev/null 2>&1; then
+  jobs="$(nproc)"
+else
+  jobs="$(sysctl -n hw.ncpu 2>/dev/null || echo 4)"
+fi
 
 cmake_args=(-DPICPP_BUILD_TESTS=ON -DSTDEXEC_BUILD_EXAMPLES=OFF -DSTDEXEC_BUILD_TESTS=OFF)
 if [[ -n "${PICPP_STDEXEC_DIR:-}" ]]; then

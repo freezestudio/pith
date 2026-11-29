@@ -107,6 +107,8 @@
 - 安装面收敛：只安装 base/tool_api/tool/plugin 的公共头，与导出的
   `pithTargets` 一致；`check_install.sh` 的消费者现在链接 `pith::pith_plugin`
   并包含四类公共头。
+- `release.sh`/`ci.sh`/`bench.sh` 适配 macOS：无 `nproc` 时回退
+  `sysctl -n hw.ncpu`；`release.sh` 无 `sha256sum` 时回退 `shasum -a 256`。
 
 ### 其他
 
