@@ -37,6 +37,11 @@ contextTokens > contextWindow - reserveTokens
    避免拆开 assistant toolCall 与 toolResult。
 3. 将切点之前的消息序列化为文本（工具结果截断到 2000 字符），连同 pi 的结构化摘要
    prompt 发给模型；摘要请求不带工具，`thinking=false`。
+   摘要请求带 `provider`/`model`/`sessionId` 元数据，并依次触发
+   `context`、`before_provider_headers`、`before_provider_request` 钩子，
+   与正式请求走同一套插件链。
+   若只能落到 assistant 兜底切点且保留内容已接近原上下文，则跳过压缩并返回
+   “压缩收益不足”，避免每轮重复发摘要请求。
 4. 摘要成功后写入 `compaction` entry：
 
 ```json
@@ -84,6 +89,7 @@ contextTokens > contextWindow - reserveTokens
 ```
 
 失败时没有 `result`，带 `errorMessage`；中止时 `aborted=true`。
+`estimatedTokensAfter` 是完整估算：system prompt + 工具声明 + 摘要 + 保留消息。
 
 ## 六、provider 重试
 

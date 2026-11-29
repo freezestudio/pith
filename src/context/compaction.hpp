@@ -12,6 +12,7 @@
 #include "session/store.hpp"
 
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -24,6 +25,14 @@ struct CompactionSettings {
   std::int64_t keep_recent_tokens = 20'000;
   // 摘要请求也按当前模型单价计费。
   provider::CostRates cost_rates;
+  // 摘要请求的元数据与钩子；由 AgentLoop 填充，使其与正式请求走同一套
+  // context / headers / before_provider_request 插件链。
+  std::string provider;
+  std::string model;
+  std::string session_id;
+  std::function<void(std::vector<std::string>&)> before_headers;
+  std::function<void(std::vector<provider::Json>&)> context_hook;
+  std::function<void(provider::ChatRequest&)> before_request;
 };
 
 struct CompactionResult {
@@ -33,6 +42,7 @@ struct CompactionResult {
   std::string summary;
   std::string first_kept_entry_id;
   std::int64_t tokens_before = 0;
+  // 仅摘要 + 保留的历史消息；调用方加上 system/tools 才是完整上下文。
   std::int64_t estimated_tokens_after = 0;
   provider::Json usage = provider::Json::object();
 };

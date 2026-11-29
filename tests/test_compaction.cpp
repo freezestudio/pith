@@ -410,6 +410,101 @@ void test_overflow_recovery() {
   check(normal_calls == 2, "overflow: 压缩后重试");
 }
 
+void test_fallback_compaction_guard() {
+  TempDir dir;
+  auto session = pi::session::Session::create(dir.path / "fallback.jsonl", dir.path.native());
+  session.append_message(user_message("single turn"));
+  session.append_message(assistant_message(std::string(40000, 'x')));
+
+  ScriptedProvider provider;
+  provider.handler = [](const ChatRequest&) { return summary_result(); };
+
+  CompactionSettings settings;
+  settings.enabled = true;
+  settings.context_window = 100000;
+  // 比整段历史还大：cut 只能落到 assistant 兜底分支。
+  settings.keep_recent_tokens = 1000000;
+
+  std::int64_t total = 0;
+  for (const auto* entry : session.context_path()) {
+    total += pi::context::estimate_message_tokens(entry->message().raw());
+  }
+
+  const auto result =
+      pi::context::compact_session(session, provider, settings, "", total + 100);
+  check(!result.compacted, "fallback: 收益不足不压缩");
+  check(provider.requests.empty(), "fallback: 不发摘要请求");
+}
+
+void test_summary_request_hooks_and_tokens_after() {
+  TempDir dir;
+  auto session = pi::session::Session::create(dir.path / "hooks.jsonl", dir.path.native());
+  for (int i = 0; i < 8; ++i) {
+    session.append_message(user_message("用户消息 " + std::to_string(i)));
+    session.append_message(assistant_message("助手回复 " + std::to_string(i)));
+  }
+
+  ScriptedProvider provider;
+  provider.handler = [](const ChatRequest& request) {
+    if (is_summary_request(request)) {
+      return summary_result();
+    }
+    return summary_result();
+  };
+
+  bool headers_called = false;
+  bool context_called = false;
+  bool before_called = false;
+  AgentOptions options;
+  options.provider = "test-provider";
+  options.model = "test-model";
+  options.system = std::string(70000, 's');
+  options.compaction.enabled = true;
+  options.compaction.context_window = 100000;
+  options.compaction.reserve_tokens = 100;
+  options.compaction.keep_recent_tokens = 20;
+  options.before_provider_headers = [&](std::vector<std::string>& headers) {
+    headers_called = true;
+    headers.push_back("X-Summary: 1");
+  };
+  options.context_hook = [&](std::vector<Json>& messages) {
+    context_called = true;
+    (void)messages;
+  };
+  options.before_provider_request = [&](ChatRequest& request) {
+    before_called = true;
+    if (is_summary_request(request)) {
+      request.max_tokens = 1234;
+    }
+  };
+
+  pi::agent::ToolRegistry tools;
+  AgentLoop loop(provider, session, tools, options);
+  const auto outcome = loop.compact();
+
+  check(outcome.compacted, "summary hooks: 压缩成功");
+  check(headers_called && context_called && before_called, "summary hooks: 三个钩子均触发");
+  check(!provider.requests.empty() && is_summary_request(provider.requests.front()),
+        "summary hooks: 首个请求是摘要请求");
+  if (!provider.requests.empty()) {
+    const auto& request = provider.requests.front();
+    check(request.provider == "test-provider" && request.model == "test-model",
+          "summary hooks: provider/model 元数据");
+    check(request.session_id == std::string{session.header().id},
+          "summary hooks: session id 元数据");
+    check(request.max_tokens == 1234, "summary hooks: before_request 可改写");
+    bool found_header = false;
+    for (const auto& header : request.extra_headers) {
+      if (header == "X-Summary: 1") {
+        found_header = true;
+      }
+    }
+    check(found_header, "summary hooks: before_headers 可追加头");
+  }
+  // system prompt 约 2 万 token；旧实现只算摘要 + 保留消息，会明显偏小。
+  check(outcome.tokens_after > 15000, "summary hooks: tokens_after 含 system/tools");
+}
+
 } // namespace
 
 int main() {
@@ -421,6 +516,8 @@ int main() {
   test_auto_compaction_and_projection();
   test_length_recovery();
   test_overflow_recovery();
+  test_fallback_compaction_guard();
+  test_summary_request_hooks_and_tokens_after();
 
   if (g_failures != 0) {
     std::fprintf(stderr, "%d 项失败\n", g_failures);

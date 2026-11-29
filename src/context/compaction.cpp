@@ -177,6 +177,7 @@ CompactionResult compact_session(session::Session& session, provider::Provider& 
   std::int64_t accumulated = 0;
   std::size_t cut = entries.size();
   bool split_turn = false;
+  bool fallback_cut = false;
   for (std::size_t i = entries.size(); i > 0; --i) {
     const session::Entry* entry = entries[i - 1];
     if (!entry->is_message()) {
@@ -211,6 +212,7 @@ CompactionResult compact_session(session::Session& session, provider::Provider& 
       if (accumulated >= settings.keep_recent_tokens && role == "assistant") {
         cut = i - 1;
         split_turn = true;
+        fallback_cut = true;
         break;
       }
     }
@@ -223,6 +225,7 @@ CompactionResult compact_session(session::Session& session, provider::Provider& 
           entries[i]->message().raw().value("role", "") == "assistant") {
         cut = i;
         split_turn = true;
+        fallback_cut = true;
         break;
       }
     }
@@ -239,6 +242,21 @@ CompactionResult compact_session(session::Session& session, provider::Provider& 
   if (conversation.empty() && previous_summary.empty()) {
     result.error = "没有可摘要的消息";
     return result;
+  }
+
+  std::int64_t kept_tokens = 0;
+  for (std::size_t i = cut; i < entries.size(); ++i) {
+    kept_tokens += message_tokens(entries[i]);
+  }
+  // 兜底切点可能保留几乎全部历史：摘要预算 + 保留量仍接近原上下文时，
+  // 这次压缩不会带来收益，直接跳过，避免每轮反复发摘要请求。
+  if (fallback_cut) {
+    const std::int64_t summary_budget =
+        std::min<std::int64_t>(4096, std::max<std::int64_t>(256, tokens_before / 4));
+    if (kept_tokens + summary_budget >= tokens_before) {
+      result.error = "压缩收益不足（保留内容已接近当前上下文）";
+      return result;
+    }
   }
 
   std::string prompt = "# Conversation\n" + conversation + "\n\n# Instructions\n" +
@@ -260,12 +278,24 @@ CompactionResult compact_session(session::Session& session, provider::Provider& 
   request.thinking = false;
   request.effort.clear();
   request.max_tokens = 4096;
+  request.provider = settings.provider;
+  request.model = settings.model;
+  request.session_id = settings.session_id;
 
   Json user = Json::object();
   user["role"] = "user";
   user["content"] = Json::array({Json{{"type", "text"}, {"text", prompt}}});
   user["timestamp"] = session::epoch_millis_now();
   request.messages.push_back(std::move(user));
+  if (settings.context_hook) {
+    settings.context_hook(request.messages);
+  }
+  if (settings.before_headers) {
+    settings.before_headers(request.extra_headers);
+  }
+  if (settings.before_request) {
+    settings.before_request(request);
+  }
 
   try {
     provider::ChatResult reply = provider.chat(request, {}, cancel);
@@ -294,10 +324,6 @@ CompactionResult compact_session(session::Session& session, provider::Provider& 
     result.first_kept_entry_id = first_kept;
     session.append_compaction(result.summary, first_kept, tokens_before, result.usage);
 
-    std::int64_t kept_tokens = 0;
-    for (std::size_t i = cut; i < entries.size(); ++i) {
-      kept_tokens += message_tokens(entries[i]);
-    }
     result.estimated_tokens_after = estimate_text_tokens(result.summary) + kept_tokens;
     result.compacted = true;
     return result;

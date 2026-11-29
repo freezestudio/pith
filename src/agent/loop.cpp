@@ -326,8 +326,21 @@ CompactionOutcome AgentLoop::compact_internal(const std::string& reason,
       context::estimate_context_tokens(request.messages, request.system, request.tools);
   outcome.tokens_before = estimate.tokens;
 
+  context::CompactionSettings settings = options_.compaction;
+  settings.provider = options_.provider;
+  settings.model = options_.model;
+  settings.session_id = std::string{session_.header().id};
+  settings.context_hook = options_.context_hook;
+  settings.before_headers = options_.before_provider_headers;
+  settings.before_request = options_.before_provider_request;
+
   const context::CompactionResult result = context::compact_session(
-      session_, provider_, options_.compaction, custom_instructions, estimate.tokens, &abort_);
+      session_, provider_, settings, custom_instructions, estimate.tokens, &abort_);
+
+  // estimated_tokens_after 只含摘要 + 保留消息；补上 system/tools 才是完整上下文。
+  const std::int64_t prefix_tokens =
+      result.compacted ? context::estimate_context_tokens({}, request.system, request.tools).tokens
+                       : 0;
 
   outcome.compacted = result.compacted;
   outcome.aborted = result.aborted;
@@ -335,7 +348,7 @@ CompactionOutcome AgentLoop::compact_internal(const std::string& reason,
   outcome.summary = result.summary;
   outcome.first_kept_entry_id = result.first_kept_entry_id;
   outcome.tokens_before = result.tokens_before;
-  outcome.tokens_after = result.estimated_tokens_after;
+  outcome.tokens_after = result.estimated_tokens_after + prefix_tokens;
   outcome.usage = result.usage;
 
   {
@@ -347,7 +360,7 @@ CompactionOutcome AgentLoop::compact_internal(const std::string& reason,
     event.summary = result.summary;
     event.first_kept_entry_id = result.first_kept_entry_id;
     event.tokens_before = result.tokens_before;
-    event.tokens_after = result.estimated_tokens_after;
+    event.tokens_after = result.estimated_tokens_after + prefix_tokens;
     event.usage = result.usage;
     emit(on_event, event);
   }

@@ -13,6 +13,9 @@
   写边界；hook 命令的读仍不受限（与 read/grep 语义一致）。
 - 插件宿主：写管道改为非阻塞 + 5s 超时；`stop()` 在 SIGTERM 后等待 1s 再
   SIGKILL；单行输入上限 16 MB，慢插件或恶意输出不再拖死 agent 线程。
+- compaction：`tokensAfter` 计入 system/tools；摘要请求触发
+  `context`/`before_provider_headers`/`before_provider_request` 并带
+  provider/model/session 元数据；兜底切点收益不足时跳过，避免重复压缩。
 - abort 跳过剩余工具时补齐 `tool_start` 事件，事件流不再出现“无 start 的 end”；
   移除未使用的 steering 中断回调参数。
 
