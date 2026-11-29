@@ -95,6 +95,11 @@
 - `find_package(pith)` 补齐 CURL/Threads/PNG/JPEG 依赖与版本宏。
 - `install.sh` 按语义版本选择最新产物，不再把 0.1.11 装成 0.1.9。
 - release 构建启用测试并在上传前校验产物；CI 恢复 C++26 + C++23 双档。
+- 新增 `check_release_meta.sh`（CMake/CHANGELOG/tag 版本一致）与
+  `check_install.sh`（临时安装 + `find_package(pith)` 消费者编译）；
+  CI 接入两项检查，release 在构建前校验版本元数据。
+- 新增手动 `ci-macos.yml`（C++23 + Werror）与 `ci-sanitize.yml`
+  （ASan/UBSan，C++23），用于平台与内存错误门禁。
 
 ### 其他
 

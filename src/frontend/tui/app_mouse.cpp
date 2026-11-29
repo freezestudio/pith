@@ -252,13 +252,10 @@ void App::apply_tool_expansion(bool expanded) {
     const std::size_t end = std::min(start + block.line_count, transcript_.lines().size());
     std::vector<std::string> replacement = tool_block_lines(index, expanded);
 
-    {
-      std::lock_guard lock(io_);
-      transcript_.lines().erase(transcript_.lines().begin() + static_cast<std::ptrdiff_t>(start),
-                              transcript_.lines().begin() + static_cast<std::ptrdiff_t>(end));
-      transcript_.lines().insert(transcript_.lines().begin() + static_cast<std::ptrdiff_t>(start),
-                               replacement.begin(), replacement.end());
-    }
+    transcript_.lines().erase(transcript_.lines().begin() + static_cast<std::ptrdiff_t>(start),
+                            transcript_.lines().begin() + static_cast<std::ptrdiff_t>(end));
+    transcript_.lines().insert(transcript_.lines().begin() + static_cast<std::ptrdiff_t>(start),
+                             replacement.begin(), replacement.end());
     delta += replacement.size() - (end - start);
     block.start_line = start;
     block.line_count = replacement.size();
@@ -276,23 +273,20 @@ void App::apply_tool_expansion(bool expanded) {
     tool_view_.last() = tool_view_.blocks().back();
   }
 
-  {
-    std::lock_guard lock(io_);
-    if (transcript_.lines().size() > kMaxTranscriptLines) {
-      const std::size_t erased = transcript_.lines().size() - kMaxTranscriptLines;
-      transcript_.lines().erase(transcript_.lines().begin(),
-                              transcript_.lines().begin() + static_cast<std::ptrdiff_t>(erased));
-      for (auto& block : tool_view_.blocks()) {
-        if (block.start_line >= erased) {
-          block.start_line -= erased;
-        } else {
-          const std::size_t lost = erased - block.start_line;
-          block.start_line = 0;
-          block.line_count = block.line_count > lost ? block.line_count - lost : 0;
-        }
+  if (transcript_.lines().size() > kMaxTranscriptLines) {
+    const std::size_t erased = transcript_.lines().size() - kMaxTranscriptLines;
+    transcript_.lines().erase(transcript_.lines().begin(),
+                            transcript_.lines().begin() + static_cast<std::ptrdiff_t>(erased));
+    for (auto& block : tool_view_.blocks()) {
+      if (block.start_line >= erased) {
+        block.start_line -= erased;
+      } else {
+        const std::size_t lost = erased - block.start_line;
+        block.start_line = 0;
+        block.line_count = block.line_count > lost ? block.line_count - lost : 0;
       }
-      adjust_prompt_lines(erased);
     }
+    adjust_prompt_lines(erased);
   }
   render_fullscreen();
 }
@@ -326,21 +320,18 @@ bool App::toggle_tool_block_at(std::size_t line) {
   }
   LastToolOutput& block = tool_view_.blocks()[index];
   const bool expanded = !block.expanded;
-    std::vector<std::string> replacement = tool_block_lines(index, expanded);
-    const std::size_t start = std::min(block.start_line, transcript_.lines().size());
-    const std::size_t end = std::min(start + block.line_count, transcript_.lines().size());
-    {
-      std::lock_guard lock(io_);
-      transcript_.lines().erase(transcript_.lines().begin() + static_cast<std::ptrdiff_t>(start),
-                              transcript_.lines().begin() + static_cast<std::ptrdiff_t>(end));
-      transcript_.lines().insert(transcript_.lines().begin() + static_cast<std::ptrdiff_t>(start),
-                               replacement.begin(), replacement.end());
-    }
-    const auto delta = static_cast<long long>(replacement.size()) -
-                       static_cast<long long>(end - start);
-    block.start_line = start;
-    block.line_count = replacement.size();
-    block.expanded = expanded;
+  std::vector<std::string> replacement = tool_block_lines(index, expanded);
+  const std::size_t start = std::min(block.start_line, transcript_.lines().size());
+  const std::size_t end = std::min(start + block.line_count, transcript_.lines().size());
+  transcript_.lines().erase(transcript_.lines().begin() + static_cast<std::ptrdiff_t>(start),
+                          transcript_.lines().begin() + static_cast<std::ptrdiff_t>(end));
+  transcript_.lines().insert(transcript_.lines().begin() + static_cast<std::ptrdiff_t>(start),
+                           replacement.begin(), replacement.end());
+  const auto delta = static_cast<long long>(replacement.size()) -
+                     static_cast<long long>(end - start);
+  block.start_line = start;
+  block.line_count = replacement.size();
+  block.expanded = expanded;
 
     const auto shift = [delta, end](std::size_t value) {
       if (delta >= 0) {
@@ -363,7 +354,6 @@ bool App::toggle_tool_block_at(std::size_t line) {
 
     if (transcript_.lines().size() > kMaxTranscriptLines) {
       const std::size_t erased = transcript_.lines().size() - kMaxTranscriptLines;
-      std::lock_guard lock(io_);
       transcript_.lines().erase(transcript_.lines().begin(),
                               transcript_.lines().begin() + static_cast<std::ptrdiff_t>(erased));
       for (auto& other : tool_view_.blocks()) {
@@ -435,25 +425,22 @@ void App::toggle_tool_output() {
     }
   }
 
-  {
-    std::lock_guard lock(io_);
-    std::size_t start = std::min(tool_view_.last().start_line, transcript_.lines().size());
-    const std::size_t end =
-        std::min(start + tool_view_.last().line_count, transcript_.lines().size());
-    transcript_.lines().erase(transcript_.lines().begin() + static_cast<std::ptrdiff_t>(start),
-                            transcript_.lines().begin() + static_cast<std::ptrdiff_t>(end));
-    transcript_.lines().insert(transcript_.lines().begin() + static_cast<std::ptrdiff_t>(start),
-                             block.begin(), block.end());
-    std::size_t erased = 0;
-    if (transcript_.lines().size() > kMaxTranscriptLines) {
-      erased = transcript_.lines().size() - kMaxTranscriptLines;
-      transcript_.lines().erase(transcript_.lines().begin(),
-                              transcript_.lines().begin() + static_cast<std::ptrdiff_t>(erased));
-    }
-    tool_view_.last().start_line = start > erased ? start - erased : 0;
-    tool_view_.last().line_count = block.size();
-    tool_view_.last().expanded = !tool_view_.last().expanded;
+  std::size_t start = std::min(tool_view_.last().start_line, transcript_.lines().size());
+  const std::size_t end =
+      std::min(start + tool_view_.last().line_count, transcript_.lines().size());
+  transcript_.lines().erase(transcript_.lines().begin() + static_cast<std::ptrdiff_t>(start),
+                          transcript_.lines().begin() + static_cast<std::ptrdiff_t>(end));
+  transcript_.lines().insert(transcript_.lines().begin() + static_cast<std::ptrdiff_t>(start),
+                           block.begin(), block.end());
+  std::size_t erased = 0;
+  if (transcript_.lines().size() > kMaxTranscriptLines) {
+    erased = transcript_.lines().size() - kMaxTranscriptLines;
+    transcript_.lines().erase(transcript_.lines().begin(),
+                            transcript_.lines().begin() + static_cast<std::ptrdiff_t>(erased));
   }
+  tool_view_.last().start_line = start > erased ? start - erased : 0;
+  tool_view_.last().line_count = block.size();
+  tool_view_.last().expanded = !tool_view_.last().expanded;
   render_fullscreen();
 }
 
@@ -498,10 +485,7 @@ void App::copy_selection() {
   if (copied) {
     emit_line(paint("\u2713 已复制 " + std::to_string(text.size()) + " 字符", c_success()));
   } else {
-    {
-      std::lock_guard lock(io_);
-      std::cout << "\x1b]52;c;" << base::base64_encode(text) << '\a' << std::flush;
-    }
+    std::cout << "\x1b]52;c;" << base::base64_encode(text) << '\a' << std::flush;
     emit_line(paint("\u00b7 剪贴板命令不可用，已尝试 OSC 52（" + copied.error().message + "）",
                     c_warning()));
   }

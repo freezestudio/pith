@@ -1,0 +1,39 @@
+name: ci-sanitize
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-sanitize
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: linux
+    steps:
+      - uses: actions/checkout@v4
+      - name: install deps
+        run: |
+          set -eux
+          SUDO=""
+          if command -v sudo >/dev/null 2>&1; then SUDO="sudo"; fi
+          $SUDO apt-get update || true
+          $SUDO apt-get install -y cmake make libcurl4-openssl-dev nlohmann-json3-dev libpng-dev libjpeg-dev git curl || true
+          if ! command -v g++-14 >/dev/null 2>&1 && ! command -v g++-13 >/dev/null 2>&1; then
+            $SUDO apt-get install -y g++ || true
+          fi
+      - name: ASan + UBSan (C++23)
+        env:
+          PICPP_CI_STDS: "23"
+          PICPP_CI_JOBS: "4"
+          PICPP_CI_SANITIZE: "1"
+        run: |
+          set -eux
+          export PICPP_CI_BUILD_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/pith-sanitize-XXXXXX")"
+          trap 'rm -rf "$PICPP_CI_BUILD_ROOT"' EXIT
+          if command -v g++-14 >/dev/null 2>&1; then
+            export CXX="$(command -v g++-14)"
+          elif command -v g++-13 >/dev/null 2>&1; then
+            export CXX="$(command -v g++-13)"
+          fi
+          ./scripts/ci.sh

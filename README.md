@@ -86,6 +86,10 @@ PICPP_WERROR=1 ./scripts/ci.sh              # 告警视为错误
 PICPP_CI_SANITIZE=1 ./scripts/ci.sh         # ASan + UBSan（建议只跑 C++23）
 PICPP_STDEXEC_DIR=/path/to/stdexec ./scripts/ci.sh
 
+# 版本元数据与安装/导出冒烟
+./scripts/check_release_meta.sh
+./scripts/check_install.sh build
+
 # 插件 UI 的 TUI 端到端冒烟（需要 tmux + python3）
 ./scripts/smoke_plugin_ui_tmux.sh
 

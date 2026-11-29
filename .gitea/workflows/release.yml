@@ -31,6 +31,8 @@ jobs:
           if ! command -v g++-14 >/dev/null 2>&1 && ! command -v g++-13 >/dev/null 2>&1; then
             $SUDO apt-get install -y g++ || true
           fi
+      - name: verify release metadata
+        run: ./scripts/check_release_meta.sh
       - name: build release
         env:
           PITH_SIGNING_SEED: ${{ secrets.RELEASE_SIGNING_SEED }}

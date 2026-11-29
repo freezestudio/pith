@@ -31,6 +31,8 @@ jobs:
           if ! command -v g++-14 >/dev/null 2>&1 && ! command -v g++-13 >/dev/null 2>&1; then
             $SUDO apt-get install -y g++ || true
           fi
+      - name: release metadata
+        run: ./scripts/check_release_meta.sh
       - name: C++26 + C++23 build + tests
         env:
           PICPP_CI_STDS: "26 23"
@@ -46,3 +48,5 @@ jobs:
             export CXX="$(command -v g++-13)"
           fi
           ./scripts/ci.sh
+          echo "== install / find_package smoke =="
+          ./scripts/check_install.sh "$PICPP_CI_BUILD_ROOT/build-c++23"

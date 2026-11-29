@@ -1,0 +1,37 @@
+name: ci-macos
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-macos
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos
+    steps:
+      - uses: actions/checkout@v4
+      - name: install deps
+        run: |
+          set -eux
+          if ! command -v cmake >/dev/null 2>&1; then
+            brew install cmake || true
+          fi
+          brew install nlohmann-json libpng jpeg || true
+      - name: C++23 build + tests (Werror)
+        env:
+          PICPP_JOBS: "4"
+        run: |
+          set -eux
+          cmake -S . -B build-ci \
+            -DPICPP_STD=23 \
+            -DPICPP_WERROR=ON \
+            -DPICPP_BUILD_TESTS=ON \
+            -DSTDEXEC_BUILD_EXAMPLES=OFF \
+            -DSTDEXEC_BUILD_TESTS=OFF
+          cmake --build build-ci -j"$PICPP_JOBS"
+          ctest --test-dir build-ci --output-on-failure
+          ./build-ci/pith --selftest
+      - name: install / find_package smoke
+        run: ./scripts/check_install.sh build-ci
