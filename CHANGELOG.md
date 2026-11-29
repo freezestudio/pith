@@ -111,6 +111,7 @@
   `sysctl -n hw.ncpu`；`release.sh` 无 `sha256sum` 时回退 `shasum -a 256`。
 - 新增手动 `release-macos.yml`：在 `v*` tag 上构建 darwin 产物、跑测试、
   校验 sha256/签名，并以 workflow artifact 上传（尚未自动附到 Gitea Release）。
+- 新增 `docs/34-发布检查清单.md`：本地门禁、真机矩阵、推送/验证/回退流程。
 
 ### 其他
 
