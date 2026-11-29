@@ -169,7 +169,8 @@ pith plugin list                                       # 显示 signature: valid
 - 进程外插件支持超时、输出上限、崩溃隔离；
 - C ABI 插件加载前校验版本/ABI；声明 `sha256` 时校验库文件哈希；
 - Ed25519 签名 + 用户信任库；native 插件默认拒绝未签名；
-- `sandbox: workspace` 为进程外插件启用 landlock 写路径限制；
+- `sandbox: workspace` 为进程外插件启用写路径限制（Linux landlock，
+  macOS sandbox-exec）；
 - 后续：证书链/发布者身份、WASM/WASI 沙箱。
 
 ### 发布产物签名
@@ -298,7 +299,7 @@ TUI 里可用 `/plugins` 查看同一套状态（签名、能力、工具与最�
 - 插件 UI 纯逻辑：`tui/plugin_ui.{hpp,cpp}`（select/input 按键状态机），
   与终端解耦并由 test_tui 覆盖。
 - 进程外沙箱：清单 `"sandbox": "workspace"` 时在子进程 exec 前应用
-  landlock（Linux）/平台能力检测，限制写路径；网络仍由 OS 权限决定。
+  landlock（Linux）或 sandbox-exec 包装（macOS），限制写路径；网络仍由 OS 权限决定。
   native 插件为进程内加载，不受此沙箱约束。
 - RPC UI 端到端：`test_rpc` 使用阻塞输入流，验证
   `extension_ui_request` → `extension_ui_response` 的完整链路。

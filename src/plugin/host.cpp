@@ -154,6 +154,7 @@ Result<std::shared_ptr<PluginProcess>> PluginProcess::start(const PluginManifest
       ::setenv("TMP", tmp.c_str(), 1);
       ::setenv("TEMP", tmp.c_str(), 1);
     }
+#if defined(__linux__)
     if (sandbox.workspace_only) {
       auto applied = tool::apply_bash_sandbox(sandbox);
       if (!applied) {
@@ -163,7 +164,26 @@ Result<std::shared_ptr<PluginProcess>> PluginProcess::start(const PluginManifest
         _exit(126);
       }
     }
+#endif
     std::vector<std::string> args_storage;
+#if defined(__APPLE__)
+    // macOS 的 sandbox-exec 必须在 exec 前包装目标进程；apply_bash_sandbox
+    // 只适用于 Linux 的 fork 后 landlock。
+    const bool wrap_sandbox = sandbox.workspace_only;
+    if (wrap_sandbox) {
+      if (::access("/usr/bin/sandbox-exec", X_OK) != 0) {
+        const char message[] = "plugin sandbox: /usr/bin/sandbox-exec 不可用\n";
+        const ssize_t ignored = ::write(STDERR_FILENO, message, sizeof(message) - 1);
+        (void)ignored;
+        _exit(126);
+      }
+      args_storage.push_back("/usr/bin/sandbox-exec");
+      args_storage.push_back("-p");
+      args_storage.push_back(tool::sandbox_exec_profile(sandbox));
+    }
+#else
+    constexpr bool wrap_sandbox = false;
+#endif
     args_storage.push_back(manifest.command);
     for (const auto& arg : manifest.args) {
       args_storage.push_back(arg);
@@ -174,7 +194,7 @@ Result<std::shared_ptr<PluginProcess>> PluginProcess::start(const PluginManifest
       argv.push_back(arg.data());
     }
     argv.push_back(nullptr);
-    ::execvp(manifest.command.c_str(), argv.data());
+    ::execvp(wrap_sandbox ? args_storage.front().c_str() : manifest.command.c_str(), argv.data());
     _exit(127);
   }
 

@@ -202,13 +202,13 @@ Result<void> apply_bash_sandbox(const SandboxConfig& config) {
     return fail(std::string{"创建 landlock ruleset 失败: "} + std::strerror(errno));
   }
 
-  const auto add_rule = [&](const std::filesystem::path& path) -> bool {
+  const auto add_rule = [&](const std::filesystem::path& path, std::uint64_t allowed) -> bool {
     const int path_fd = ::open(path.c_str(), O_PATH | O_CLOEXEC);
     if (path_fd < 0) {
       return false;
     }
     landlock_path_beneath_attr rule{};
-    rule.allowed_access = access;
+    rule.allowed_access = allowed;
     rule.parent_fd = path_fd;
     const int ret = static_cast<int>(
         ::syscall(SYS_landlock_add_rule, ruleset_fd, LANDLOCK_RULE_PATH_BENEATH, &rule, 0));
@@ -218,14 +218,22 @@ Result<void> apply_bash_sandbox(const SandboxConfig& config) {
 
   std::error_code ec;
   const std::filesystem::path root = std::filesystem::weakly_canonical(config.root, ec);
-  if (ec || !add_rule(root)) {
+  if (ec || !add_rule(root, access)) {
     ::close(ruleset_fd);
     return fail("landlock 无法添加工作区规则");
   }
-  // 允许写设备节点（/dev/null 等），不放开磁盘路径。
-  std::error_code dev_ec;
-  if (std::filesystem::exists("/dev", dev_ec)) {
-    (void)add_rule("/dev");
+  // 只放行具体字符设备；/dev/shm 等可写 tmpfs 不能整棵放行。
+  // 文件规则不能带 MAKE_*/REMOVE_DIR/REFER 等目录语义权限。
+  std::uint64_t device_access = LANDLOCK_ACCESS_FS_WRITE_FILE;
+  if (abi >= 3) {
+    device_access |= LANDLOCK_ACCESS_FS_TRUNCATE;
+  }
+  for (const char* device : {"/dev/null", "/dev/zero", "/dev/full", "/dev/random",
+                             "/dev/urandom", "/dev/tty"}) {
+    std::error_code dev_ec;
+    if (std::filesystem::exists(device, dev_ec)) {
+      (void)add_rule(device, device_access);
+    }
   }
 
   if (::prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0) {

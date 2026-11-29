@@ -115,6 +115,18 @@ int main() {
         response["result"] = pi::Json{{"output", "echo: " + arguments.value("text", "")},
                                       {"isError", false},
                                       {"details", pi::Json::object()}};
+      } else if (name == "write_file") {
+        const auto arguments = params.value("arguments", pi::Json::object());
+        const std::string path = arguments.value("path", "");
+        std::ofstream out(path, std::ios::binary | std::ios::app);
+        const bool ok = static_cast<bool>(out);
+        if (ok) {
+          out << arguments.value("text", "x");
+          out.flush();
+        }
+        response["result"] = pi::Json{{"output", ok ? "wrote" : "write failed"},
+                                      {"isError", !ok},
+                                      {"details", pi::Json::object()}};
       } else if (name == "last_event") {
         response["result"] =
             pi::Json{{"output", last_event + " " + last_payload.dump()},

@@ -21,6 +21,9 @@
 - TUI 渲染模型并发：`io_` 改为递归锁，事件渲染、工具折叠、滚动、搜索、
   选择与会话树跳转统一串行化，消除 worker 与主线程对 transcript/tool_view
   的竞争。
+- 插件沙箱：macOS 在 exec 前用 `sandbox-exec` 包装进程外插件；Linux
+  landlock 从整棵 `/dev` 收窄到具体设备（`/dev/shm` 仍禁止）。新增插件
+  沙箱测试，环境无法应用后端时自动跳过。
 - abort 跳过剩余工具时补齐 `tool_start` 事件，事件流不再出现“无 start 的 end”；
   移除未使用的 steering 中断回调参数。
 

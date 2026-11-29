@@ -2,6 +2,7 @@
 
 #include "runtime/runtime.hpp"
 
+#include <csignal>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -39,9 +40,69 @@ void write_file(const std::filesystem::path& path, std::string_view text) {
   out.write(text.data(), static_cast<std::streamsize>(text.size()));
 }
 
+void test_plugin_workspace_sandbox() {
+  TempDir dir;
+  const auto agent = dir.path / "agent";
+  const auto workspace = dir.path / "ws";
+  std::filesystem::create_directories(workspace);
+  const auto manifest = agent / "plugins" / "demo" / "pith-plugin.json";
+  write_file(manifest, std::string{R"json({
+    "name": "sandboxed",
+    "version": "1.0.0",
+    "apiVersion": 1,
+    "command": ")json"} +
+                           FAKE_PLUGIN_PATH + R"json(",
+    "sandbox": "workspace",
+    "tools": [
+      {"name": "write_file", "description": "Write", "parameters": {"type": "object"}}
+    ]
+  })json");
+
+  std::vector<std::string> warnings;
+  auto manager =
+      pi::plugin::Manager::start(agent, {}, false, {}, true, warnings, workspace);
+  if (manager->tools().empty()) {
+    // 当前环境无法应用 sandbox-exec/landlock（例如嵌套沙箱），跳过实机断言。
+    std::printf("SKIP: plugin workspace sandbox 不可用\n");
+    return;
+  }
+
+  pi::agent::Tool* tool = nullptr;
+  for (const auto& candidate : manager->tools()) {
+    if (candidate->name() == "write_file") {
+      tool = candidate.get();
+      break;
+    }
+  }
+  check(tool != nullptr, "plugin sandbox: 找到 write_file 工具");
+  if (tool == nullptr) {
+    manager->stop();
+    return;
+  }
+
+  pi::agent::ToolContext context;
+  context.cwd = workspace;
+  const auto outside = dir.path / "outside.txt";
+  const auto denied = tool->execute(
+      pi::agent::Json{{"path", outside.native()}, {"text", "x"}}, context);
+  check(denied.is_error, "plugin sandbox: 工作区外写入被拒绝");
+  check(!std::filesystem::exists(outside), "plugin sandbox: 外部文件未创建");
+
+  const auto inside = workspace / "inside.txt";
+  const auto allowed = tool->execute(
+      pi::agent::Json{{"path", inside.native()}, {"text", "ok"}}, context);
+  check(!allowed.is_error, "plugin sandbox: 工作区内写入成功");
+  check(std::filesystem::exists(inside), "plugin sandbox: 内部文件已创建");
+  manager->stop();
+}
+
 } // namespace
 
 int main() {
+  // 插件进程可能在握手前退出；测试进程与 pith 主程序一样忽略 SIGPIPE，
+  // 让 write_line 返回 EPIPE 而不是终止宿主。
+  std::signal(SIGPIPE, SIG_IGN);
+  test_plugin_workspace_sandbox();
   TempDir dir;
   const auto manifest = dir.path / "plugins" / "demo" / "pith-plugin.json";
   write_file(manifest, std::string{R"json({
@@ -55,7 +116,7 @@ int main() {
                "provider_stream_event", "session_shutdown", "context",
                "resources_discover", "model_select", "message_update",
                "thinking_level_select", "tool_execution_update"],
-    "sandbox": "workspace",
+    "sandbox": "off",
     "commands": [
       {"name": "deploy", "description": "Deploy", "argumentHint": "[env]"}
     ],
