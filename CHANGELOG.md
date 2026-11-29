@@ -112,6 +112,8 @@
 - 新增手动 `release-macos.yml`：在 `v*` tag 上构建 darwin 产物、跑测试、
   校验 sha256/签名，并以 workflow artifact 上传（尚未自动附到 Gitea Release）。
 - 新增 `docs/34-发布检查清单.md`：本地门禁、真机矩阵、推送/验证/回退流程。
+- SBOM 运行时组件按平台/编译器选择：AppleClang → `libc++`，GCC/Clang
+  → `libstdc++`，不再在 macOS 上误标 `libstdc++`。
 
 ### 其他
 

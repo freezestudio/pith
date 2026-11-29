@@ -66,12 +66,19 @@ if curl_version and curl_version != "unknown":
 glibc_version = info.get("glibc", "")
 if glibc_version and glibc_version != "unknown":
     add("glibc", glibc_version, f"pkg:generic/glibc@{glibc_version}")
-libstdcxx = None
-if info.get("compilerVersion", ""):
-    libstdcxx = add("libstdc++", "static", "pkg:generic/libstdc++@static")
+compiler_text = (info.get("compiler", "") + " " + info.get("compilerVersion", "")).lower()
+runtime_ref = None
+if "clang" in compiler_text:
+    # AppleClang 用 libc++；Linux 上的 clang 默认仍链 libstdc++。
+    if info.get("os") == "darwin":
+        runtime_ref = add("libc++", "system", "pkg:generic/libc++@system")
+    else:
+        runtime_ref = add("libstdc++", "static", "pkg:generic/libstdc++@static")
+elif any(token in compiler_text for token in ("gcc", "g++", "gnu")):
+    runtime_ref = add("libstdc++", "static", "pkg:generic/libstdc++@static")
 
 glibc_ref = refs_by_name.get("glibc")
-runtime_leaf = [ref for ref in (libstdcxx, glibc_ref) if ref]
+runtime_leaf = [ref for ref in (runtime_ref, glibc_ref) if ref]
 dependencies = [{
     "ref": app_ref,
     "dependsOn": list(refs_by_name.values()),
@@ -81,9 +88,9 @@ if "libcurl" in refs_by_name:
         "ref": refs_by_name["libcurl"],
         "dependsOn": [ref for ref in (glibc_ref,) if ref],
     })
-if libstdcxx:
+if runtime_ref:
     dependencies.append({
-        "ref": libstdcxx,
+        "ref": runtime_ref,
         "dependsOn": [ref for ref in (glibc_ref,) if ref],
     })
 for name in ("stdexec", "nlohmann_json"):
