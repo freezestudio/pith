@@ -198,6 +198,8 @@ ParseResult parse_args(int argc, char** argv) {
     }
     if (arg == "--allow-unsigned-plugin") {
       options.allow_unsigned_plugins = true;
+    } else if (arg == "--allow-unsandboxed-native-plugins") {
+      options.allow_unsandboxed_native_plugins = true;
     } else if (arg == "--plugin-debug") {
       options.plugin_debug = true;
     } else if (arg == "--no-plugins") {
@@ -824,6 +826,8 @@ std::string help_text() {
   --plugin <path>                 加载进程外插件（可重复）
   --no-plugins                    关闭插件发现
   --allow-unsigned-plugin         允许未签名的 native 插件（默认拒绝）
+  --allow-unsandboxed-native-plugins
+                                  workspace 沙箱下仍加载进程内 native 插件（默认跳过）
   --plugin-debug                  输出插件钩子诊断
   --theme <path>                  加载主题文件/目录（可重复）
   --use-theme <name>              选择主题名（dark/light/自定义）

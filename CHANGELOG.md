@@ -24,6 +24,8 @@
 - 插件沙箱：macOS 在 exec 前用 `sandbox-exec` 包装进程外插件；Linux
   landlock 从整棵 `/dev` 收窄到具体设备（`/dev/shm` 仍禁止）。新增插件
   沙箱测试，环境无法应用后端时自动跳过。
+- workspace 沙箱下默认跳过进程内 native 插件（无法约束），新增
+  `--allow-unsandboxed-native-plugins` 作为显式信任例外。
 - abort 跳过剩余工具时补齐 `tool_start` 事件，事件流不再出现“无 start 的 end”；
   移除未使用的 steering 中断回调参数。
 

@@ -95,6 +95,8 @@ struct Options {
   bool load_plugins = true;
   // 允许加载未签名的 native 插件（默认拒绝）。
   bool allow_unsigned_plugins = false;
+  // workspace 沙箱下仍加载进程内 native 插件（默认跳过，因为宿主无法约束）。
+  bool allow_unsandboxed_native_plugins = false;
   // 输出插件钩子诊断（也可用 PITH_PLUGIN_DEBUG=1）。
   bool plugin_debug = false;
   std::string use_theme;

@@ -171,6 +171,8 @@ pith plugin list                                       # 显示 signature: valid
 - Ed25519 签名 + 用户信任库；native 插件默认拒绝未签名；
 - `sandbox: workspace` 为进程外插件启用写路径限制（Linux landlock，
   macOS sandbox-exec）；
+- workspace 模式下进程内 native 插件默认跳过（宿主无法约束），
+  需要显式 `--allow-unsandboxed-native-plugins`；
 - 后续：证书链/发布者身份、WASM/WASI 沙箱。
 
 ### 发布产物签名

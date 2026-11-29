@@ -122,6 +122,20 @@ int main() {
   check(!veto_new.allow, "native plugin: on_event 返回值否决");
   manager->stop();
 
+  // workspace 沙箱下 native 插件默认跳过；显式开关才加载。
+  std::vector<std::string> sandbox_warnings;
+  auto sandboxed_manager = pi::plugin::Manager::start(
+      dir.path, {}, false, {}, true, sandbox_warnings, {}, false, false);
+  check(sandboxed_manager->tools().empty(), "native plugin: workspace 下默认跳过");
+  bool sandbox_reported = false;
+  for (const auto& warning : sandbox_warnings) {
+    if (warning.find("workspace") != std::string::npos) {
+      sandbox_reported = true;
+    }
+  }
+  check(sandbox_reported, "native plugin: workspace 跳过有警告");
+  sandboxed_manager->stop();
+
   TempDir bad_dir;
   const auto bad_manifest = bad_dir.path / "plugins" / "bad" / "pith-plugin.json";
   std::string bad_text =

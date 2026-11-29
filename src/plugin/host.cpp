@@ -503,7 +503,8 @@ std::shared_ptr<Manager>
 Manager::start(const std::filesystem::path& agent_dir, const std::filesystem::path& project_dir,
                bool load_project, const std::vector<std::filesystem::path>& explicit_paths,
                bool enabled, std::vector<std::string>& warnings,
-               const std::filesystem::path& cwd, bool allow_unsigned) {
+               const std::filesystem::path& cwd, bool allow_unsigned,
+               bool allow_unsandboxed_native) {
   auto manager = std::shared_ptr<Manager>(new Manager());
   if (!enabled) {
     return manager;
@@ -526,6 +527,12 @@ Manager::start(const std::filesystem::path& agent_dir, const std::filesystem::pa
       manifest.sandbox_root = cwd;
     }
     if (!manifest.library.empty()) {
+      if (!allow_unsandboxed_native) {
+        warnings.push_back("native 插件 " + manifest.name +
+                           " 在 workspace 沙箱下被跳过（无法约束进程内代码）；"
+                           "如确认可信，使用 --allow-unsandboxed-native-plugins");
+        continue;
+      }
       auto native = NativePlugin::load(manifest, warnings);
       if (!native) {
         warnings.push_back(native.error().message);

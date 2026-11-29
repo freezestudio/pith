@@ -585,6 +585,13 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
   }
   warnings.clear();
 
+  // 沙箱模式要在加载插件前确定：workspace 下进程内 native 插件默认跳过。
+  std::string sandbox_mode = options.sandbox;
+  if (!options.sandbox_set && !runtime.settings.sandbox.empty()) {
+    sandbox_mode = runtime.settings.sandbox;
+  }
+  const bool workspace_sandbox = sandbox_mode == "workspace";
+
   const std::vector<std::string> cycle_patterns =
       options.models.empty() ? runtime.settings.models : options.models;
   if (cycle_patterns.empty()) {
@@ -684,7 +691,9 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
   runtime.plugins = plugin::Manager::start(runtime.agent_dir, runtime.project_dir,
                                           runtime.project_trusted, plugin_paths,
                                           options.load_plugins, warnings, runtime.cwd,
-                                          options.allow_unsigned_plugins);
+                                          options.allow_unsigned_plugins,
+                                          !workspace_sandbox ||
+                                              options.allow_unsandboxed_native_plugins);
   const bool plugin_debug =
       options.plugin_debug ||
       (std::getenv("PITH_PLUGIN_DEBUG") != nullptr && *std::getenv("PITH_PLUGIN_DEBUG") != '\0');
@@ -1002,11 +1011,7 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
   }
   agent_options.permission.default_mode = permission_mode;
 
-  std::string sandbox_mode = options.sandbox;
-  if (!options.sandbox_set && !runtime.settings.sandbox.empty()) {
-    sandbox_mode = runtime.settings.sandbox;
-  }
-  if (sandbox_mode == "workspace") {
+  if (workspace_sandbox) {
     std::error_code sandbox_ec;
     const auto sandbox_root = std::filesystem::weakly_canonical(runtime.cwd, sandbox_ec);
     agent_options.sandbox.workspace_only = true;

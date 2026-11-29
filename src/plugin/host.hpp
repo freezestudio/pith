@@ -132,7 +132,7 @@ public:
   start(const std::filesystem::path& agent_dir, const std::filesystem::path& project_dir,
         bool load_project, const std::vector<std::filesystem::path>& explicit_paths, bool enabled,
         std::vector<std::string>& warnings, const std::filesystem::path& cwd = {},
-        bool allow_unsigned = false);
+        bool allow_unsigned = false, bool allow_unsandboxed_native = true);
 
   [[nodiscard]] const std::vector<std::shared_ptr<agent::Tool>>& tools() const noexcept {
     return tools_;
