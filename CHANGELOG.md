@@ -114,6 +114,8 @@
 - 新增 `docs/34-发布检查清单.md`：本地门禁、真机矩阵、推送/验证/回退流程。
 - SBOM 运行时组件按平台/编译器选择：AppleClang → `libc++`，GCC/Clang
   → `libstdc++`，不再在 macOS 上误标 `libstdc++`。
+- 新增 `check_release_assets.sh`：一键校验 tar.gz/sha256/build-info/SBOM
+  与可选 Ed25519 签名；docs/34 的发布后验证改为优先使用该脚本。
 
 ### 其他
 
