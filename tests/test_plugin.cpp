@@ -7,6 +7,8 @@
 #include <fstream>
 #include <string>
 
+#include <unistd.h>
+
 namespace {
 
 int g_failures = 0;
@@ -22,7 +24,8 @@ struct TempDir {
   std::filesystem::path path;
   TempDir() {
     path = std::filesystem::temp_directory_path() /
-           ("pith-plugin-test-" + std::to_string(std::rand()));
+           ("pith-plugin-test-" + std::to_string(::getpid()) + "-" +
+            std::to_string(std::rand()));
     std::filesystem::create_directories(path);
   }
   ~TempDir() {

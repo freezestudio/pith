@@ -1,5 +1,25 @@
 # Changelog
 
+## Unreleased
+
+### 修复
+
+- CLI：`--allow-unsigned-plugin`、`--allow-unsandboxed-native-plugins`、
+  `--plugin-debug` 不再被误判为未知选项；`auth/mcp/plugin/doctor` 等子命令也
+  接受写在前面的 `--agent-dir` / `--cwd`。
+- `--no-builtin-tools` 只移除内置七件套，保留 MCP、插件与扩展工具。
+- TUI：agent 运行中的插件 UI 请求会立即渲染并接受输入，修复界面看似冻结。
+- 项目 trust：HOME 下的 `.agents/skills` 视为用户级全局技能，不再让家目录下
+  所有仓库误弹出 trust；项目 `.agents/skills` 向上只查到仓库根。
+- Skills：支持 Agent Skills 的 `~/.agents/skills` 与项目 `.agents/skills`
+  （递归发现、YAML 块标量描述），并保持 pith 自有 `.pith/skills` 优先。
+- `pith doctor` / `pith plugin doctor` 的错误与 `--strict` 警告返回非零；
+  `pith auth check` 缺少凭据返回 1。
+- 真实 API 测试：Anthropic 用例改用 `ANTHROPIC_API_KEY`，未设置时跳过，
+  不再用 DeepSeek key 请求 Anthropic 端点导致 404 崩溃。
+- 插件 UI tmux 冒烟显式 `--no-approve`，避免宿主机 `.agents/skills` 触发
+  trust 弹窗吞掉测试输入。
+
 ## 0.1.13 — 2026-11-29
 
 ### 发布与校验

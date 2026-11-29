@@ -124,6 +124,7 @@ int App::run() {
       }
       if (prompt_dirty_.exchange(false, std::memory_order_relaxed) &&
           (!running_ || permission_pending_.load(std::memory_order_relaxed) ||
+           plugin_ui_pending_.load(std::memory_order_relaxed) ||
            (steerable_.load(std::memory_order_relaxed) &&
             steering_active_.load(std::memory_order_relaxed)))) {
         draw_footer();
@@ -132,6 +133,7 @@ int App::run() {
 
     if (consume_resize_pending() &&
         (!running_ || permission_pending_.load(std::memory_order_relaxed) ||
+         plugin_ui_pending_.load(std::memory_order_relaxed) ||
          (steerable_.load(std::memory_order_relaxed) &&
           steering_active_.load(std::memory_order_relaxed)))) {
       draw_footer();

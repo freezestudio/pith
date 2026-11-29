@@ -7,6 +7,8 @@
 #include <string>
 #include <vector>
 
+#include <unistd.h>
+
 namespace {
 
 int g_failures = 0;
@@ -44,7 +46,8 @@ int main() {
         "plugin cli: 空列表");
 
   const auto root = std::filesystem::temp_directory_path() /
-                    ("pith-plugin-cli-" + std::to_string(std::rand()));
+                    ("pith-plugin-cli-" + std::to_string(::getpid()) + "-" +
+                     std::to_string(std::rand()));
   const auto source = root / "source";
   const auto agent = root / "agent";
   std::filesystem::create_directories(source);
@@ -65,6 +68,15 @@ int main() {
         "plugin cli: add 落盘");
   check(run({"plugin", "remove", "demo"}) == 0, "plugin cli: remove");
   check(!std::filesystem::exists(agent / "plugins" / "demo"), "plugin cli: remove 删除");
+
+  std::filesystem::create_directories(agent / "plugins" / "unsigned");
+  {
+    std::ofstream out(agent / "plugins" / "unsigned" / "pith-plugin.json", std::ios::binary);
+    out << R"json({"name":"unsigned","version":"1.0.0","apiVersion":1,"command":"demo"})json";
+  }
+  check(run({"plugin", "doctor"}) == 0, "plugin cli: doctor warning 默认不失败");
+  check(run({"plugin", "doctor", "--strict"}) == 1, "plugin cli: doctor warning 在 strict 下失败");
+  std::filesystem::remove_all(agent / "plugins" / "unsigned");
 
   pi::plugin::TrustStore empty_trust;
   check(pi::cli::format_plugin_list(discovery, false, &empty_trust)

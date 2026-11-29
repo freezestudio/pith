@@ -212,9 +212,9 @@ pith: plugin demo: session_before_switch cancel 0.2ms  原因
 ### 插件体检
 
 ```bash
-pith plugin doctor            # 人读
+pith plugin doctor            # 人读（error 退出码 1）
 pith plugin doctor --json     # 机器可读
-pith plugin doctor --strict   # 有 error 时退出码 1
+pith plugin doctor --strict   # error 或 warning 时退出码 1
 ```
 
 TUI 里可用 `/plugins` 查看同一套状态（签名、能力、工具与最近钩子记录）；

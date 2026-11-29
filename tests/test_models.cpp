@@ -7,6 +7,8 @@
 #include <string>
 #include <vector>
 
+#include <unistd.h>
+
 namespace {
 
 int g_failures = 0;
@@ -22,8 +24,9 @@ struct TempDir {
   std::filesystem::path path;
 
   TempDir() {
-    path =
-        std::filesystem::temp_directory_path() / ("pi-models-test-" + std::to_string(std::rand()));
+    path = std::filesystem::temp_directory_path() /
+           ("pi-models-test-" + std::to_string(::getpid()) + "-" +
+            std::to_string(std::rand()));
     std::filesystem::create_directories(path);
   }
   ~TempDir() {

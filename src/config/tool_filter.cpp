@@ -19,9 +19,14 @@ std::string_view strip_sign(std::string_view entry) {
 }
 
 bool builtin_tool(std::string_view name) {
-  // tool_search 是 MCP/deferred 生态的一部分：--no-builtin-tools 时仍保留，
-  // 否则延迟工具会不可达。
-  return name.rfind("mcp__", 0) != 0 && name != "tool_search";
+  // 只匹配内置七件套。MCP / 插件 / 扩展工具使用任意名称，不能靠“非 mcp__”
+  // 反推：否则 --no-builtin-tools 会误删自定义工具（如插件 fake_echo）。
+  // tool_search 属于 MCP/deferred 生态，同样保留，避免延迟工具不可达。
+  static constexpr std::string_view kBuiltinTools[] = {"read", "write", "edit", "bash",
+                                                       "grep", "find",  "ls"};
+  return std::ranges::any_of(kBuiltinTools, [name](std::string_view item) {
+    return item == name;
+  });
 }
 
 } // namespace

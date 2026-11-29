@@ -270,11 +270,25 @@ bool project_has_local_resources(const std::filesystem::path& cwd,
 
   // AGENTS.md/CLAUDE.md 是项目指令，不受 project trust 门控（与 pi 一致）。
   // 需要信任的是项目里的可执行资源，例如 .agents/skills。
+  //
+  // 与 pi 一致：从 cwd 向上查找，到仓库根为止；HOME 下的 .agents/skills 是
+  // 用户级全局技能，不属于项目资源，否则家目录下的任何仓库都会被误判为
+  // “存在本地资源”而弹出 trust 提示。
   const auto cwd_norm = normalize_path(cwd);
+  std::filesystem::path home;
+  if (const char* env = std::getenv("HOME"); env != nullptr && *env != '\0') {
+    home = normalize_path(env);
+  }
   std::filesystem::path dir = cwd_norm;
   while (!dir.empty()) {
-    if (std::filesystem::is_directory(dir / ".agents" / "skills", ec)) {
+    if (dir != home && std::filesystem::is_directory(dir / ".agents" / "skills", ec)) {
       return true;
+    }
+    if (std::filesystem::exists(dir / ".git", ec)) {
+      break; // 仓库根：其上方的 .agents/skills 不属于本项目。
+    }
+    if (dir == home) {
+      break;
     }
     const auto parent = dir.parent_path();
     if (parent == dir) {

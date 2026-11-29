@@ -1507,7 +1507,7 @@ void test_provider_retry() {
   }
 }
 
-void test_live() {
+void test_live() try {
   const char* key = std::getenv("DEEPSEEK_API_KEY");
   const char* enabled = std::getenv("PITH_LIVE_TESTS");
   if (key == nullptr || *key == '\0' || enabled == nullptr || std::string_view{enabled} != "1") {
@@ -1565,8 +1565,20 @@ void test_live() {
     }
   }
 
-  // 3) Anthropic 兼容：thinking + 工具调用
-  {
+  // 3) Anthropic 兼容：thinking + 工具调用。
+  // DeepSeek 的 key 不能用于 Anthropic 端点，必须单独提供 ANTHROPIC_API_KEY，
+  // 否则真实 API 测试会以 404 中断（libc++abi 未捕获异常）。
+  if (const char* anthropic_key = std::getenv("ANTHROPIC_API_KEY");
+      anthropic_key != nullptr && *anthropic_key != '\0') {
+    Config anthropic_config = config;
+    anthropic_config.api_key = anthropic_key;
+    if (const char* model = std::getenv("PITH_LIVE_ANTHROPIC_MODEL");
+        model != nullptr && *model != '\0') {
+      anthropic_config.model = model;
+    } else {
+      anthropic_config.model = "claude-sonnet-4-5-20250929";
+    }
+
     ChatRequest request;
     request.thinking = true;
     request.effort = "low";
@@ -1580,7 +1592,7 @@ void test_live() {
         R"({"type":"object","properties":{"city":{"type":"string","description":"城市名"}},"required":["city"]})");
     request.tools = {tool};
 
-    auto provider = pi::provider::make_anthropic_provider(config);
+    auto provider = pi::provider::make_anthropic_provider(anthropic_config);
     const auto result = provider->chat(request);
     check(result.has_tool_calls(), "live anthropic: 产生工具调用");
     check(!result.thinking.empty(), "live anthropic: thinking 非空");
@@ -1592,7 +1604,12 @@ void test_live() {
     std::printf("live anthropic：thinking=%zu 字节, 工具=%s %s\n", result.thinking.size(),
                 result.tool_calls.empty() ? "-" : result.tool_calls[0].name.c_str(),
                 result.tool_calls.empty() ? "-" : result.tool_calls[0].arguments.c_str());
+  } else {
+    std::printf("SKIP: 未设置 ANTHROPIC_API_KEY，跳过 Anthropic 真实 API 测试\n");
   }
+} catch (const std::exception& error) {
+  std::fprintf(stderr, "live: 真实 API 测试异常: %s\n", error.what());
+  check(false, "live: 真实 API 调用未抛未捕获异常");
 }
 
 } // namespace

@@ -2,8 +2,10 @@
 #include "session/store.hpp"
 
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <ranges>
 #include <string>
 #include <string_view>
 
@@ -211,6 +213,61 @@ void test_mcp_prompt_expansion() {
   check(unknown_command && !*unknown_command, "mcp prompt: 未知命令不报错");
 }
 
+void test_agent_skill_locations() {
+  const char* saved_home = std::getenv("HOME");
+  const std::string saved_home_text = saved_home != nullptr ? saved_home : "";
+  TempDir home;
+  const auto repo = home.path / "repo";
+  write_file(home.path / ".agents" / "skills" / "global" / "SKILL.md",
+             "---\nname: global\ndescription: |\n  Global first line\n  Global second line\n---\nBody\n");
+  write_file(home.path / ".agents" / "skills" / "collection" / "nested" / "SKILL.md",
+             "---\nname: nested\ndescription: Nested\n---\nBody\n");
+  write_file(repo / ".agents" / "skills" / "shared" / "SKILL.md",
+             "---\nname: shared\ndescription: Root\n---\nBody\n");
+  write_file(repo / "pkg" / ".agents" / "skills" / "shared" / "SKILL.md",
+             "---\nname: shared\ndescription: Nested\n---\nBody\n");
+  write_file(repo / "other" / ".agents" / "skills" / "other" / "SKILL.md",
+             "---\nname: other\ndescription: Other\n---\nBody\n");
+  std::filesystem::create_directories(repo / ".git");
+  setenv("HOME", home.path.c_str(), 1);
+
+  pi::context::Resources resources;
+  pi::context::load_agent_skills(resources, repo / "pkg", true);
+  check(resources.skills.size() == 3, "agent skills: 全局 + 项目");
+  bool shared_nested = false;
+  bool block_description = false;
+  bool nested_collection = false;
+  for (const auto& skill : resources.skills) {
+    if (skill.name == "shared") {
+      shared_nested = skill.description == "Nested";
+    }
+    if (skill.name == "global") {
+      block_description = skill.description.find("Global first line\nGlobal second line") !=
+                          std::string::npos;
+    }
+    if (skill.name == "nested") {
+      nested_collection = true;
+    }
+    check(skill.name != "other", "agent skills: 不加载旁支目录");
+  }
+  check(shared_nested, "agent skills: 近端同名覆盖远端");
+  check(block_description, "agent skills: YAML 块描述");
+  check(nested_collection, "agent skills: 递归发现嵌套 skill");
+
+  pi::context::Resources user_only;
+  pi::context::load_agent_skills(user_only, repo / "pkg", false);
+  check(user_only.skills.size() == 2, "agent skills: 未信任时只加载用户级");
+  check(std::ranges::none_of(user_only.skills,
+                             [](const auto& skill) { return skill.name == "shared"; }),
+        "agent skills: 未信任时不加载项目级");
+
+  if (saved_home != nullptr) {
+    setenv("HOME", saved_home_text.c_str(), 1);
+  } else {
+    unsetenv("HOME");
+  }
+}
+
 void test_explicit_paths() {
   TempDir dir;
   write_file(dir.path / "extra" / "my-skill" / "SKILL.md",
@@ -234,6 +291,7 @@ int main() {
   test_resources();
   test_inherit_merge();
   test_mcp_prompt_expansion();
+  test_agent_skill_locations();
   test_explicit_paths();
 
   if (g_failures != 0) {

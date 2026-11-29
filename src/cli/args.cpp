@@ -198,10 +198,13 @@ ParseResult parse_args(int argc, char** argv) {
     }
     if (arg == "--allow-unsigned-plugin") {
       options.allow_unsigned_plugins = true;
+      continue;
     } else if (arg == "--allow-unsandboxed-native-plugins") {
       options.allow_unsandboxed_native_plugins = true;
+      continue;
     } else if (arg == "--plugin-debug") {
       options.plugin_debug = true;
+      continue;
     } else if (arg == "--no-plugins") {
       options.load_plugins = false;
       continue;

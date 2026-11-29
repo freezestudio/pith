@@ -34,7 +34,8 @@ struct TempDir {
   std::filesystem::path path;
 
   TempDir() {
-    path = std::filesystem::temp_directory_path() / ("pi-mcp-test-" + std::to_string(std::rand()));
+    path = std::filesystem::temp_directory_path() /
+           ("pi-mcp-test-" + std::to_string(::getpid()) + "-" + std::to_string(std::rand()));
     std::filesystem::create_directories(path);
   }
   ~TempDir() {

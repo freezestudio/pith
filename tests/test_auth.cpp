@@ -375,10 +375,41 @@ void test_anthropic_browser_login() {
         "auth: 浏览器登录换 token");
 }
 
+void test_auth_cli() {
+  TempDir dir;
+  const char* old_agent = std::getenv("PITH_AGENT_DIR");
+  const std::string saved_agent = old_agent == nullptr ? "" : old_agent;
+  const auto agent = dir.path / "agent";
+  const auto empty_agent = dir.path / "empty";
+  write_file(agent / "auth.json", R"json({"deepseek":{"type":"api_key","key":"cli-test-key"}})json");
+  setenv("PITH_AGENT_DIR", agent.c_str(), 1);
+
+  auto run = [](std::vector<std::string> args) {
+    std::vector<char*> argv;
+    for (auto& arg : args) {
+      argv.push_back(arg.data());
+    }
+    return pi::auth::run_auth_command(static_cast<int>(argv.size()), argv.data());
+  };
+  check(run({"auth", "check", "deepseek"}) == 0, "auth cli: 已配置 OK");
+  check(run({"auth", "check", "no-such-provider"}) == 1, "auth cli: MISSING 退出码");
+
+  // auth.json 缺失时指定 provider 不再提前返回 0，而是报告 MISSING。
+  setenv("PITH_AGENT_DIR", empty_agent.c_str(), 1);
+  check(run({"auth", "check", "deepseek"}) == 1, "auth cli: auth.json 缺失时 MISSING");
+
+  if (old_agent != nullptr) {
+    setenv("PITH_AGENT_DIR", saved_agent.c_str(), 1);
+  } else {
+    unsetenv("PITH_AGENT_DIR");
+  }
+}
+
 } // namespace
 
 int main() {
   test_resolve();
+  test_auth_cli();
   test_pkce();
   test_anthropic_login_start();
   test_callback_server();

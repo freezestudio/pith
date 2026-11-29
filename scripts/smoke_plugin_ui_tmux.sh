@@ -95,7 +95,7 @@ port="$(cat "$port_file")"
 
 cd "$root"
 tmux new-session -d -s "$session" -x 120 -y 40 \
-  "env PITH_AGENT_DIR='$agent' DEEPSEEK_API_KEY=test ./build/pith --mode tui --tui-mode regular --no-mcp --no-skills --no-context-files --thinking off --provider deepseek --model deepseek-flash --base-url http://127.0.0.1:$port --api openai"
+  "env PITH_AGENT_DIR='$agent' DEEPSEEK_API_KEY=test ./build/pith --mode tui --tui-mode regular --no-approve --no-mcp --no-skills --no-context-files --thinking off --provider deepseek --model deepseek-flash --base-url http://127.0.0.1:$port --api openai"
 
 for _ in $(seq 1 100); do
   tmux capture-pane -p -t "$session" | grep -q "Ctrl-D" && break

@@ -614,7 +614,10 @@ int run_doctor(bool json, bool strict) {
   int doctor_warnings = 0;
   int doctor_errors = 0;
   std::cout << format_plugin_doctor(discovery, trust, json, doctor_warnings, doctor_errors);
-  return strict && doctor_errors > 0 ? 1 : 0;
+  if (doctor_errors > 0) {
+    return 1;
+  }
+  return strict && doctor_warnings > 0 ? 1 : 0;
 }
 
 int run_plugin_command(int argc, char** argv) {

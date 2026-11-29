@@ -18,7 +18,7 @@ pi（https://pi.dev）核心功能的 C++ 移植版。可执行文件名为 `pit
 - [x] 上下文（默认 system prompt、AGENTS.md/CLAUDE.md、system/model/thinking 转录条目）
 - [x] 长会话（token 估算、自动/手动 compaction、溢出/长度恢复、provider 重试）
 - [x] 模型注册表（models.json、`--provider/--model/--models/--list-models`、TUI `/model` 与 Ctrl+P、RPC `set_model` 热切换、按单价统计成本与 cache 命中率、prompt cache + 空闲预热、`thinkingLevelMap`/`compat`/`!command`、从 pi 目录生成的内置模型目录）
-- [x] Skills 与 prompt templates（发现、system prompt、`/skill:name` 与模板展开）
+- [x] Skills 与 prompt templates（发现、system prompt、`/skill:name` 与模板展开；支持 `.pith` 与 Agent Skills 的 `~/.agents/skills`、项目 `.agents/skills`）
 - [x] MCP stdio / streamable HTTP（tools + resources + prompts，`mcp__server__tool` 与 `/mcp__server__prompt`；`pith mcp list/tools/resources/call/add/remove`；MCP 工具默认 deferred，由 `tool_search` 按需加载）
 - [x] 工具七件套（read/write/edit/bash/grep/find/ls，含单测与真实闭环；只读工具按批并行、edit 模糊匹配与 diff details、bash 流式输出）
 - [x] 工具白/黑名单（`--tools` / `--exclude-tools` / `--no-tools` / `--no-builtin-tools`）
@@ -74,7 +74,8 @@ ctest --test-dir build --output-on-failure
 # 可选：用本机真实 pi 会话做兼容性回归
 PITH_PI_SESSION_DIR=~/.pi/agent/sessions ./build/tests/test_session
 
-# 可选：真实 provider 回归（DeepSeek，消耗额度）
+# 可选：真实 provider 回归（DeepSeek，消耗额度）；Anthropic 子用例需要
+# ANTHROPIC_API_KEY（可用 PITH_LIVE_ANTHROPIC_MODEL 覆盖模型），否则自动跳过
 PITH_LIVE_TESTS=1 DEEPSEEK_API_KEY=... ./build/tests/test_provider
 PITH_LIVE_TESTS=1 DEEPSEEK_API_KEY=... ./build/tests/test_agent
 PITH_LIVE_TESTS=1 DEEPSEEK_API_KEY=... ./build/tests/test_tool

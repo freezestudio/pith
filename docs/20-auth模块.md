@@ -87,7 +87,8 @@ pith auth logout <provider>
     （测试或自建代理）。
 - 其他 provider：读取 `PITH_API_KEY` 或交互输入 API key。
 - `list` 只显示类型、来源与 valid/expired，不打印密钥。
-- `check` 会触发必要的刷新；显示 `OK (oauth)` / `MISSING`。
+- `check` 只检查 `auth.json`（会触发必要的刷新）；显示 `OK (oauth)` / `MISSING`，
+  任一缺失时退出码为 1。环境变量凭据可用 `pith doctor` 查看。
 
 ## 五、GitHub Copilot 运行时
 

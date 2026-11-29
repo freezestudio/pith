@@ -240,7 +240,13 @@ pith --model deepseek/deepseek-flash:high
   - `<name>/SKILL.md`
   - 或直接的 `*.md`
 - `<cwd>/.pith/skills/`（需要项目 trust）
+- Agent Skills 位置（与 pi 一致）：
+  - `~/.agents/skills/`（用户级，始终发现）
+  - 从 cwd 向上到仓库根的 `.agents/skills/`（需要项目 trust；离 cwd 更近的同名
+    skill 优先，仓库根之上的不加载）
 - `--skill <path>`（文件或目录，可重复）
+- 目录内递归发现含 `SKILL.md` 的子目录（跳过隐藏目录与 `node_modules`，最多 8 层）；
+  给定目录顶层的 `*.md` 仍可作为独立 skill 加载。
 
 frontmatter：
 
@@ -255,7 +261,9 @@ description: Extract text and tables from PDF files.
 ```
 
 - `name` 缺省用目录名/文件名；`description` 缺省取正文第一行。
-- 同名 skill 后加载的覆盖先加载的。
+- frontmatter 支持简单 `key: value`、引号值与 YAML 块标量（`|` / `>`）。
+- 同名 skill 后加载的覆盖先加载的；优先级大致为 `--skill` > 项目 `.pith` >
+  用户 `.pith` > 项目 `.agents` > 用户 `~/.agents`。
 - `--no-skills` / `-ns` 关闭发现。
 
 system prompt 增加 `<skills>` section，只包含 name/description/location，提示模型在任务

@@ -3,8 +3,11 @@
 #include <algorithm>
 #include <ranges>
 #include <cctype>
+#include <cstdlib>
 #include <fstream>
 #include <iterator>
+#include <limits>
+#include <set>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -43,35 +46,121 @@ std::string read_file(const std::filesystem::path& path) {
 
 ParsedMarkdown parse_markdown(std::string_view text) {
   ParsedMarkdown parsed;
-  std::string_view rest = text;
-  if (rest.starts_with("---\r\n") || rest.starts_with("---\n")) {
-    const std::size_t first_newline = rest.find('\n');
-    rest.remove_prefix(first_newline + 1);
-    while (!rest.empty()) {
-      const std::size_t newline = rest.find('\n');
-      const std::string_view line =
-          newline == std::string_view::npos ? rest : rest.substr(0, newline);
-      rest = newline == std::string_view::npos ? std::string_view{} : rest.substr(newline + 1);
-      const std::string trimmed = trim(line);
-      if (trimmed == "---") {
-        break;
+  if (!text.starts_with("---\r\n") && !text.starts_with("---\n")) {
+    parsed.body = std::string{text};
+    return parsed;
+  }
+
+  std::size_t pos = text.find('\n') + 1;
+  std::size_t body_pos = text.size();
+  while (pos < text.size()) {
+    const std::size_t newline = text.find('\n', pos);
+    const std::size_t next = newline == std::string_view::npos ? text.size() : newline + 1;
+    const std::string_view line = text.substr(pos, (newline == std::string_view::npos
+                                                         ? text.size()
+                                                         : newline) -
+                                                        pos);
+    const std::string trimmed = trim(line);
+    if (trimmed == "---") {
+      body_pos = next;
+      break;
+    }
+    if (trimmed.empty() || line.front() == ' ' || line.front() == '\t') {
+      pos = next;
+      continue;
+    }
+    const std::size_t colon = trimmed.find(':');
+    if (colon == std::string::npos) {
+      pos = next;
+      continue;
+    }
+    const std::string key = trim(std::string_view{trimmed}.substr(0, colon));
+    std::string value = trim(std::string_view{trimmed}.substr(colon + 1));
+
+    // YAML block scalar（`description: |` / `>`）：收集后续缩进行。
+    // Agent Skills 的 SKILL.md 常用该写法，简单按行解析会得到 "|"。
+    const bool block_scalar = [&value] {
+      if (value.empty() || (value.front() != '|' && value.front() != '>')) {
+        return false;
       }
-      const std::size_t colon = trimmed.find(':');
-      if (colon == std::string::npos) {
-        continue;
+      for (std::size_t i = 1; i < value.size(); ++i) {
+        const char ch = value[i];
+        if ((ch < '0' || ch > '9') && ch != '+' && ch != '-') {
+          return false;
+        }
       }
-      std::string key = trim(std::string_view{trimmed}.substr(0, colon));
-      std::string value = trim(std::string_view{trimmed}.substr(colon + 1));
+      return true;
+    }();
+    if (block_scalar) {
+      const char style = value.front();
+      std::vector<std::string_view> block_lines;
+      std::size_t min_indent = std::numeric_limits<std::size_t>::max();
+      std::size_t block_pos = next;
+      while (block_pos < text.size()) {
+        const std::size_t line_end = text.find('\n', block_pos);
+        const std::size_t line_next =
+            line_end == std::string_view::npos ? text.size() : line_end + 1;
+        const std::string_view block_line =
+            text.substr(block_pos, (line_end == std::string_view::npos ? text.size() : line_end) -
+                                       block_pos);
+        if (trim(block_line) == "---") {
+          break;
+        }
+        if (!block_line.empty() && block_line.front() != ' ' && block_line.front() != '\t') {
+          break;
+        }
+        block_lines.push_back(block_line);
+        if (!trim(block_line).empty()) {
+          std::size_t indent = 0;
+          while (indent < block_line.size() &&
+                 (block_line[indent] == ' ' || block_line[indent] == '\t')) {
+            ++indent;
+          }
+          min_indent = std::min(min_indent, indent);
+        }
+        block_pos = line_next;
+      }
+      if (min_indent == std::numeric_limits<std::size_t>::max()) {
+        min_indent = 0;
+      }
+      value.clear();
+      for (const std::string_view block_line : block_lines) {
+        std::size_t cut = 0;
+        while (cut < block_line.size() && cut < min_indent &&
+               (block_line[cut] == ' ' || block_line[cut] == '\t')) {
+          ++cut;
+        }
+        const std::string_view content = block_line.substr(cut);
+        if (style == '|') {
+          if (!value.empty()) {
+            value.push_back('\n');
+          }
+          value += content;
+        } else if (trim(content).empty()) {
+          if (!value.empty() && value.back() != '\n') {
+            value.push_back('\n');
+          }
+        } else {
+          if (!value.empty() && value.back() != '\n') {
+            value.push_back(' ');
+          }
+          value += content;
+        }
+      }
+      value = trim(value);
+      pos = block_pos;
+    } else {
       if (value.size() >= 2 && ((value.front() == '"' && value.back() == '"') ||
                                 (value.front() == '\'' && value.back() == '\''))) {
         value = value.substr(1, value.size() - 2);
       }
-      if (!key.empty()) {
-        parsed.fields[key] = std::move(value);
-      }
+      pos = next;
+    }
+    if (!key.empty()) {
+      parsed.fields[key] = std::move(value);
     }
   }
-  parsed.body = std::string{rest};
+  parsed.body = std::string{text.substr(body_pos)};
   return parsed;
 }
 
@@ -129,6 +218,49 @@ void add_skill(Resources& resources, const std::filesystem::path& file) {
   resources.skills.push_back(std::move(skill));
 }
 
+bool skipped_skill_dir(std::string_view name) {
+  return name.empty() || name.front() == '.' || name == "node_modules";
+}
+
+void load_skill_tree(Resources& resources, const std::filesystem::path& dir, int depth,
+                     std::set<std::filesystem::path>& visited) {
+  if (depth > 8) {
+    return;
+  }
+  std::error_code ec;
+  auto canonical = std::filesystem::weakly_canonical(dir, ec);
+  if (ec) {
+    ec.clear();
+    canonical = std::filesystem::absolute(dir, ec);
+  }
+  if (ec) {
+    canonical = dir;
+  }
+  if (!visited.insert(canonical).second) {
+    return; // 符号链接环 / 重复目录
+  }
+  if (std::filesystem::is_regular_file(dir / "SKILL.md", ec)) {
+    add_skill(resources, dir / "SKILL.md");
+    return;
+  }
+  std::vector<std::filesystem::path> dirs;
+  for (std::filesystem::directory_iterator it(
+           dir, std::filesystem::directory_options::skip_permission_denied, ec);
+       !ec && it != std::filesystem::directory_iterator(); it.increment(ec)) {
+    if (skipped_skill_dir(it->path().filename().native())) {
+      continue;
+    }
+    std::error_code entry_ec;
+    if (it->is_directory(entry_ec)) {
+      dirs.push_back(it->path());
+    }
+  }
+  std::ranges::sort(dirs);
+  for (const auto& child : dirs) {
+    load_skill_tree(resources, child, depth + 1, visited);
+  }
+}
+
 void load_skill_path(Resources& resources, const std::filesystem::path& path) {
   std::error_code ec;
   if (std::filesystem::is_regular_file(path, ec)) {
@@ -143,16 +275,18 @@ void load_skill_path(Resources& resources, const std::filesystem::path& path) {
     return;
   }
   std::vector<std::filesystem::path> entries;
-  for (const auto& entry : std::filesystem::directory_iterator(path, ec)) {
+  for (const auto& entry : std::filesystem::directory_iterator(
+           path, std::filesystem::directory_options::skip_permission_denied, ec)) {
+    if (skipped_skill_dir(entry.path().filename().native())) {
+      continue;
+    }
     entries.push_back(entry.path());
   }
   std::ranges::sort(entries);
+  std::set<std::filesystem::path> visited;
   for (const auto& entry : entries) {
     if (std::filesystem::is_directory(entry, ec)) {
-      const auto file = entry / "SKILL.md";
-      if (std::filesystem::is_regular_file(file, ec)) {
-        add_skill(resources, file);
-      }
+      load_skill_tree(resources, entry, 1, visited);
     } else if (entry.extension() == ".md") {
       add_skill(resources, entry);
     }
@@ -311,7 +445,53 @@ std::string substitute(std::string_view body, const std::vector<std::string>& ar
   return out;
 }
 
+std::filesystem::path normalized_path(const std::filesystem::path& path) {
+  std::error_code ec;
+  auto absolute = std::filesystem::absolute(path, ec);
+  if (ec) {
+    absolute = path;
+  }
+  return absolute.lexically_normal();
+}
+
 } // namespace
+
+void load_agent_skills(Resources& resources, const std::filesystem::path& cwd,
+                       bool include_project) {
+  std::filesystem::path home;
+  if (const char* env = std::getenv("HOME"); env != nullptr && *env != '\0') {
+    home = normalized_path(env);
+    load_skill_path(resources, home / ".agents" / "skills");
+  }
+  if (!include_project || cwd.empty()) {
+    return;
+  }
+
+  // 与 pi 一致：从 cwd 向上收集到仓库根；先加载远端，再加载近端，
+  // add_skill 的后写覆盖规则让离 cwd 更近的同名 skill 胜出。
+  std::vector<std::filesystem::path> dirs;
+  std::error_code ec;
+  std::filesystem::path dir = normalized_path(cwd);
+  while (!dir.empty()) {
+    if (dir != home) {
+      dirs.push_back(dir);
+    }
+    if (std::filesystem::exists(dir / ".git", ec)) {
+      break;
+    }
+    if (dir == home) {
+      break;
+    }
+    const auto parent = dir.parent_path();
+    if (parent == dir) {
+      break;
+    }
+    dir = parent;
+  }
+  for (auto it = dirs.rbegin(); it != dirs.rend(); ++it) {
+    load_skill_path(resources, *it / ".agents" / "skills");
+  }
+}
 
 Resources load_resources(const std::filesystem::path& agent_dir,
                          const std::filesystem::path& project_dir,

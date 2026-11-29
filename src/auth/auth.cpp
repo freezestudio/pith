@@ -217,8 +217,9 @@ int run_auth_command(int argc, char** argv) {
   Json auth;
   const bool exists = read_auth(path, auth);
   if (!exists && command != "login") {
-    std::cout << "auth.json 不存在或为空: " << path.native() << '\n';
-    if (command == "list" || command == "check") {
+    // check 指定了 provider 时仍要继续，输出 MISSING 而不是直接返回 0。
+    if (command == "list" || (command == "check" && argc < 3)) {
+      std::cout << "auth.json 不存在或为空: " << path.native() << '\n';
       return 0;
     }
   }
@@ -257,6 +258,7 @@ int run_auth_command(int argc, char** argv) {
         providers.push_back(it.key());
       }
     }
+    bool missing = false;
     for (const auto& provider : providers) {
       const auto credential = resolve_auth_credential(agent_dir, provider);
       std::cout << provider << ": " << (credential ? "OK" : "MISSING");
@@ -264,8 +266,11 @@ int run_auth_command(int argc, char** argv) {
         std::cout << " (oauth)";
       }
       std::cout << '\n';
+      if (!credential) {
+        missing = true;
+      }
     }
-    return 0;
+    return missing ? 1 : 0;
   }
 
   if (command == "refresh") {

@@ -64,6 +64,12 @@ struct Resources {
                                        bool load_skills, bool load_templates,
                                        bool load_project = true);
 
+// 加载 Agent Skills 规范位置：~/.agents/skills（始终）与 cwd 祖先目录中的
+// .agents/skills（include_project=true 时，向上到仓库根为止）。项目级同名
+// skill 覆盖用户级；HOME 自身不视为项目目录。
+void load_agent_skills(Resources& resources, const std::filesystem::path& cwd,
+                       bool include_project);
+
 // 低优先级只读资源合并：primary 已有的 name 不覆盖。
 void merge_resources(Resources& primary, const Resources& fallback);
 

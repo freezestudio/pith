@@ -764,6 +764,13 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
         options.load_prompt_templates, runtime.project_trusted);
     context::merge_resources(runtime.resources, inherited);
   }
+  if (options.load_skills) {
+    // Agent Skills 规范位置（~/.agents/skills 与项目祖先 .agents/skills）优先级
+    // 低于 pith 的 agent_dir/skills、项目 .pith/skills 与显式 --skill。
+    context::Resources agent_skills;
+    context::load_agent_skills(agent_skills, runtime.cwd, runtime.project_trusted);
+    context::merge_resources(runtime.resources, agent_skills);
+  }
   for (const auto& warning : runtime.resources.warnings) {
     std::fprintf(stderr, "pith: %s\n", warning.c_str());
   }

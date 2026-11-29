@@ -59,8 +59,8 @@ pith auth / mcp / migrate / plugin
 pith <command> --help              # 每个子命令都支持 --help / -h
 ```
 
-`pith doctor` 只做本地检查，不发起网络请求、不修改文件；`--strict` 在有 error
-时退出码为 1，适合 CI/启动前自检。
+`pith doctor` 只做本地检查，不发起网络请求、不修改文件；有 error 时始终退出
+码 1，`--strict` 再把 warning 也视为失败，适合 CI/启动前自检。
 
 ## 二、选项
 

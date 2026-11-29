@@ -326,8 +326,10 @@ DoctorReport collect_doctor(const std::filesystem::path& cwd,
 
   warnings.clear();
   report.begin("resources");
-  const auto resources =
-      context::load_resources(agent_dir, project_dir, {}, {}, true, true, trusted);
+  auto resources = context::load_resources(agent_dir, project_dir, {}, {}, true, true, trusted);
+  context::Resources agent_skills;
+  context::load_agent_skills(agent_skills, cwd, trusted);
+  context::merge_resources(resources, agent_skills);
   for (const auto& warning : resources.warnings) {
     report.warn("资源: " + warning);
   }
@@ -507,7 +509,10 @@ int run_doctor_command(int argc, char** argv) {
     }
     std::fputs(report.text.c_str(), stdout);
   }
-  return strict && report.errors > 0 ? 1 : 0;
+  if (report.errors > 0) {
+    return 1;
+  }
+  return strict && report.warnings > 0 ? 1 : 0;
 }
 
 } // namespace pi::cli

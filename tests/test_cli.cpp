@@ -104,6 +104,13 @@ void test_basic_args() {
   check(parse({"--plugin", "/tmp/p", "hi"}).options.plugin_paths.size() == 1,
         "args: --plugin");
   check(!parse({"--no-plugins", "hi"}).options.load_plugins, "args: --no-plugins");
+  check(parse({"--allow-unsigned-plugin", "hi"}).options.allow_unsigned_plugins,
+        "args: --allow-unsigned-plugin");
+  check(parse({"--allow-unsandboxed-native-plugins", "hi"}).options.allow_unsandboxed_native_plugins,
+        "args: --allow-unsandboxed-native-plugins");
+  check(parse({"--plugin-debug", "hi"}).options.plugin_debug, "args: --plugin-debug");
+  check(parse({"--allow-unsigned-plugin", "hi"}).error.empty(),
+        "args: 插件安全选项不再被误判为未知选项");
 
   result = parse({"--system-prompt", "base", "--append-system-prompt", "one",
                   "--append-system-prompt", "two"});
@@ -349,6 +356,8 @@ void test_tool_filter() {
   filter.no_builtin_tools = true;
   check(!filter.allowed("read") && filter.allowed("mcp__x__y"), "filter: no-builtin-tools");
   check(filter.allowed("tool_search"), "filter: no-builtin 保留 tool_search");
+  check(filter.allowed("list_mcp_resources"), "filter: no-builtin 保留 MCP 资源工具");
+  check(filter.allowed("fake_echo"), "filter: no-builtin 保留插件/扩展工具");
 
   filter = ToolFilter{};
   filter.allow = {"read", "grep"};
@@ -584,6 +593,26 @@ void test_doctor() {
   check(pi::cli::run_doctor_command(static_cast<int>(doctor_argv.size()),
                                     doctor_argv.data()) == 1,
         "doctor: strict 退出码");
+
+  // error 不带 --strict 也应失败；warning 只在 --strict 下失败。
+  std::vector<char*> plain_argv{doctor_argv[0]};
+  check(pi::cli::run_doctor_command(1, plain_argv.data()) == 1,
+        "doctor: error 默认退出码");
+
+  std::filesystem::remove_all(native.parent_path());
+  const auto process_plugin = agent / "plugins" / "process-demo" / "pith-plugin.json";
+  std::filesystem::create_directories(process_plugin.parent_path());
+  {
+    std::ofstream out(process_plugin, std::ios::binary);
+    out << R"({"name":"process-demo","version":"1.0.0","apiVersion":1,"command":"/bin/true"})";
+  }
+  report = pi::cli::collect_doctor(dir.path, agent);
+  check(report.errors == 0 && report.warnings >= 1, "doctor: 未签名进程插件仅 warning");
+  check(pi::cli::run_doctor_command(1, plain_argv.data()) == 0,
+        "doctor: warning 默认不失败");
+  check(pi::cli::run_doctor_command(static_cast<int>(doctor_argv.size()),
+                                    doctor_argv.data()) == 1,
+        "doctor: warning 在 strict 下失败");
 
   // --fix：创建缺失目录，重复执行无动作。
   TempDir fix_dir;

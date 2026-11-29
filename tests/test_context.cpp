@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -363,6 +364,30 @@ void test_settings_and_trust() {
   std::filesystem::create_directories(project / ".agents" / "skills" / "demo");
   check(pi::context::project_has_local_resources(project, project / ".pith"),
         "trust: .agents/skills 触发");
+  std::filesystem::remove_all(project / ".agents");
+
+  // HOME 下的 .agents/skills 是用户级全局技能，不应让家目录下所有仓库都弹出
+  // 项目 trust 提示。这里用临时 HOME 模拟，避免依赖本机真实目录。
+  const char* saved_home = std::getenv("HOME");
+  const std::string saved_home_text = saved_home != nullptr ? saved_home : "";
+  TempDir fake_home;
+  std::filesystem::create_directories(fake_home.path / ".agents" / "skills" / "global");
+  const auto repo = fake_home.path / "repo";
+  std::filesystem::create_directories(repo / ".git");
+  setenv("HOME", fake_home.path.c_str(), 1);
+  check(!pi::context::project_has_local_resources(repo, repo / ".pith"),
+        "trust: HOME/.agents/skills 不算项目资源");
+  std::filesystem::create_directories(repo / "pkg" / ".agents" / "skills" / "local");
+  check(pi::context::project_has_local_resources(repo / "pkg", repo / "pkg" / ".pith"),
+        "trust: 仓库内祖先 .agents/skills 触发");
+  std::filesystem::create_directories(fake_home.path / "outside" / ".agents" / "skills" / "x");
+  check(!pi::context::project_has_local_resources(repo, repo / ".pith"),
+        "trust: 仓库根之上的 .agents/skills 不触发");
+  if (saved_home != nullptr) {
+    setenv("HOME", saved_home_text.c_str(), 1);
+  } else {
+    unsetenv("HOME");
+  }
 }
 
 int main() {

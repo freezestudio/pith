@@ -1792,7 +1792,7 @@ void test_parallel_before_hook_denial() {
   }
 }
 
-void test_live_agent() {
+void test_live_agent() try {
   const char* key = std::getenv("DEEPSEEK_API_KEY");
   const char* enabled = std::getenv("PITH_LIVE_TESTS");
   if (key == nullptr || *key == '\0' || enabled == nullptr || std::string_view{enabled} != "1") {
@@ -1835,14 +1835,25 @@ void test_live_agent() {
                 result.turns, branch.empty() ? "-" : branch.back()->message().text().c_str());
   }
 
-  // Anthropic 兼容端点：thinking + 工具闭环
-  {
+  // Anthropic 兼容端点：thinking + 工具闭环。DeepSeek key 不能用于 Anthropic，
+  // 未单独提供 ANTHROPIC_API_KEY 时跳过，避免 404 让整个测试进程异常退出。
+  if (const char* anthropic_key = std::getenv("ANTHROPIC_API_KEY");
+      anthropic_key != nullptr && *anthropic_key != '\0') {
+    pi::provider::Config anthropic_config = config;
+    anthropic_config.api_key = anthropic_key;
+    if (const char* model = std::getenv("PITH_LIVE_ANTHROPIC_MODEL");
+        model != nullptr && *model != '\0') {
+      anthropic_config.model = model;
+    } else {
+      anthropic_config.model = "claude-sonnet-4-5-20250929";
+    }
+
     TempDir dir;
     auto session = pi::session::Session::create(dir.path / "live-anthropic.jsonl", "/tmp");
     ToolRegistry tools;
     tools.add(std::make_shared<WeatherTool>());
 
-    auto provider = pi::provider::make_anthropic_provider(config);
+    auto provider = pi::provider::make_anthropic_provider(anthropic_config);
     AgentOptions options;
     options.system = "必须调用 get_weather 工具回答天气问题，不要直接编造。";
     options.thinking = true;
@@ -1870,7 +1881,12 @@ void test_live_agent() {
     const auto branch = session.active_branch();
     std::printf("live agent anthropic（%d 轮）：%s\n", result.turns,
                 branch.empty() ? "-" : branch.back()->message().text().c_str());
+  } else {
+    std::printf("SKIP: 未设置 ANTHROPIC_API_KEY，跳过 Anthropic 真实 agent 测试\n");
   }
+} catch (const std::exception& error) {
+  std::fprintf(stderr, "live agent: 真实 API 测试异常: %s\n", error.what());
+  check(false, "live agent: 真实 API 调用未抛未捕获异常");
 }
 
 } // namespace
