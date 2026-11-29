@@ -61,7 +61,10 @@ void App::submit() {
   }
   std::string text = editor_.take();
   pickers_.completion = CompletionState{};
-  transcript_.scroll_offset() = 0;
+  {
+    std::lock_guard lock(io_);
+    transcript_.scroll_offset() = 0;
+  }
   const std::string command = trim_copy(text);
   if (command == "/exit" || command == "/quit") {
     quit_ = true;
@@ -83,13 +86,20 @@ void App::submit() {
     echoed.push_back('\n');
     echo_start = newline + 1;
   }
-  const std::size_t prompt_line = fullscreen_ ? transcript_.lines().size() : 0;
+  std::size_t prompt_line = 0;
+  if (fullscreen_) {
+    std::lock_guard lock(io_);
+    prompt_line = transcript_.lines().size();
+  }
   emit_line(echoed);
   if (fullscreen_) {
+    std::lock_guard lock(io_);
     transcript_.prompt_lines().push_back(prompt_line);
     if (transcript_.prompt_lines().size() > 500) {
-      transcript_.prompt_lines().erase(transcript_.prompt_lines().begin(),
-                          transcript_.prompt_lines().begin() + static_cast<std::ptrdiff_t>(transcript_.prompt_lines().size() - 500));
+      transcript_.prompt_lines().erase(
+          transcript_.prompt_lines().begin(),
+          transcript_.prompt_lines().begin() +
+              static_cast<std::ptrdiff_t>(transcript_.prompt_lines().size() - 500));
     }
   }
   for (const auto& image : pending_images_) {
@@ -125,16 +135,16 @@ void App::submit() {
       }
       FullscreenImage block;
       block.height = 10;
-      block.id = transcript_.next_image_id()++;
       block.base64 = data;
       {
         std::lock_guard lock(io_);
+        block.id = transcript_.next_image_id()++;
         block.start_line = transcript_.lines().size();
         for (std::size_t row = 0; row < block.height; ++row) {
           transcript_.lines().emplace_back();
         }
+        transcript_.images().push_back(std::move(block));
       }
-      transcript_.images().push_back(std::move(block));
     }
     render_fullscreen();
   }

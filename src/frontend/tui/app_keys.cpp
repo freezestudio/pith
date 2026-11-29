@@ -529,12 +529,18 @@ void App::handle_idle_key(const Key& key) {
     }
   } else if (match("tui.altScreen.top")) {
     if (fullscreen_) {
-      transcript_.scroll_offset() = transcript_.lines().size();
+      {
+        std::lock_guard lock(io_);
+        transcript_.scroll_offset() = transcript_.lines().size();
+      }
       render_fullscreen();
     }
   } else if (match("tui.altScreen.bottom")) {
     if (fullscreen_) {
-      transcript_.scroll_offset() = 0;
+      {
+        std::lock_guard lock(io_);
+        transcript_.scroll_offset() = 0;
+      }
       render_fullscreen();
     }
   } else if (match("tui.altScreen.lineUp")) {
@@ -814,12 +820,18 @@ void App::handle_steering_key(const Key& key) {
     }
   } else if (match("tui.altScreen.top")) {
     if (fullscreen_) {
-      transcript_.scroll_offset() = transcript_.lines().size();
+      {
+        std::lock_guard lock(io_);
+        transcript_.scroll_offset() = transcript_.lines().size();
+      }
       render_fullscreen();
     }
   } else if (match("tui.altScreen.bottom")) {
     if (fullscreen_) {
-      transcript_.scroll_offset() = 0;
+      {
+        std::lock_guard lock(io_);
+        transcript_.scroll_offset() = 0;
+      }
       render_fullscreen();
     }
   } else if (match("tui.altScreen.lineUp")) {

@@ -237,6 +237,7 @@ void App::open_external_editor() {
 }
 
 void App::apply_tool_expansion(bool expanded) {
+  std::lock_guard lock(io_);
   std::size_t delta = 0;
   bool changed = false;
   for (std::size_t index = 0; index < tool_view_.blocks().size(); ++index) {
@@ -318,6 +319,7 @@ std::vector<std::string> App::tool_block_lines(std::size_t index, bool expanded)
 
 
 bool App::toggle_tool_block_at(std::size_t line) {
+  std::lock_guard lock(io_);
   const std::size_t index = find_tool_block_at(tool_view_.blocks(), line);
   if (index == static_cast<std::size_t>(-1)) {
     return false;
@@ -382,7 +384,9 @@ bool App::toggle_tool_block_at(std::size_t line) {
     return true;
 }
 
-void App::toggle_tool_output() {  if (!tool_view_.last().valid && tool_view_.blocks().empty()) {
+void App::toggle_tool_output() {
+  std::lock_guard lock(io_);
+  if (!tool_view_.last().valid && tool_view_.blocks().empty()) {
     emit_line(paint("\u00b7 没有可展开的工具输出", c_dim()));
     ensure_blank_line();
     return;
@@ -454,6 +458,7 @@ void App::toggle_tool_output() {  if (!tool_view_.last().valid && tool_view_.blo
 }
 
 std::string App::selected_text() const {
+  std::lock_guard lock(io_);
   if (!selection_.active) {
     return {};
   }
@@ -482,6 +487,7 @@ std::string App::selected_text() const {
 }
 
 void App::copy_selection() {
+  std::lock_guard lock(io_);
   const std::string text = selected_text();
   selection_ = Selection{};
   if (text.empty()) {
@@ -504,6 +510,7 @@ void App::copy_selection() {
 }
 
 void App::handle_mouse(const MouseEvent& event) {
+  std::lock_guard lock(io_);
   if (!fullscreen_) {
     return;
   }
@@ -661,6 +668,7 @@ void App::handle_mouse(const MouseEvent& event) {
 }
 
 void App::open_search(std::string initial) {
+  std::lock_guard lock(io_);
   if (!fullscreen_) {
     emit_line(
         paint("transcript 搜索仅支持 fullscreen 模式（regular 请用终端回滚搜索）", c_warning()));
@@ -681,11 +689,13 @@ void App::open_search(std::string initial) {
 }
 
 void App::close_search() {
+  std::lock_guard lock(io_);
   search_ = SearchState{};
   render_fullscreen();
 }
 
 void App::update_search() {
+  std::lock_guard lock(io_);
   search_.matches = search_transcript(transcript_.lines(), search_.query);
   if (search_.matches.empty()) {
     search_.selected = 0;
@@ -695,6 +705,7 @@ void App::update_search() {
 }
 
 void App::jump_to_search() {
+  std::lock_guard lock(io_);
   if (search_.matches.empty()) {
     transcript_.scroll_offset() = 0;
     return;
@@ -712,6 +723,7 @@ void App::jump_to_search() {
 }
 
 void App::move_search(int delta) {
+  std::lock_guard lock(io_);
   if (search_.matches.empty()) {
     return;
   }
@@ -727,6 +739,7 @@ void App::move_search(int delta) {
 }
 
 void App::handle_search_key(const Key& key) {
+  std::lock_guard lock(io_);
   if (key.kind == Key::Kind::Char) {
     search_.query += key.text;
     search_.selected = 0;

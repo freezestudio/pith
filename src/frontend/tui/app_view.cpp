@@ -521,6 +521,7 @@ void App::draw_footer() {
 }
 
 void App::append_fullscreen(std::string_view text) {
+  std::lock_guard lock(io_);
   transcript_.append(text, kMaxTranscriptLines, tool_stream_start_line_);
   at_line_start_ = transcript_.pending().empty();
 }
@@ -529,12 +530,17 @@ void App::scroll_fullscreen(int lines) {
   if (!fullscreen_) {
     return;
   }
+  std::lock_guard lock(io_);
   transcript_.scroll(lines);
 }
 
-void App::adjust_prompt_lines(std::size_t erased) { transcript_.adjust_prompt_lines(erased); }
+void App::adjust_prompt_lines(std::size_t erased) {
+  std::lock_guard lock(io_);
+  transcript_.adjust_prompt_lines(erased);
+}
 
 void App::jump_prompt(int direction) {
+  std::lock_guard lock(io_);
   if (!fullscreen_ || transcript_.prompt_lines().empty()) {
     emit_line(paint("\u00b7 没有用户消息可跳转", c_dim()));
     ensure_blank_line();

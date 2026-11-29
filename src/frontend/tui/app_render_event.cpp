@@ -43,6 +43,9 @@ namespace pi::tui {
 using namespace detail;
 
 void App::render_event(const agent::AgentEvent& event) {
+  // 事件在 agent worker 线程到达；transcript_/tool_view_ 同时会被主线程
+  // 的点击、滚动与整帧渲染读取，统一由 io_ 串行化。
+  std::lock_guard lock(io_);
   using Kind = agent::AgentEvent::Kind;
 
   switch (event.kind) {

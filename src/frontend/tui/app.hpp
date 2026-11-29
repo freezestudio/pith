@@ -219,7 +219,10 @@ private:
   std::vector<std::string> file_index_;
   bool file_index_ready_ = false;
 
-  std::mutex io_;
+  // 保护 stdout 与 TUI 渲染模型（transcript_/tool_view_/search_）。
+  // 渲染事件在 worker 线程、点击/滚动在主线程，统一用这把递归锁串行化；
+  // 递归是因为 emit_* 内部会再取锁并可能触发 render_fullscreen。
+  mutable std::recursive_mutex io_;
   bool color_ = true;
   bool at_line_start_ = true;
   bool footer_drawn_ = false;
