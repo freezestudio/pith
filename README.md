@@ -5,7 +5,7 @@ pi（https://pi.dev）核心功能的 C++ 移植版。可执行文件名为 `pit
 
 ## 状态
 
-主干已可构建、测试与发布（当前 `0.1.12`，29 个 CTest），已实现：
+主干已可构建、测试与发布（当前 `0.1.13`，29 个 CTest），已实现：
 
 - [x] CMake + C++26 + stdexec（锁 commit）
 - [x] stdexec 薄封装（线程池 / sender / parallel_map）
@@ -113,7 +113,7 @@ PICPP_STDEXEC_DIR=/path/to/stdexec ./scripts/release.sh
 ./scripts/install.sh --uninstall
 ```
 
-变更记录见 `CHANGELOG.md`（当前 `0.1.12`）。打 tag 触发 Gitea Actions 发布
+变更记录见 `CHANGELOG.md`（当前 `0.1.13`）。打 tag 触发 Gitea Actions 发布
 （`.gitea/workflows/release.yml`，使用 annotated tag 说明作为 Release notes）：
 
 ```bash

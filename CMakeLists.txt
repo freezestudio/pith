@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.28)
 
 project(pith
-  VERSION 0.1.12
+  VERSION 0.1.13
   DESCRIPTION "C++ port of the pi agent harness"
   LANGUAGES CXX)
 
