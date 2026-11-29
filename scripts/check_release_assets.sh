@@ -3,6 +3,7 @@
 #
 # 用法：
 #   ./scripts/check_release_assets.sh <asset-dir> <version> [--key <public-key>]
+#                                      [--verifier <pith-binary>]
 #
 # 例：
 #   ./scripts/check_release_assets.sh dist 0.1.12 \
@@ -10,14 +11,20 @@
 
 set -euo pipefail
 
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 dir="${1:?用法: check_release_assets.sh <asset-dir> <version> [--key <public-key>]}"
 version="${2:?缺少 version}"
 key=""
+verifier=""
 shift 2
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --key)
       key="${2:?--key 需要公钥路径}"
+      shift 2
+      ;;
+    --verifier)
+      verifier="${2:?--verifier 需要可执行的 pith}"
       shift 2
       ;;
     *)
@@ -75,7 +82,28 @@ for package in "${packages[@]}"; do
   if [[ -z "$bin" ]]; then
     echo "FAIL: 包内没有 pith 可执行文件" >&2
     fail=1
-  else
+  fi
+
+  base="${package%.tar.gz}"
+  info="$base.build-info.json"
+  pkg_os=""
+  pkg_arch=""
+  if [[ -f "$info" ]]; then
+    read -r pkg_os pkg_arch < <(python3 - "$info" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1], encoding="utf-8"))
+print(d.get("os", ""), d.get("arch", ""))
+PY
+)
+  fi
+  host_os="$(uname -s | tr '[:upper:]' '[:lower:]')"
+  host_arch="$(uname -m)"
+  runnable=false
+  if [[ -n "$pkg_os" && "$pkg_os" == "$host_os" && "$pkg_arch" == "$host_arch" ]]; then
+    runnable=true
+  fi
+
+  if [[ -n "$bin" && "$runnable" == true ]]; then
     out="$("$bin" --version)"
     if [[ "$out" != *"$version"* ]]; then
       echo "FAIL: pith --version 输出 '$out'，期望包含 $version" >&2
@@ -85,10 +113,10 @@ for package in "${packages[@]}"; do
       echo "FAIL: pith --selftest 失败" >&2
       fail=1
     }
+  elif [[ -n "$bin" ]]; then
+    echo "note: 跳过目标平台执行（包 ${pkg_os}-${pkg_arch}，本机 ${host_os}-${host_arch}）"
   fi
 
-  base="${package%.tar.gz}"
-  info="$base.build-info.json"
   if [[ ! -f "$info" ]]; then
     echo "FAIL: 缺少 $(basename "$info")" >&2
     fail=1
@@ -127,11 +155,21 @@ PY
     if [[ ! -f "$sig" ]]; then
       echo "FAIL: 缺少 $(basename "$sig")" >&2
       fail=1
-    elif [[ -z "$bin" ]]; then
-      echo "FAIL: 无法验签（包内没有 pith）" >&2
-      fail=1
     else
-      check "$bin" verify "$package" --sig "$sig" --key "$key"
+      verify_bin="$verifier"
+      if [[ -z "$verify_bin" ]]; then
+        if [[ "$runnable" == true && -n "$bin" ]]; then
+          verify_bin="$bin"
+        elif [[ -x "$root/build/pith" ]]; then
+          verify_bin="$root/build/pith"
+        fi
+      fi
+      if [[ -z "$verify_bin" ]]; then
+        echo "FAIL: 无法验签（缺少 --verifier 或可执行的本机 pith）" >&2
+        fail=1
+      else
+        check "$verify_bin" verify "$package" --sig "$sig" --key "$key"
+      fi
     fi
   elif [[ ! -f "$sig" ]]; then
     echo "note: 未提供 --key，跳过签名校验（未签名本地包）"

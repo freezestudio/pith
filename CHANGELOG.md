@@ -116,6 +116,9 @@
   → `libstdc++`，不再在 macOS 上误标 `libstdc++`。
 - 新增 `check_release_assets.sh`：一键校验 tar.gz/sha256/build-info/SBOM
   与可选 Ed25519 签名；docs/34 的发布后验证改为优先使用该脚本。
+- `release_ops.sh` 新增 `status`/`assets`/`download`，可在登录态下查看
+  workflow、列出并下载 Release 资产；`check_release_assets.sh` 支持跨平台包
+  （目标平台不匹配时跳过执行，用本机 `pith` 验签）。
 
 ### 其他
 

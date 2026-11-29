@@ -3,6 +3,9 @@
 #
 # 用法：
 #   scripts/release_ops.sh list
+#   scripts/release_ops.sh status [tag]
+#   scripts/release_ops.sh assets <tag>
+#   scripts/release_ops.sh download <tag> [dir]
 #   scripts/release_ops.sh upload <tag> <dir> [--replace] [--dry-run]
 #   scripts/release_ops.sh delete <tag> [--purge-tag] [--yes]
 #   scripts/release_ops.sh rebuild <tag> [--dry-run]
@@ -93,6 +96,59 @@ for r in releases:
     print("%-16s assets=%-2d draft=%s  %s" % (
         r["tag_name"], len(assets), r.get("draft"), r.get("html_url", "")))
 '
+    ;;
+
+  status)
+    tag="${2:-}"
+    api "$api_base/actions/tasks?limit=50" | python3 -c '
+import json, sys
+tag = sys.argv[1] if len(sys.argv) > 1 else ""
+runs = json.load(sys.stdin).get("workflow_runs", [])
+for run in runs:
+    branch = run.get("head_branch") or ""
+    if tag and branch != tag:
+        continue
+    print("%-10s %-10s %-12s %s" % (
+        run.get("id"), run.get("status", "?"),
+        run.get("conclusion") or "-", branch))
+' "$tag"
+    ;;
+
+  assets)
+    tag="${2:-}"
+    if [[ -z "$tag" ]]; then
+      usage
+      exit 2
+    fi
+    id="$(release_id "$tag")"
+    api "$api_base/releases/$id/assets" | python3 -c '
+import json, sys
+for a in json.load(sys.stdin):
+    print("%-52s %10d bytes  %s" % (
+        a.get("name", ""), a.get("size", 0),
+        a.get("browser_download_url", "")))
+'
+    ;;
+
+  download)
+    tag="${2:-}"
+    dir="${3:-$root/dist-release-$tag}"
+    if [[ -z "$tag" ]]; then
+      usage
+      exit 2
+    fi
+    mkdir -p "$dir"
+    id="$(release_id "$tag")"
+    api "$api_base/releases/$id/assets" | python3 -c '
+import json, sys
+for a in json.load(sys.stdin):
+    print(a.get("name", ""), a.get("browser_download_url", ""))
+' | while read -r name url; do
+      [[ -n "$name" && -n "$url" ]] || continue
+      echo "download $name"
+      api -L -o "$dir/$name" "$url"
+    done
+    echo "release_ops: 已下载到 $dir"
     ;;
 
   upload)
