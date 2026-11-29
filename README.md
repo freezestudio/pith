@@ -121,6 +121,9 @@ git tag -a v0.1.1 -m "pith 0.1.1"
 git push origin v0.1.1
 ```
 
+macOS 产物由手动 workflow `.gitea/workflows/release-macos.yml` 生成：在 Gitea
+Actions 中选择对应 `v*` tag 触发，产物以 workflow artifact 形式上传。
+
 工作流在标签 runner 上构建，创建 Gitea Release 并上传 tar.gz + sha256 +
 `.sig.json` + `build-info.json` + `*.cdx.json`（CycloneDX SBOM，含依赖关系图，
 依赖元数据由 CMake configure 生成）；需要 secret `RELEASE_TOKEN`（`write:repository`）与

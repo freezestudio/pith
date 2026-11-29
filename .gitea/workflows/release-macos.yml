@@ -1,0 +1,53 @@
+name: release-macos
+
+# 手动触发，在 Gitea 中选择要发布的 tag（例如 v0.1.12）。
+# 产物：pith-<version>-darwin-<arch>.tar.gz + .sha256 + .sig.json + build-info + SBOM。
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: release-macos-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  package:
+    runs-on: macos
+    steps:
+      - uses: actions/checkout@v4
+      - name: install deps
+        run: |
+          set -eux
+          brew install cmake nlohmann-json libpng jpeg || true
+      - name: require tag ref
+        run: |
+          case "${GITHUB_REF_NAME:-}" in
+            v*) ;;
+            *) echo "请在 Gitea 中选择 v* tag 后手动触发" >&2; exit 1 ;;
+          esac
+      - name: release metadata
+        run: ./scripts/check_release_meta.sh
+      - name: build + test + package
+        env:
+          PITH_SIGNING_SEED: ${{ secrets.RELEASE_SIGNING_SEED }}
+          PITH_SIGNING_KEY_ID: pith-release-2026
+        run: |
+          set -eux
+          if [ -z "${PITH_SIGNING_SEED:-}" ]; then
+            echo "缺少 RELEASE_SIGNING_SEED secret；拒绝发布未签名产物" >&2
+            exit 1
+          fi
+          export PICPP_DIST_DIR="$PWD/dist"
+          export PICPP_RELEASE_BUILD_DIR="$PWD/build-release"
+          export PICPP_JOBS="4"
+          ./scripts/release.sh
+          ls -lh dist
+          package="$(ls dist/pith-*.tar.gz | head -n 1)"
+          (cd dist && shasum -a 256 -c "$(basename "$package").sha256")
+          ./build-release/pith verify "$package" \
+            --sig "${package}.sig.json" \
+            --key release/pith-release.pub
+      - name: upload package
+        uses: actions/upload-artifact@v3
+        with:
+          name: pith-macos-${{ github.ref_name }}
+          path: dist/*

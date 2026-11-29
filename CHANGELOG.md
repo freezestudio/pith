@@ -109,6 +109,8 @@
   并包含四类公共头。
 - `release.sh`/`ci.sh`/`bench.sh` 适配 macOS：无 `nproc` 时回退
   `sysctl -n hw.ncpu`；`release.sh` 无 `sha256sum` 时回退 `shasum -a 256`。
+- 新增手动 `release-macos.yml`：在 `v*` tag 上构建 darwin 产物、跑测试、
+  校验 sha256/签名，并以 workflow artifact 上传（尚未自动附到 Gitea Release）。
 
 ### 其他
 
