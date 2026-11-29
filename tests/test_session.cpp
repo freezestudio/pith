@@ -347,6 +347,33 @@ void test_usage_snapshot(const std::filesystem::path& dir) {
   check(reloaded.usage_snapshot().size() == 4, "usage: 重载后仍可汇总");
 }
 
+void test_snapshot(const std::filesystem::path& dir) {
+  const auto path = dir / "snapshot.jsonl";
+  auto session = pi::session::Session::create(path, "/tmp/work");
+  session.append_message(pi::session::Json{
+      {"role", "user"},
+      {"content", pi::session::Json::array({pi::session::Json{{"type", "text"}, {"text", "hi"}}})},
+      {"timestamp", 1}});
+  const auto assistant_id = session.append_message(pi::session::Json{
+      {"role", "assistant"},
+      {"content", pi::session::Json::array({pi::session::Json{{"type", "text"}, {"text", "ok"}}})},
+      {"timestamp", 2}});
+
+  const auto snapshot = session.snapshot();
+  check(snapshot.entries.size() == session.size(), "snapshot: entry 数量");
+  check(snapshot.leaf_id && *snapshot.leaf_id == assistant_id, "snapshot: leaf");
+  check(snapshot.find(assistant_id) != nullptr, "snapshot: find 命中");
+  check(snapshot.find("missing") == nullptr, "snapshot: find 未命中");
+  check(snapshot.active_branch().size() == 2, "snapshot: 活跃分支");
+  check(snapshot.last_assistant_text() == "ok", "snapshot: 最后 assistant 文本");
+  check(pi::session::last_assistant_text(session) == "ok", "snapshot: 自由函数走快照");
+
+  session.append_session_info("快照会话");
+  check(session.snapshot().session_name() == "快照会话", "snapshot: 会话名");
+  // 快照是副本：后续 append 不影响旧快照。
+  check(snapshot.entries.size() == 2, "snapshot: 旧快照不随 append 变化");
+}
+
 void test_errors(const std::filesystem::path& dir) {
   const auto bad_header = dir / "bad-header.jsonl";
   write_file(bad_header, R"({"type":"not_session","version":3,"id":"x","timestamp":"t","cwd":"/"})"
@@ -535,6 +562,7 @@ int main() {
   test_switch_and_branched(dir.path);
   test_compaction(dir.path);
   test_usage_snapshot(dir.path);
+  test_snapshot(dir.path);
   test_errors(dir.path);
   test_real_pi_sessions();
 

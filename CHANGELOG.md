@@ -1,6 +1,20 @@
 # Changelog
 
-## 未发布
+## 0.1.12 — 2026-11-29
+
+### 稳定性
+
+- 会话读取新增一致快照（`Session::snapshot()`）：RPC `get_entries`/`get_tree`/
+  `get_fork_messages`、HTML 导出与会话名读取不再直接遍历 agent 正在追加的内部
+  deque，消除与写线程的数据竞争。
+- `read`/`grep` 拒绝 `/dev/zero`、FIFO 等非普通文件，避免 `file_size==0`
+  时的无限读或挂起。
+- JSON 扩展的 `before_tool`/`after_tool` hook 继承 workspace 沙箱，不再绕过
+  写边界；hook 命令的读仍不受限（与 read/grep 语义一致）。
+- 插件宿主：写管道改为非阻塞 + 5s 超时；`stop()` 在 SIGTERM 后等待 1s 再
+  SIGKILL；单行输入上限 16 MB，慢插件或恶意输出不再拖死 agent 线程。
+- abort 跳过剩余工具时补齐 `tool_start` 事件，事件流不再出现“无 start 的 end”；
+  移除未使用的 steering 中断回调参数。
 
 ### 正确性（M17）
 

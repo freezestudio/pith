@@ -501,12 +501,14 @@ void Server::cmd_get_session_stats(const std::string& id) {
 }
 
 void Server::cmd_get_entries(const Json& command, const std::string& id) {
+  // 一次读取一致快照：agent 写线程可能同时在 append。
+  const auto snapshot = session_.snapshot();
+  const auto& entries = snapshot.entries;
   std::size_t start = 0;
   if (const auto since = command.find("since");
       since != command.end() && since->is_string() && !since->get<std::string>().empty()) {
     const std::string target = since->get<std::string>();
     bool found = false;
-    const auto& entries = session_.entries();
     for (std::size_t i = 0; i < entries.size(); ++i) {
       if (entries[i].id() == target) {
         start = i + 1;
@@ -520,18 +522,18 @@ void Server::cmd_get_entries(const Json& command, const std::string& id) {
     }
   }
 
-  Json entries = Json::array();
-  const auto& all = session_.entries();
-  for (std::size_t i = start; i < all.size(); ++i) {
-    entries.push_back(all[i].raw());
+  Json result = Json::array();
+  for (std::size_t i = start; i < entries.size(); ++i) {
+    result.push_back(entries[i].raw());
   }
-  const auto leaf = session_.active_leaf();
   respond(id, "get_entries",
-          Json{{"entries", std::move(entries)}, {"leafId", leaf ? Json(*leaf) : Json(nullptr)}});
+          Json{{"entries", std::move(result)},
+               {"leafId", snapshot.leaf_id ? Json(*snapshot.leaf_id) : Json(nullptr)}});
 }
 
 void Server::cmd_get_tree(const std::string& id) {
-  const auto& entries = session_.entries();
+  const auto snapshot = session_.snapshot();
+  const auto& entries = snapshot.entries;
   std::unordered_map<std::string, std::size_t> index;
   for (std::size_t i = 0; i < entries.size(); ++i) {
     index.emplace(std::string{entries[i].id()}, i);
@@ -566,9 +568,9 @@ void Server::cmd_get_tree(const std::string& id) {
   for (const std::size_t root : roots) {
     tree.push_back(build(root));
   }
-  const auto leaf = session_.active_leaf();
   respond(id, "get_tree",
-          Json{{"tree", std::move(tree)}, {"leafId", leaf ? Json(*leaf) : Json(nullptr)}});
+          Json{{"tree", std::move(tree)},
+               {"leafId", snapshot.leaf_id ? Json(*snapshot.leaf_id) : Json(nullptr)}});
 }
 
 void Server::cmd_compact(const Json& command, const std::string& id) {
@@ -927,8 +929,9 @@ void Server::cmd_switch_session(const Json& command, const std::string& id) {
 }
 
 void Server::cmd_get_fork_messages(const std::string& id) {
+  const auto snapshot = session_.snapshot();
   Json messages = Json::array();
-  for (const auto* entry : session_.active_branch()) {
+  for (const auto* entry : snapshot.active_branch()) {
     if (!entry->is_message()) {
       continue;
     }

@@ -1,9 +1,10 @@
 #pragma once
 
-// MCP stdio 客户端与工具适配。
+// MCP 客户端与工具适配。
 //
-// 支持 mcp.json 的 stdio server（command/args/env），实现 initialize、
-// tools/list、tools/call；HTTP server 暂不支持，会打印警告并跳过。
+// 支持 mcp.json 的 stdio server（command/args/env）与 streamable HTTP
+// （url/headers），实现 initialize、tools/list、tools/call、prompts 与
+// resources。
 
 #include "base/error.hpp"
 #include "tool_api/tool.hpp"

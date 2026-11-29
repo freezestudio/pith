@@ -4,8 +4,8 @@
 //
 // 语义对齐 pi：
 //   - 每轮 = 一次 provider 请求 + 本轮工具执行；
-//   - steering 在工具执行中途到达时，中断剩余工具，追加在 assistant
-//     消息之后，进入下一轮；
+//   - steering 在工具执行中途到达时不打断当前工具批，等批结束后追加在
+//     assistant 消息之后，进入下一轮；
 //   - follow-up 只在 agent 自然结束（无工具调用）后追加；
 //   - abort 立即中断请求/工具，未消费的排队消息通过 RunResult 退回；
 //   - 所有消息都写入 session（JSONL），append-only。

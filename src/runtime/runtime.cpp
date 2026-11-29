@@ -1016,8 +1016,10 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
       agent_options.permission.rules.push_back(agent::PermissionRule{pattern, rule_mode});
     }
   }
-  auto extension_before = extension::make_before_hook(extension_set.hooks, runtime.cwd);
-  auto extension_after = extension::make_after_hook(extension_set.hooks, runtime.cwd);
+  auto extension_before =
+      extension::make_before_hook(extension_set.hooks, runtime.cwd, agent_options.sandbox);
+  auto extension_after =
+      extension::make_after_hook(extension_set.hooks, runtime.cwd, agent_options.sandbox);
   // 流事件聚合：100ms / 1024 字符，stop/error 立即透传。
   std::shared_ptr<provider::StreamEventBatcher> stream_batcher;
   if (runtime.plugins &&

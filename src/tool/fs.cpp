@@ -48,6 +48,11 @@ Result<std::string> read_text_file(const std::filesystem::path& path) {
   if (std::filesystem::is_directory(path, ec)) {
     return fail("路径是目录: " + path.native());
   }
+  // /dev/zero、FIFO、socket 等 file_size 为 0 且可能无限读/阻塞，
+  // 统一拒绝，避免 read/grep 被合法参数拖死。
+  if (!std::filesystem::is_regular_file(path, ec)) {
+    return fail("不是普通文件: " + path.native());
+  }
 
   const auto size = std::filesystem::file_size(path, ec);
   if (ec) {

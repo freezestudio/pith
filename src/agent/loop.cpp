@@ -1016,8 +1016,7 @@ RunResult AgentLoop::run_loop(const AgentEventCallback& on_event) {
         [this, &on_event, &tool_results](const provider::ToolCall& call,
                                          const ToolResult& tool_result) {
           tool_results.push_back(append_tool_result(call, tool_result, on_event));
-        },
-        [this] { return has_steering(); });
+        });
 
     if (abort_.load(std::memory_order_relaxed)) {
       AgentEvent event;

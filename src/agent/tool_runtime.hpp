@@ -18,14 +18,13 @@ class ToolRuntime {
 public:
   using AppendResult =
       std::function<void(const provider::ToolCall& call, const ToolResult& result)>;
-  using InterruptCheck = std::function<bool()>;
 
   ToolRuntime(ToolRegistry& tools, AgentOptions& options, std::atomic_bool& abort);
 
   // 执行一批模型发出的 tool call。append_result 负责写 session + 发 ToolEnd。
   void execute_batch(const std::vector<provider::ToolCall>& calls, const ToolContext& context,
                      int turn, const AgentEventCallback& on_event,
-                     const AppendResult& append_result, InterruptCheck steering_waiting);
+                     const AppendResult& append_result);
 
   // 执行单个 tool call（含嵌套调用记录）。
   [[nodiscard]] ToolResult execute_tool(const provider::ToolCall& call, const Json& arguments,
@@ -46,14 +45,14 @@ private:
   void emit_tool_start(const provider::ToolCall& call, const Json& arguments, int turn,
                        const AgentEventCallback& on_event);
   void skip_remaining_tools(const std::vector<provider::ToolCall>& calls, std::size_t from,
-                            const std::string& reason, const AgentEventCallback& on_event);
+                            int turn, const std::string& reason,
+                            const AgentEventCallback& on_event);
 
   ToolRegistry& tools_;
   AgentOptions& options_;
   std::atomic_bool& abort_;
   // 仅在 execute_batch 期间有效。
   AppendResult append_result_;
-  InterruptCheck steering_waiting_;
 };
 
 } // namespace pi::agent

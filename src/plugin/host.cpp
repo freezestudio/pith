@@ -9,13 +9,19 @@
 #include <cerrno>
 #include <chrono>
 #include <csignal>
+#include <cstdio>
 #include <cstring>
+#include <fcntl.h>
+#include <poll.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
 namespace pi::plugin {
 
 namespace {
+
+constexpr int kWriteTimeoutMs = 5000;
+constexpr std::size_t kMaxInputLineBytes = 16 * 1024 * 1024;
 
 std::int64_t elapsed_us(std::chrono::steady_clock::time_point start) {
   return std::chrono::duration_cast<std::chrono::microseconds>(
@@ -174,6 +180,10 @@ Result<std::shared_ptr<PluginProcess>> PluginProcess::start(const PluginManifest
 
   ::close(in_pipe[0]);
   ::close(out_pipe[1]);
+  // 写端非阻塞：write_line 用 poll 限时，避免慢插件让 agent 线程卡在 write。
+  if (const int flags = ::fcntl(in_pipe[1], F_GETFL, 0); flags >= 0) {
+    (void)::fcntl(in_pipe[1], F_SETFL, flags | O_NONBLOCK);
+  }
   auto process = std::shared_ptr<PluginProcess>(new PluginProcess());
   process->manifest_ = manifest;
   process->pid_ = pid;
@@ -196,8 +206,19 @@ bool PluginProcess::write_line(const std::string& line) {
   const char* data = line.data();
   std::size_t remaining = line.size();
   while (remaining > 0) {
+    pollfd pfd{to_child_, POLLOUT, 0};
+    const int ready = ::poll(&pfd, 1, kWriteTimeoutMs);
+    if (ready <= 0) {
+      return false;
+    }
     const ssize_t written = ::write(to_child_, data, remaining);
-    if (written <= 0) {
+    if (written < 0) {
+      if (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK) {
+        continue;
+      }
+      return false;
+    }
+    if (written == 0) {
       return false;
     }
     data += written;
@@ -300,6 +321,12 @@ void PluginProcess::read_loop() {
       break;
     }
     buffer.append(chunk, static_cast<std::size_t>(n));
+    if (buffer.size() > kMaxInputLineBytes && buffer.find('\n') == std::string::npos) {
+      std::fprintf(stderr, "pith: 插件 %s 单行输出超过 %zu 字节，已终止\n",
+                   manifest_.name.c_str(), kMaxInputLineBytes);
+      ::kill(pid_, SIGKILL);
+      break;
+    }
     std::size_t start = 0;
     while (true) {
       const std::size_t newline = buffer.find('\n', start);
@@ -407,7 +434,22 @@ void PluginProcess::stop() {
     }
     if (!exited) {
       ::kill(pid_, SIGTERM);
-      ::waitpid(pid_, &status, 0);
+      // 给插件 1s 处理 SIGTERM；仍不退出则 SIGKILL，避免 stop() 永久阻塞。
+      for (int i = 0; i < 100; ++i) {
+        const pid_t reaped = ::waitpid(pid_, &status, WNOHANG);
+        if (reaped == pid_) {
+          exited = true;
+          break;
+        }
+        if (reaped < 0) {
+          break;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+      }
+      if (!exited) {
+        ::kill(pid_, SIGKILL);
+        ::waitpid(pid_, &status, 0);
+      }
     }
     pid_ = -1;
   }

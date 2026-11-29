@@ -73,6 +73,7 @@
 - 多个扩展的 hook 按加载顺序执行。
 - before hook 拒绝时不执行工具，也不调用 after hook。
 - hook 运行在项目 cwd，超时 30s。
+- `--sandbox workspace` 下 hook 命令继承工作区写边界（读取与网络不受限）。
 
 ## 五、Trust
 

@@ -79,6 +79,23 @@ public:
   // 活跃分支的末端 = 文件中最后一条 entry（append-only 语义）。
   [[nodiscard]] std::optional<std::string_view> active_leaf() const noexcept;
 
+  // 跨线程读取的一致性快照：复制全部 entry 与当前 leaf。
+  //
+  // entries()/active_branch() 返回内部引用，只适合单线程（CLI/TUI 主循环）。
+  // RPC、HTML 导出等会与 agent 写线程并发的路径必须使用 snapshot()，
+  // 否则会与 append() 对 deque/leaf 的修改形成数据竞争。
+  struct Snapshot {
+    std::vector<Entry> entries;
+    std::optional<std::string> leaf_id;
+
+    [[nodiscard]] const Entry* find(std::string_view id) const;
+    [[nodiscard]] std::vector<const Entry*> active_branch() const;
+    [[nodiscard]] std::string session_name() const;
+    [[nodiscard]] std::string last_assistant_text() const;
+  };
+
+  [[nodiscard]] Snapshot snapshot() const;
+
   // 从根到指定 entry 的路径；id 不存在时返回空。
   [[nodiscard]] std::vector<const Entry*> branch(std::string_view leaf_id) const;
 
@@ -124,6 +141,8 @@ public:
   std::string append_session_info(std::string name,
                                   std::optional<std::string> parent_id = std::nullopt);
   [[nodiscard]] std::string session_name() const;
+  // 活跃分支上最后一条有文本的 assistant 消息（线程安全）。
+  [[nodiscard]] std::string last_assistant_text() const;
   // 不打开追加句柄，读取 JSONL 中最新 session_info 的名称。
   [[nodiscard]] static std::optional<std::string>
   read_session_name(const std::filesystem::path& path);

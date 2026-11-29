@@ -111,6 +111,8 @@ std::filesystem::path export_html(const Session& session, const std::filesystem:
 
   std::string html;
   html.reserve(64 * 1024);
+  // 导出可能在 RPC 线程运行，agent 写线程仍在 append；用一致快照读取。
+  const Session::Snapshot snapshot = session.snapshot();
   html += R"(<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -140,13 +142,13 @@ pre { margin: 6px 0; padding: 10px 12px; background: #171b23; border: 1px solid 
   html += "<header><h1>pith session</h1><div class=\"meta\">id: " + escape(session.header().id) +
           " &nbsp;·&nbsp; cwd: " + escape(session.header().cwd) + " &nbsp;·&nbsp; " +
           escape(session.header().timestamp) + "<br>file: " + escape(session.path().native());
-  const std::string name = session.session_name();
+  const std::string name = snapshot.session_name();
   if (!name.empty()) {
     html += " &nbsp;·&nbsp; name: " + escape(name);
   }
   html += "</div></header>\n<main>\n";
 
-  for (const auto& entry : session.entries()) {
+  for (const auto& entry : snapshot.entries) {
     if (entry.is_message()) {
       append_message(html, entry);
     } else if (entry.is("branch_summary")) {

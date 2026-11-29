@@ -203,6 +203,13 @@ void test_read() {
   result = read.execute(Json::parse(R"({"path":"."})"), ctx);
   check(result.is_error, "read: 目录报错");
 
+#if !defined(_WIN32)
+  if (std::filesystem::exists("/dev/null")) {
+    result = read.execute(Json::parse(R"({"path":"/dev/null"})"), ctx);
+    check(result.is_error, "read: 拒绝非普通文件");
+  }
+#endif
+
   write_file(dir.path / "bin.dat", std::string_view{"abc\0def", 7});
   result = read.execute(Json::parse(R"({"path":"bin.dat"})"), ctx);
   check(result.is_error, "read: 二进制报错");

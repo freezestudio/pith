@@ -862,12 +862,15 @@ void test_abort_during_tools() {
   AgentLoop loop(provider, session, tools);
   echo_raw->hook = [&loop] { loop.abort(); };
 
-  const auto result = loop.run("开始", {});
+  std::vector<AgentEvent> events;
+  const auto result = loop.run("开始", [&](const AgentEvent& event) { events.push_back(event); });
 
   check(result.aborted, "abort-tools: 中止");
   check(echo_raw->calls == 1, "abort-tools: 只执行一个工具");
   check(session.size() == 4, "abort-tools: user/assistant/2×toolResult");
   check(session.active_branch()[3]->message().is_error(), "abort-tools: 剩余工具标记中止");
+  check(count_events(events, AgentEvent::Kind::ToolStart) == 2, "abort-tools: 两个 ToolStart");
+  check(count_events(events, AgentEvent::Kind::ToolEnd) == 2, "abort-tools: 两个 ToolEnd");
 }
 
 void test_max_turns() {

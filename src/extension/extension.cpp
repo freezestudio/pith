@@ -209,7 +209,8 @@ private:
 
 agent::ToolResult run_hook(const std::string& command, std::string_view hook,
                            const std::string& tool, const Json& args, const Json* result,
-                           const std::filesystem::path& cwd) {
+                           const std::filesystem::path& cwd,
+                           const tool::SandboxConfig& sandbox) {
   const std::string args_file = temp_path("pith-hook-args-");
   if (!write_json_file(args_file, args)) {
     return agent::ToolResult{"hook 无法写入参数文件", true, Json::object()};
@@ -231,6 +232,7 @@ agent::ToolResult run_hook(const std::string& command, std::string_view hook,
 
   agent::ToolContext context;
   context.cwd = cwd;
+  context.sandbox = sandbox;
   tool::BashTool bash;
   agent::ToolResult output = bash.execute(Json{{"command", shell}, {"timeout", 30}}, context);
   std::error_code ec;
@@ -275,14 +277,17 @@ std::shared_ptr<agent::Tool> make_tool(const ToolSpec& spec) {
   return std::make_shared<CommandTool>(spec);
 }
 
-BeforeToolHook make_before_hook(const HookSpecs& specs, const std::filesystem::path& cwd) {
+BeforeToolHook make_before_hook(const HookSpecs& specs, const std::filesystem::path& cwd,
+                                const tool::SandboxConfig& sandbox) {
   if (specs.before_tool.empty()) {
     return {};
   }
   const auto commands = specs.before_tool;
-  return [commands, cwd](const std::string& tool, const Json& args) -> std::optional<std::string> {
+  return [commands, cwd, sandbox](const std::string& tool,
+                                  const Json& args) -> std::optional<std::string> {
     for (const auto& command : commands) {
-      const agent::ToolResult result = run_hook(command, "before_tool", tool, args, nullptr, cwd);
+      const agent::ToolResult result =
+          run_hook(command, "before_tool", tool, args, nullptr, cwd, sandbox);
       if (result.is_error) {
         const auto details = result.details;
         const auto exit_code = details.is_object() ? details.find("exitCode") : details.end();
@@ -299,22 +304,23 @@ BeforeToolHook make_before_hook(const HookSpecs& specs, const std::filesystem::p
   };
 }
 
-AfterToolHook make_after_hook(const HookSpecs& specs, const std::filesystem::path& cwd) {
+AfterToolHook make_after_hook(const HookSpecs& specs, const std::filesystem::path& cwd,
+                              const tool::SandboxConfig& sandbox) {
   if (specs.after_tool.empty()) {
     return {};
   }
   const auto commands = specs.after_tool;
-  return
-      [commands, cwd](const std::string& tool, const Json& args, const agent::ToolResult& result) {
-        Json payload = Json::object();
-        payload["tool"] = tool;
-        payload["args"] = args;
-        payload["result"] =
-            Json{{"text", result.text}, {"isError", result.is_error}, {"details", result.details}};
-        for (const auto& command : commands) {
-          (void)run_hook(command, "after_tool", tool, args, &payload, cwd);
-        }
-      };
+  return [commands, cwd, sandbox](const std::string& tool, const Json& args,
+                                  const agent::ToolResult& result) {
+    Json payload = Json::object();
+    payload["tool"] = tool;
+    payload["args"] = args;
+    payload["result"] =
+        Json{{"text", result.text}, {"isError", result.is_error}, {"details", result.details}};
+    for (const auto& command : commands) {
+      (void)run_hook(command, "after_tool", tool, args, &payload, cwd, sandbox);
+    }
+  };
 }
 
 } // namespace pi::extension

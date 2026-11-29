@@ -207,11 +207,12 @@ void ToolRuntime::emit_tool_start(const provider::ToolCall& call, const Json& ar
   emit_event(on_event, event);
 }
 
-void ToolRuntime::skip_remaining_tools(const std::vector<provider::ToolCall>& calls, std::size_t from,
-                                     const std::string& reason,
-                                     const AgentEventCallback& on_event) {
-  (void)on_event;
+void ToolRuntime::skip_remaining_tools(const std::vector<provider::ToolCall>& calls,
+                                       std::size_t from, int turn, const std::string& reason,
+                                       const AgentEventCallback& on_event) {
   for (std::size_t i = from; i < calls.size(); ++i) {
+    // 补齐 ToolStart，保证事件流里每个 ToolEnd 都有对应的 start。
+    emit_tool_start(calls[i], calls[i].parsed_arguments(), turn, on_event);
     append_result_(calls[i], ToolResult{reason, true, Json::object()});
   }
 }
@@ -219,11 +220,8 @@ void ToolRuntime::skip_remaining_tools(const std::vector<provider::ToolCall>& ca
 void ToolRuntime::execute_batch(const std::vector<provider::ToolCall>& calls,
                                 const ToolContext& context, int turn,
                                 const AgentEventCallback& on_event,
-                                const AppendResult& append_result,
-                                InterruptCheck steering_waiting) {
+                                const AppendResult& append_result) {
   append_result_ = append_result;
-  steering_waiting_ = std::move(steering_waiting);
-  (void)on_event;
   if (options_.tool_execution == ToolExecutionMode::Parallel && calls.size() > 1) {
     bool all_parallel = true;
     for (const auto& call : calls) {
@@ -247,7 +245,7 @@ void ToolRuntime::execute_batch_sequential(const std::vector<provider::ToolCall>
   for (std::size_t i = 0; i < calls.size(); ++i) {
     // 每个工具前只检查 abort；steering 与 pi 一致，等当前批跑完再进下一轮。
     if (abort_.load(std::memory_order_relaxed)) {
-      skip_remaining_tools(calls, i, "已中止", on_event);
+      skip_remaining_tools(calls, i, turn, "已中止", on_event);
       return;
     }
 
@@ -309,7 +307,7 @@ void ToolRuntime::execute_batch_parallel(const std::vector<provider::ToolCall>& 
 
   // 并发批只在派发前检查一次 abort；steering 等当前批跑完再进下一轮。
   if (abort_.load(std::memory_order_relaxed)) {
-    skip_remaining_tools(calls, 0, "已中止", on_event);
+    skip_remaining_tools(calls, 0, turn, "已中止", on_event);
     return;
   }
 

@@ -5,6 +5,7 @@
 // 与原生 pi 的 TS 扩展不同，这里用外部命令实现，便于 C++ harness 直接集成。
 
 #include "tool_api/tool.hpp"
+#include "tool_api/sandbox.hpp"
 #include "provider/types.hpp"
 
 #include <filesystem>
@@ -55,8 +56,10 @@ using AfterToolHook = std::function<void(const std::string& tool, const provider
                                          const agent::ToolResult& result)>;
 
 [[nodiscard]] BeforeToolHook make_before_hook(const HookSpecs& specs,
-                                              const std::filesystem::path& cwd);
+                                              const std::filesystem::path& cwd,
+                                              const tool::SandboxConfig& sandbox = {});
 [[nodiscard]] AfterToolHook make_after_hook(const HookSpecs& specs,
-                                            const std::filesystem::path& cwd);
+                                            const std::filesystem::path& cwd,
+                                            const tool::SandboxConfig& sandbox = {});
 
 } // namespace pi::extension

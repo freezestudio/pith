@@ -1,7 +1,7 @@
 #pragma once
 
-// main-screen TUI：滚屏对话 + 多行编辑器 + 原生 pi 风格底部状态栏。
-// 不使用 alt-screen，历史输出留在终端 scrollback 中。
+// TUI 编排：多行编辑器 + 原生 pi 风格底部状态栏。
+// regular 模式写终端 scrollback；fullscreen 模式使用 alt-screen 与整帧渲染。
 
 #include "agent/loop.hpp"
 #include "runtime/runtime.hpp"
@@ -295,4 +295,3 @@ private:
 };
 
 } // namespace pi::tui
-

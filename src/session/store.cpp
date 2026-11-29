@@ -1,5 +1,6 @@
 #include "session/store.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <random>
@@ -590,6 +591,84 @@ std::vector<Json> Session::message_snapshot() const {
   return out;
 }
 
+Session::Snapshot Session::snapshot() const {
+  std::lock_guard lock(mutex_);
+  Snapshot out;
+  out.entries.assign(entries_.begin(), entries_.end());
+  if (!leaf_id_.empty()) {
+    out.leaf_id = leaf_id_;
+  } else if (!entries_.empty()) {
+    out.leaf_id = std::string{entries_.back().id()};
+  }
+  return out;
+}
+
+const Entry* Session::Snapshot::find(std::string_view id) const {
+  const auto it = std::find_if(entries.begin(), entries.end(),
+                               [&](const Entry& entry) { return entry.id() == id; });
+  return it == entries.end() ? nullptr : &*it;
+}
+
+std::vector<const Entry*> Session::Snapshot::active_branch() const {
+  std::unordered_map<std::string, const Entry*> by_id;
+  by_id.reserve(entries.size());
+  for (const auto& entry : entries) {
+    by_id.emplace(std::string{entry.id()}, &entry);
+  }
+
+  std::string current;
+  if (leaf_id) {
+    current = *leaf_id;
+  } else if (!entries.empty()) {
+    current = std::string{entries.back().id()};
+  }
+
+  std::vector<const Entry*> path;
+  while (!current.empty()) {
+    const auto it = by_id.find(current);
+    if (it == by_id.end()) {
+      break;
+    }
+    path.push_back(it->second);
+    const auto parent = it->second->parent_id();
+    if (!parent) {
+      break;
+    }
+    current = std::string{*parent};
+  }
+  std::reverse(path.begin(), path.end());
+  return path;
+}
+
+std::string Session::Snapshot::session_name() const {
+  for (auto it = entries.rbegin(); it != entries.rend(); ++it) {
+    if (!it->is("session_info")) {
+      continue;
+    }
+    return sanitize_name(it->raw().value("name", ""));
+  }
+  return {};
+}
+
+std::string Session::Snapshot::last_assistant_text() const {
+  const std::vector<const Entry*> branch = active_branch();
+  for (auto it = branch.rbegin(); it != branch.rend(); ++it) {
+    const Entry* entry = *it;
+    if (entry == nullptr || !entry->is_message()) {
+      continue;
+    }
+    const MessageView message = entry->message();
+    if (message.role() != "assistant") {
+      continue;
+    }
+    std::string text = message.text();
+    if (!text.empty()) {
+      return text;
+    }
+  }
+  return {};
+}
+
 std::vector<Json> Session::usage_snapshot() const {
   std::lock_guard lock(mutex_);
   std::vector<Json> out;
@@ -616,9 +695,29 @@ std::vector<Json> Session::usage_snapshot() const {
   return out;
 }
 
-std::string last_assistant_text(const Session& session) {
-  const auto branch = session.active_branch();
-  for (auto it = branch.rbegin(); it != branch.rend(); ++it) {
+std::string Session::last_assistant_text() const {
+  std::lock_guard lock(mutex_);
+  std::string current = leaf_id_;
+  if (current.empty() && !entries_.empty()) {
+    current = std::string{entries_.back().id()};
+  }
+
+  std::vector<const Entry*> path;
+  while (!current.empty()) {
+    const auto it = index_.find(current);
+    if (it == index_.end()) {
+      break;
+    }
+    const Entry& entry = entries_[it->second];
+    path.push_back(&entry);
+    const auto parent = entry.parent_id();
+    if (!parent) {
+      break;
+    }
+    current = std::string{*parent};
+  }
+
+  for (auto it = path.rbegin(); it != path.rend(); ++it) {
     const Entry* entry = *it;
     if (entry == nullptr || !entry->is_message()) {
       continue;
@@ -633,6 +732,10 @@ std::string last_assistant_text(const Session& session) {
     }
   }
   return {};
+}
+
+std::string last_assistant_text(const Session& session) {
+  return session.last_assistant_text();
 }
 
 std::size_t Session::message_count() const {
@@ -763,6 +866,7 @@ std::string Session::append_session_info(std::string name, std::optional<std::st
 }
 
 std::string Session::session_name() const {
+  std::lock_guard lock(mutex_);
   for (auto it = entries_.rbegin(); it != entries_.rend(); ++it) {
     if (!it->is("session_info")) {
       continue;
