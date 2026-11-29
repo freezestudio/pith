@@ -36,12 +36,15 @@ set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 find_package(pith CONFIG REQUIRED)
 add_executable(pith_consumer main.cpp)
-target_link_libraries(pith_consumer PRIVATE pith::pith_base)
+target_link_libraries(pith_consumer PRIVATE pith::pith_plugin)
 CMAKE
 
 cat > "$consumer/main.cpp" <<'CPP'
 #include "base/error.hpp"
 #include "base/version.hpp"
+#include "plugin/host.hpp"
+#include "tool/builtin.hpp"
+#include "tool_api/tool.hpp"
 
 #include <cstdio>
 #include <string>

@@ -416,8 +416,7 @@ endif()
 
 # ---------------------------------------------------------------------------
 # 安装/导出：为嵌入和后续插件 SDK 提供 find_package(pith)。
-# 公共头暂按现有 src 布局安装；Phase 3 会收敛到 include/pith。
-# 当前只导出不依赖 stdexec 的 base/tool_api；其余模块等依赖打包后再导出。
+# 只安装四个导出 target 的公共头；provider/agent/tui 等私有模块不进入安装面。
 # ---------------------------------------------------------------------------
 include(CMakePackageConfigHelpers)
 
@@ -429,7 +428,9 @@ install(TARGETS pith_base pith_plugin pith_tool_api pith_tools
 
 install(TARGETS pith RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 
-install(DIRECTORY src/
+# 与 install(TARGETS ... EXPORT pithTargets) 保持一致：只安装
+# base / tool_api / tool / plugin 的公共头。
+install(DIRECTORY src/base src/tool_api src/tool src/plugin
   DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/pith
   FILES_MATCHING PATTERN "*.hpp")
 

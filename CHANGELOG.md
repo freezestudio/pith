@@ -104,6 +104,9 @@
   （ASan/UBSan，C++23），用于平台与内存错误门禁。
 - release workflow 在缺少 `RELEASE_SIGNING_SEED` 时直接失败，避免未签名
   产物发布后自检去下载不存在的 `.sig.json`；本地 `release.sh` 会提示未签名。
+- 安装面收敛：只安装 base/tool_api/tool/plugin 的公共头，与导出的
+  `pithTargets` 一致；`check_install.sh` 的消费者现在链接 `pith::pith_plugin`
+  并包含四类公共头。
 
 ### 其他
 
