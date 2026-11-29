@@ -860,13 +860,28 @@ RunResult AgentLoop::run_loop(const AgentEventCallback& on_event) {
           }
         }
         // provider 内部重试耗尽后，agent 级自动重试（仅限尚未输出内容）。
+        // ProviderError 说明 provider 层已按 max_retries 重试过；这部分计入总预算，
+        // 避免两层叠加成 4×4 次请求。普通 std::runtime_error（流解析等）仍由
+        // agent 层兜底重试。
+        const int provider_retries_consumed =
+            dynamic_cast<const provider::ProviderError*>(&e) != nullptr
+                ? std::max(0, options_.provider_retry_max)
+                : 0;
+        const int retry_budget =
+            std::max(0, options_.auto_retry_max - provider_retries_consumed);
         if (!streamed && options_.auto_retry && is_retryable_failure(e) &&
-            retry_attempt < options_.auto_retry_max &&
+            retry_attempt < retry_budget &&
             !abort_retry_.load(std::memory_order_relaxed)) {
           ++retry_attempt;
           std::int64_t delay = options_.auto_retry_base_ms;
           for (int i = 1; i < retry_attempt; ++i) {
             delay = std::min(delay * 2, options_.auto_retry_max_delay_ms);
+          }
+          // 服务端明确要求等待时，不早于 Retry-After 重试。
+          if (const auto* provider_error = dynamic_cast<const provider::ProviderError*>(&e);
+              provider_error != nullptr && provider_error->retry_after_ms.has_value()) {
+            delay = std::max(delay, std::min(*provider_error->retry_after_ms,
+                                             options_.auto_retry_max_delay_ms));
           }
           {
             AgentEvent event;

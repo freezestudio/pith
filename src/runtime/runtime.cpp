@@ -957,6 +957,8 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
   // 请求级输出上限：Anthropic 必填，其他协议用于约束生成长度。
   agent_options.max_tokens = runtime.model.max_tokens > 0 ? runtime.model.max_tokens : 16'384;
   agent_options.max_turns = options.max_turns;
+  // provider 内部已重试 max_retries 次；agent 级预算据此扣减。
+  agent_options.provider_retry_max = std::max(0, options.max_retries);
   agent_options.on_tools_changed = [session = runtime.session.get(),
                                     tools = runtime.tools.get(), prompt = runtime.prompt]() {
     context::ensure_system_prompt(*session, prompt, tools->specs());

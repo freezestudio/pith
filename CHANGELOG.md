@@ -16,6 +16,8 @@
 - compaction：`tokensAfter` 计入 system/tools；摘要请求触发
   `context`/`before_provider_headers`/`before_provider_request` 并带
   provider/model/session 元数据；兜底切点收益不足时跳过，避免重复压缩。
+- 重试总预算：provider 已重试的次数从 agent 自动重试中扣除（默认不再叠成
+  4×4 次请求）；agent 层等待尊重 `Retry-After`，普通流解析错误仍可兜底重试。
 - abort 跳过剩余工具时补齐 `tool_start` 事件，事件流不再出现“无 start 的 end”；
   移除未使用的 steering 中断回调参数。
 

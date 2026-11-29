@@ -108,6 +108,9 @@ struct AgentOptions {
   // provider 内部重试耗尽后的 agent 级自动重试。
   bool auto_retry = true;
   int auto_retry_max = 3;
+  // provider 层已配置的重试次数；agent 层按总预算扣减，避免两层叠加。
+  // 直接构造 AgentLoop（测试/嵌入）时保持 0，语义为“provider 不重试”。
+  int provider_retry_max = 0;
   std::int64_t auto_retry_base_ms = 1000;
   std::int64_t auto_retry_max_delay_ms = 30000;
   context::CompactionSettings compaction;

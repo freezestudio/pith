@@ -623,7 +623,7 @@ void test_auto_retry() {
     ToolRegistry tools;
     MockProvider provider;
     provider.handler = [](const ChatRequest&, const std::atomic_bool*) -> ChatResult {
-      throw std::runtime_error("boom");
+      throw pi::provider::ProviderError{pi::provider::ErrorKind::ServerError, "boom", 500};
     };
     AgentOptions options;
     options.auto_retry = false;
@@ -670,6 +670,54 @@ void test_auto_retry() {
     check(!result.completed && result.error.find("取消") != std::string::npos,
           "retry: abort_retry 取消等待");
     check(provider.requests.size() == 1, "retry: 取消后不再请求");
+  }
+
+  {
+    auto session = pi::session::Session::create(dir.path / "budget.jsonl", "/tmp");
+    ToolRegistry tools;
+    MockProvider provider;
+    provider.handler = [](const ChatRequest&, const std::atomic_bool*) -> ChatResult {
+      throw pi::provider::ProviderError{pi::provider::ErrorKind::ServerError, "boom", 500};
+    };
+    AgentOptions options;
+    options.auto_retry = true;
+    options.auto_retry_max = 3;
+    // provider 已重试 3 次：agent 层不应再叠加。
+    options.provider_retry_max = 3;
+    options.auto_retry_base_ms = 1;
+    AgentLoop loop(provider, session, tools, options);
+    int starts = 0;
+    const auto result = loop.run("hi", [&](const AgentEvent& event) {
+      if (event.kind == AgentEvent::Kind::AutoRetryStart) {
+        ++starts;
+      }
+    });
+    check(!result.completed, "retry budget: 最终失败");
+    check(provider.requests.size() == 1, "retry budget: provider 层用尽即停止");
+    check(starts == 0, "retry budget: 不叠加 agent 重试");
+  }
+
+  {
+    auto session = pi::session::Session::create(dir.path / "retry-after.jsonl", "/tmp");
+    ToolRegistry tools;
+    MockProvider provider;
+    provider.handler = [](const ChatRequest&, const std::atomic_bool*) -> ChatResult {
+      throw pi::provider::ProviderError{pi::provider::ErrorKind::RateLimit, "rate limited", 429,
+                                        60};
+    };
+    AgentOptions options;
+    options.auto_retry = true;
+    options.auto_retry_max = 1;
+    options.auto_retry_base_ms = 1;
+    AgentLoop loop(provider, session, tools, options);
+    std::int64_t delay = 0;
+    const auto result = loop.run("hi", [&](const AgentEvent& event) {
+      if (event.kind == AgentEvent::Kind::AutoRetryStart) {
+        delay = event.retry_delay_ms;
+      }
+    });
+    check(!result.completed, "retry after: 最终失败");
+    check(delay >= 60, "retry after: 等待不早于 Retry-After");
   }
 }
 
