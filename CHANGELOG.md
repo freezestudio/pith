@@ -102,6 +102,8 @@
   CI 接入两项检查，release 在构建前校验版本元数据。
 - 新增手动 `ci-macos.yml`（C++23 + Werror）与 `ci-sanitize.yml`
   （ASan/UBSan，C++23），用于平台与内存错误门禁。
+- release workflow 在缺少 `RELEASE_SIGNING_SEED` 时直接失败，避免未签名
+  产物发布后自检去下载不存在的 `.sig.json`；本地 `release.sh` 会提示未签名。
 
 ### 其他
 

@@ -39,6 +39,10 @@ jobs:
           PITH_SIGNING_KEY_ID: pith-release-2026
         run: |
           set -eux
+          if [ -z "${PITH_SIGNING_SEED:-}" ]; then
+            echo "缺少 RELEASE_SIGNING_SEED secret；拒绝发布未签名产物" >&2
+            exit 1
+          fi
           export PICPP_JOBS="${PICPP_JOBS:-$(nproc)}"
           export PICPP_RELEASE_BUILD_DIR="$(mktemp -d "${TMPDIR:-/tmp}/pith-release-XXXXXX")"
           trap 'rm -rf "$PICPP_RELEASE_BUILD_DIR"' EXIT

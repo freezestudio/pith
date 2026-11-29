@@ -69,6 +69,8 @@ if [[ -n "${PITH_SIGNING_SEED:-}" ]]; then
   key_id="${PITH_SIGNING_KEY_ID:-pith-release}"
   "$binary" sign "$dist_dir/$package.tar.gz" --seed "$PITH_SIGNING_SEED" --key-id "$key_id" \
     --out "$dist_dir/$package.tar.gz.sig.json"
+else
+  echo "warning: 未设置 PITH_SIGNING_SEED，发布产物未签名（仅限本地验证）" >&2
 fi
 
 size="$(ls -lh "$dist_dir/$package.tar.gz" | awk '{print $5}')"

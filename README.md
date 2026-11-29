@@ -122,7 +122,8 @@ git push origin v0.1.1
 工作流在标签 runner 上构建，创建 Gitea Release 并上传 tar.gz + sha256 +
 `.sig.json` + `build-info.json` + `*.cdx.json`（CycloneDX SBOM，含依赖关系图，
 依赖元数据由 CMake configure 生成）；需要 secret `RELEASE_TOKEN`（`write:repository`）与
-`RELEASE_SIGNING_SEED`（base64 32 字节 Ed25519 种子）。版本只在
+`RELEASE_SIGNING_SEED`（base64 32 字节 Ed25519 种子）；缺少签名种子时
+workflow 直接失败，避免发布后自检找不到 `.sig.json`。版本只在
 `CMakeLists.txt` 的 `project(VERSION)` 维护，`--version` 由 CMake 注入。
 
 发布运维（自检失败/误发时）：
