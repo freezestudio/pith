@@ -30,6 +30,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <exception>
 #include <fstream>
 #include <iostream>
 #include <string>
@@ -210,7 +211,7 @@ void App::submit() {
   worker_ = std::thread([this, text, images = std::move(images)] { run_agent(text, images); });
 }
 
-void App::run_shell(std::string command) {
+void App::run_shell(std::string command, bool include_context) {
   auto* bash = runtime_.tools != nullptr ? runtime_.tools->find("bash") : nullptr;
   std::string denied_reason;
   if (runtime_.plugins && runtime_.plugins->has_event_subscribers("user_bash")) {
@@ -240,6 +241,32 @@ void App::run_shell(std::string command) {
     ensure_newline();
     emit_line(paint(" Took " + format_duration(seconds), c_dim()));
     ensure_blank_line();
+
+    // `!` 进入模型上下文，`!!` 只留在会话历史；两者都写入 bashExecution。
+    provider::Json message = provider::Json::object();
+    message["role"] = "bashExecution";
+    message["command"] = command;
+    message["output"] = result.text;
+    message["cancelled"] = shell_abort_.load(std::memory_order_relaxed);
+    message["truncated"] = result.details.contains("truncation");
+    message["timestamp"] = session::epoch_millis_now();
+    if (result.details.contains("exitCode")) {
+      message["exitCode"] = result.details["exitCode"];
+    }
+    if (result.details.contains("fullOutputPath")) {
+      message["fullOutputPath"] = result.details["fullOutputPath"];
+    }
+    if (result.details.contains("fullOutputError")) {
+      message["fullOutputError"] = result.details["fullOutputError"];
+    }
+    if (!include_context) {
+      message["excludeFromContext"] = true;
+    }
+    try {
+      session_.append_message(std::move(message));
+    } catch (const std::exception& e) {
+      emit_line(paint("\u2717 无法写入会话: " + std::string{e.what()}, c_error()));
+    }
   }
 
   {

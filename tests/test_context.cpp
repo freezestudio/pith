@@ -330,6 +330,7 @@ void test_settings_and_trust() {
   check(settings.inherit_pi_resources, "settings: inheritPiResources");
   check(pi::context::valid_thinking_level("minimal"), "settings: 合法 thinking");
   check(!pi::context::valid_thinking_level("nope"), "settings: 非法 thinking");
+
   check(pi::context::save_setting(agent, "steeringMode", Json("all")).has_value(),
         "settings: 保存 steeringMode");
   check(pi::context::save_setting(agent, "compaction.enabled", Json(false)).has_value(),
@@ -337,6 +338,10 @@ void test_settings_and_trust() {
   const auto reloaded = pi::context::load_settings(agent);
   check(reloaded.steering_mode == "all", "settings: 保存后重新加载 steeringMode");
   check(reloaded.default_provider == "deepseek", "settings: 保存保留其它字段");
+
+  write_file(agent / "settings.json", R"json({"cacheWarming":"streaming"})json");
+  check(pi::context::load_settings(agent).cache_warming == "streaming",
+        "settings: cache warming streaming");
 
   check(pi::context::get_project_trust(agent, project) == pi::context::TrustDecision::Unknown,
         "trust: 默认未知");

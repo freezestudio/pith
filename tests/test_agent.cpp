@@ -1556,6 +1556,12 @@ void test_session_message_projection() {
                               {"cancelled", false},
                               {"truncated", false},
                               {"timestamp", 2}});
+  session.append_message(Json{{"role", "bashExecution"},
+                              {"command", "secret"},
+                              {"output", "hidden"},
+                              {"exitCode", 0},
+                              {"excludeFromContext", true},
+                              {"timestamp", 2}});
   session.append_message(Json{
       {"role", "assistant"},
       {"content", Json::array({Json{{"type", "text"}, {"text", "上一条回答"}}})},
@@ -1585,6 +1591,14 @@ void test_session_message_projection() {
     check(messages[3]["role"] == "assistant", "projection: assistant 保留");
     check(messages[4]["role"] == "user" && messages[4]["content"][0]["text"] == "新问题",
           "projection: 新 user 在末尾");
+    bool leaked = false;
+    for (const auto& message : messages) {
+      if (message.dump().find("secret") != std::string::npos ||
+          message.dump().find("hidden") != std::string::npos) {
+        leaked = true;
+      }
+    }
+    check(!leaked, "projection: excludeFromContext 的 bashExecution 不进入上下文");
   }
 }
 

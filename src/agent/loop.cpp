@@ -65,19 +65,29 @@ std::string bash_execution_text(const Json& message) {
     text += "```\n" + output + "\n```";
   }
   if (message.value("cancelled", false)) {
-    text += "\n\n(command cancelled)";
+    if (text.find("Command aborted") == std::string::npos) {
+      text += "\n\n(command cancelled)";
+    }
   } else if (const auto exit = message.find("exitCode");
              exit != message.end() && exit->is_number_integer() && exit->get<int>() != 0) {
-    text += "\n\nCommand exited with code " + std::to_string(exit->get<int>());
+    const std::string note = "Command exited with code " + std::to_string(exit->get<int>());
+    if (text.find(note) == std::string::npos) {
+      text += "\n\n" + note;
+    }
   }
   if (message.value("truncated", false)) {
-    if (const auto full = message.find("fullOutputPath");
-        full != message.end() && full->is_string()) {
-      text += "\n\n[Output truncated. Full output: " + full->get<std::string>() + "]";
-    } else if (const auto error = message.find("fullOutputError");
-               error != message.end() && error->is_string()) {
-      text += "\n\n[Output truncated. Full output could not be saved: " +
-              error->get<std::string>() + "]";
+    const bool already_noted =
+        text.find("Full output:") != std::string::npos ||
+        text.find("Full output could not be saved:") != std::string::npos;
+    if (!already_noted) {
+      if (const auto full = message.find("fullOutputPath");
+          full != message.end() && full->is_string()) {
+        text += "\n\n[Output truncated. Full output: " + full->get<std::string>() + "]";
+      } else if (const auto error = message.find("fullOutputError");
+                 error != message.end() && error->is_string()) {
+        text += "\n\n[Output truncated. Full output could not be saved: " +
+                error->get<std::string>() + "]";
+      }
     }
   }
   return text;
@@ -277,7 +287,11 @@ void AgentLoop::cancel_cache_warming() {
   cache_model_.clear();
 }
 
-void AgentLoop::arm_cache_warmer() {
+void AgentLoop::arm_cache_warmer(bool idle) {
+  // idle 模式只在 run 结束后预热；streaming 模式只在工具执行期间预热。
+  if (idle == options_.cache_warming.streaming) {
+    return;
+  }
   if (!cache_request_ || options_.cache_retention == provider::CacheRetention::None ||
       options_.cache_ttl_ms <= 0 || !options_.cache_warming.enabled) {
     return;
@@ -1042,6 +1056,8 @@ RunResult AgentLoop::run_loop(const AgentEventCallback& on_event) {
       continue;
     }
 
+    // streaming 模式：在可能较长的工具执行期间预热上一次请求的前缀。
+    arm_cache_warmer(false);
     Json tool_results = Json::array();
     tool_runtime_.execute_batch(
         reply.tool_calls, context, turn, on_event,

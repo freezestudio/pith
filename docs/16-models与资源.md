@@ -186,7 +186,8 @@ pith --cache-retention short   # none / short / long
 - 空闲预热：
 
 ```bash
-pith --cache-warming idle      # off / idle，默认 idle
+pith --cache-warming idle      # off / idle / streaming，默认 idle
+# streaming：只在工具执行期间预热，不在空闲时花钱
 # settings.json: {"cacheWarming": "idle"}
 ```
 

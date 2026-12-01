@@ -98,7 +98,7 @@ Settings load_settings(const std::filesystem::path& agent_dir) {
     settings.cache_retention = cache_retention;
   }
   const std::string cache_warming = raw.value("cacheWarming", "");
-  if (cache_warming == "off" || cache_warming == "idle") {
+  if (cache_warming == "off" || cache_warming == "idle" || cache_warming == "streaming") {
     settings.cache_warming = cache_warming;
   }
   if (const auto permissions = raw.find("permissions");

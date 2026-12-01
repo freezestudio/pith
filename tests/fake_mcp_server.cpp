@@ -22,7 +22,12 @@ Json handle(const Json& request) {
 
   Json response = Json::object();
   response["jsonrpc"] = "2.0";
-  response["id"] = *id;
+  if (const char* string_id = std::getenv("PITH_FAKE_STRING_ID");
+      string_id != nullptr && *string_id != '\0') {
+    response["id"] = std::to_string(id->get<std::int64_t>());
+  } else {
+    response["id"] = *id;
+  }
 
   if (method == "initialize") {
     response["result"] = Json{{"protocolVersion", "2024-11-05"},

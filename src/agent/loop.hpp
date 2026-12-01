@@ -104,7 +104,7 @@ private:
                                                    const std::string& custom_instructions,
                                                    const AgentEventCallback& on_event);
   [[nodiscard]] bool maybe_compact_threshold(const AgentEventCallback& on_event);
-  void arm_cache_warmer();
+  void arm_cache_warmer(bool idle = true);
 
   provider::Provider& provider_;
   session::Session& session_;

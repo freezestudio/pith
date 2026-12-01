@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+### 改进
+
+- MCP：接受服务端把数字 request id 回显为字符串（如 `"1"`）的响应，
+  避免这类 server 每次调用都等到超时。
+- `cacheWarming: "streaming"`：只在工具执行期间预热 prompt cache，
+  不在空闲时花钱；`off`/`idle` 语义不变。
+- TUI：`!cmd` 写入 `bashExecution` 并进入模型上下文，`!!cmd` 只留在会话
+  历史（`excludeFromContext`），与 pi 对齐。
+- TUI：`wl-copy` 显式使用 `--type text/plain`，避免 Wayland 剪贴板管理器
+  按内容猜测 MIME 类型后丢弃。
+- TUI：插件 UI 超时/取消后唤醒主线程重绘，不再残留对话框。
+
 ## 0.1.14 — 2026-12-01
 
 ### 修复

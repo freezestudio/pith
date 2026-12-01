@@ -126,6 +126,9 @@ Result<provider::Json> App::handle_plugin_ui_request(const provider::Json& reque
     std::lock_guard lock(io_);
     plugin_ui_.active = false;
   }
+  // 超时/外部取消也要让主线程擦掉残留对话框。
+  prompt_dirty_.store(true, std::memory_order_relaxed);
+  wake_main();
   notify_plugins("ui_prompt_end",
                  provider::Json{{"kind", kind}, {"cancelled", !answer.has_value()}});
   return answer;

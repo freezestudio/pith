@@ -123,6 +123,8 @@ agent 运行期间输入区仍然可编辑（regular 模式会临时接管底部
   `Ctrl-C` 只清空输入，不中止任务。
 - 恰好在本轮收尾时到达的 steering 会自动再跑一轮，不会静默留在队列里。
 - `!bash` 与 `/tree` 分支切换运行中不可 steering，按键会被忽略。
+- `!cmd` 作为 `bashExecution` 进入模型上下文；`!!cmd` 只写入会话历史
+  （`excludeFromContext`），不进入上下文。
 - 运行中输入同样支持 `Tab` 补全（`/` 命令、MCP prompts、`@` 文件）与 `↑`/`↓` 历史；
   补全打开时 `Enter` 先应用补全，`Esc` 先关闭补全而不是中止任务。
 - fullscreen 模式下输入行始终可见；regular 模式在开始输入后才显示底部输入区。

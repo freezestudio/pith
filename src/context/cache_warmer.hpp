@@ -25,6 +25,8 @@ namespace pi::context {
 
 struct CacheWarmingSettings {
   bool enabled = true;
+  // streaming：只在工具执行期间预热；false 为 idle（run 结束后预热）。
+  bool streaming = false;
   // 期望节省低于该金额时不预热（USD）。
   double min_expected_savings = 0.05;
   // 空闲时下一次真实请求在 TTL 内到达的概率。

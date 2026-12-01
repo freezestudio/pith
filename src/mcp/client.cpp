@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <charconv>
 #include <chrono>
 #include <cstdio>
 #include <cstring>
@@ -30,6 +31,26 @@ using pi::agent::Json;
 
 constexpr std::size_t kMaxModelOutputBytes = 20 * 1024;
 constexpr std::size_t kMaxBufferedLineBytes = 16 * 1024 * 1024;
+
+// JSON-RPC 允许 id 为数字或字符串；服务端可能把数字 id 回显成 "1"。
+std::optional<std::int64_t> json_request_id(const Json& object) {
+  const auto it = object.find("id");
+  if (it == object.end()) {
+    return std::nullopt;
+  }
+  if (it->is_number_integer()) {
+    return it->get<std::int64_t>();
+  }
+  if (it->is_string()) {
+    const auto& text = it->get_ref<const std::string&>();
+    std::int64_t value = 0;
+    const auto [ptr, ec] = std::from_chars(text.data(), text.data() + text.size(), value);
+    if (ec == std::errc() && ptr == text.data() + text.size()) {
+      return value;
+    }
+  }
+  return std::nullopt;
+}
 
 std::string sanitize_tool_segment(std::string_view value) {
   std::string out;
@@ -469,15 +490,14 @@ void Client::reader_loop() {
       if (!message.is_object()) {
         continue;
       }
-      const auto id = message.find("id");
-      if (id == message.end() || !id->is_number_integer()) {
+      const auto request_id = json_request_id(message);
+      if (!request_id) {
         continue; // notification
       }
-      const std::int64_t request_id = id->get<std::int64_t>();
       std::shared_ptr<Pending> pending;
       {
         std::lock_guard lock(pending_mutex_);
-        const auto it = pending_.find(request_id);
+        const auto it = pending_.find(*request_id);
         if (it != pending_.end()) {
           pending = it->second;
         }
@@ -659,8 +679,7 @@ Json Client::http_request(const std::string& method, Json params, std::int64_t t
         } catch (const std::exception&) {
           return;
         }
-        if (!incoming.is_object() || !incoming.contains("id") ||
-            !incoming["id"].is_number_integer() || incoming["id"].get<std::int64_t>() != id) {
+        if (!incoming.is_object() || json_request_id(incoming) != id) {
           return;
         }
         if (incoming.contains("error")) {
@@ -681,9 +700,7 @@ Json Client::http_request(const std::string& method, Json params, std::int64_t t
         throw std::runtime_error("MCP HTTP 响应不是合法 JSON: " + std::string{e.what()});
       }
       auto consume = [&](const Json& incoming_message) {
-        if (!incoming_message.is_object() || !incoming_message.contains("id") ||
-            !incoming_message["id"].is_number_integer() ||
-            incoming_message["id"].get<std::int64_t>() != id) {
+        if (!incoming_message.is_object() || json_request_id(incoming_message) != id) {
           return;
         }
         if (incoming_message.contains("error")) {

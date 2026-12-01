@@ -85,7 +85,7 @@ CacheResolution resolve_cache(const Options& options, const context::Settings& s
   return out;
 }
 
-bool cache_warming_enabled(const Options& options, const context::Settings& settings) {
+std::string cache_warming_mode(const Options& options, const context::Settings& settings) {
   std::string mode = options.cache_warming;
   if (!options.cache_warming_set && !settings.cache_warming.empty()) {
     mode = settings.cache_warming;
@@ -93,7 +93,10 @@ bool cache_warming_enabled(const Options& options, const context::Settings& sett
   if (mode.empty()) {
     mode = "idle";
   }
-  return mode != "off";
+  if (mode != "off" && mode != "idle" && mode != "streaming") {
+    mode = "idle";
+  }
+  return mode;
 }
 
 std::optional<std::pair<std::string, std::string>>
@@ -999,8 +1002,10 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
   const CacheResolution cache = resolve_cache(options, runtime.settings, runtime.model);
   agent_options.cache_retention = cache.retention;
   agent_options.cache_ttl_ms = cache.ttl_ms;
-  agent_options.cache_warming.enabled = cache.retention != provider::CacheRetention::None &&
-                                        cache_warming_enabled(options, runtime.settings);
+  const std::string warming_mode = cache_warming_mode(options, runtime.settings);
+  agent_options.cache_warming.enabled =
+      cache.retention != provider::CacheRetention::None && warming_mode != "off";
+  agent_options.cache_warming.streaming = warming_mode == "streaming";
   agent_options.compaction.enabled = options.auto_compaction;
   agent_options.compaction.context_window =
       options.context_window_set ? options.context_window : runtime.model.context_window;
@@ -1364,8 +1369,10 @@ Result<provider::ModelInfo> Runtime::switch_model(const std::string& pattern,
   const CacheResolution cache = resolve_cache(options, settings, model);
   loop_options.cache_retention = cache.retention;
   loop_options.cache_ttl_ms = cache.ttl_ms;
+  const std::string warming_mode = cache_warming_mode(options, settings);
   loop_options.cache_warming.enabled =
-      cache.retention != provider::CacheRetention::None && cache_warming_enabled(options, settings);
+      cache.retention != provider::CacheRetention::None && warming_mode != "off";
+  loop_options.cache_warming.streaming = warming_mode == "streaming";
   loop_options.compaction.context_window =
       options.context_window_set ? options.context_window : model.context_window;
 

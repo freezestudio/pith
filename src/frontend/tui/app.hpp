@@ -123,7 +123,7 @@ private:
 
   void render_event(const agent::AgentEvent& event);
   void run_agent(std::string text, std::vector<provider::Json> images);
-  void run_shell(std::string command);
+  void run_shell(std::string command, bool include_context);
   void notify_plugins(std::string_view event, const provider::Json& payload);
   // 拦截 session_before_*：返回 nullopt 表示被插件取消（已提示原因）。
   [[nodiscard]] std::optional<provider::Json>

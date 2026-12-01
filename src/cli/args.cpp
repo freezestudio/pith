@@ -37,7 +37,7 @@ bool is_cache_retention(std::string_view value) {
 }
 
 bool is_cache_warming_mode(std::string_view value) {
-  return value == "off" || value == "idle";
+  return value == "off" || value == "idle" || value == "streaming";
 }
 
 bool is_permission_mode(std::string_view value) {

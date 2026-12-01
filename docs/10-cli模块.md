@@ -101,7 +101,7 @@ pith <command> --help              # 每个子命令都支持 --help / -h
 | `--exclude-tools`, `-xt <list>` | 工具黑名单，作用于全部工具 |
 | `--tool-execution <mode>` | 整批工具执行方式：`parallel`（默认）/ `sequential` |
 | `--cache-retention <mode>` | prompt cache 档位：`none` / `short` / `long` |
-| `--cache-warming <mode>` | 空闲缓存预热：`off` / `idle`（默认 `idle`） |
+| `--cache-warming <mode>` | 缓存预热：`off` / `idle` / `streaming`（默认 `idle`；`streaming` 只在工具执行期间预热） |
 | `--permission-mode <mode>` | 工具权限默认模式：`allow` / `ask` / `deny`（默认 `allow`） |
 | `--sandbox <mode>` | 工作区沙箱：`off` / `workspace`（默认 `off`） |
 | `--no-defer-mcp-tools` | MCP 工具直接声明；默认由 `tool_search` 按需加载 |

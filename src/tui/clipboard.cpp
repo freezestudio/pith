@@ -131,7 +131,8 @@ Result<void> copy_to_clipboard(std::string_view text) {
 #if defined(__APPLE__)
     candidates = {"pbcopy"};
 #else
-    candidates = {"wl-copy", "xclip -selection clipboard", "xsel --clipboard --input"};
+    candidates = {"wl-copy --type text/plain", "xclip -selection clipboard",
+                  "xsel --clipboard --input"};
 #endif
   }
 

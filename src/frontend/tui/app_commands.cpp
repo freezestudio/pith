@@ -537,9 +537,15 @@ bool App::handle_slash_command(const std::string& command) {
   }
 
   if (!command.empty() && command.front() == '!') {
-    std::string shell_command = trim_copy(command.substr(1));
+    bool include_context = true;
+    std::size_t prefix = 1;
+    if (command.starts_with("!!")) {
+      include_context = false;
+      prefix = 2;
+    }
+    std::string shell_command = trim_copy(command.substr(prefix));
     if (shell_command.empty()) {
-      emit_line(paint("\u2717 用法: !<bash command>", c_error()));
+      emit_line(paint("\u2717 用法: !<bash command> 或 !!<bash command>", c_error()));
       return true;
     }
     running_ = true;
@@ -551,7 +557,8 @@ bool App::handle_slash_command(const std::string& command) {
       worker_.join();
     }
     show_working();
-    worker_ = std::thread([this, shell_command] { run_shell(shell_command); });
+    worker_ = std::thread(
+        [this, shell_command, include_context] { run_shell(shell_command, include_context); });
     return true;
   }
 

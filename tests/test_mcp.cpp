@@ -270,6 +270,22 @@ void test_mcp_stdio() {
   manager->stop();
 }
 
+void test_mcp_string_request_id() {
+  TempDir dir;
+  const auto agent = dir.path / "agent";
+  write_file(agent / "mcp.json",
+             server_json(",\"env\":{\"PITH_FAKE_STRING_ID\":\"1\"}"));
+  std::vector<std::string> warnings;
+  auto manager = pi::mcp::Manager::start(agent, dir.path / ".pi", true, warnings);
+  check(warnings.empty(), "mcp string id: 无启动警告");
+  auto* echo = find_tool(manager->tools(), "mcp__fake__echo");
+  check(echo != nullptr, "mcp string id: 加载 echo");
+  if (echo != nullptr) {
+    const auto result = echo->execute(Json{{"text", "hi"}}, ToolContext{});
+    check(!result.is_error && result.text == "echo: hi", "mcp string id: 字符串 id 可匹配");
+  }
+}
+
 void test_config_merge() {
   TempDir dir;
   const auto agent = dir.path / "agent";
@@ -401,6 +417,7 @@ void test_call_result_conversion() {
 int main() {
   std::srand(42);
   test_mcp_stdio();
+  test_mcp_string_request_id();
   test_config_merge();
   test_mcp_http();
   test_call_result_conversion();
