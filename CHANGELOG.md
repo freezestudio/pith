@@ -16,6 +16,8 @@
 - 流式重试：流在 `finish_reason`/终止事件前中断时，`ProviderError` 标记为
   “未经过 provider 重试”，agent 在尚未输出内容时仍会按预算重试，不再被
   provider 重试预算误挡。
+- models.json 类型错误（如 `"contextWindow": "32000"`、`"reasoning": "yes"`）
+  现在会输出明确 warning，而不是被静默回退；布尔字段解析改为容错。
 
 ## 0.1.14 — 2026-12-01
 

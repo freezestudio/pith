@@ -103,6 +103,11 @@ double double_or(const Json& object, const char* key, double fallback) {
   return it != object.end() && it->is_number() ? it->get<double>() : fallback;
 }
 
+bool bool_or(const Json& object, const char* key, bool fallback) {
+  const auto it = object.find(key);
+  return it != object.end() && it->is_boolean() ? it->get<bool>() : fallback;
+}
+
 std::string string_or(const Json& object, const char* key, std::string fallback = {}) {
   const auto it = object.find(key);
   return it != object.end() && it->is_string() ? it->get<std::string>() : std::move(fallback);
@@ -398,7 +403,7 @@ ModelInfo model_from_json(const Json& value, const std::string& provider,
   if (const auto headers = value.find("headers"); headers != value.end()) {
     model.headers = merge_headers(std::move(model.headers), parse_headers(*headers));
   }
-  model.reasoning = value.value("reasoning", false);
+  model.reasoning = bool_or(value, "reasoning", false);
   model.context_window = number_or(value, "contextWindow", 128'000);
   model.max_tokens = number_or(value, "maxTokens", 16'384);
 
@@ -489,7 +494,7 @@ ModelInfo model_from_json(const Json& value, const std::string& provider,
 
 void apply_model_override(ModelInfo& model, const Json& value) {
   model.name = string_or(value, "name", model.name);
-  model.reasoning = value.value("reasoning", model.reasoning);
+  model.reasoning = bool_or(value, "reasoning", model.reasoning);
   model.context_window = number_or(value, "contextWindow", model.context_window);
   model.max_tokens = number_or(value, "maxTokens", model.max_tokens);
   if (const auto input = value.find("input"); input != value.end() && input->is_array()) {
@@ -579,6 +584,59 @@ void apply_model_override(ModelInfo& model, const Json& value) {
   }
 }
 
+// models.json 的类型错误目前会被 number_or/string_or 静默回退；这里提前
+// 报告，避免 "contextWindow": "32000" 只表现为“模型不对”。
+void validate_model_field_types(const Json& root, const std::filesystem::path& path,
+                                std::vector<std::string>& warnings) {
+  const auto providers = root.find("providers");
+  if (providers == root.end() || !providers->is_object()) {
+    return;
+  }
+  for (const auto& [provider, config] : providers->items()) {
+    if (!config.is_object()) {
+      continue;
+    }
+    const auto models = config.find("models");
+    if (models == config.end() || !models->is_array()) {
+      continue;
+    }
+    for (const auto& model : *models) {
+      if (!model.is_object()) {
+        continue;
+      }
+      const std::string id = string_or(model, "id");
+      if (id.empty()) {
+        continue;
+      }
+      const auto warn_type = [&](std::string_view field, std::string_view expected) {
+        warnings.push_back(path.native() + ": " + provider + "/" + id + "." +
+                           std::string{field} + " 应为 " + std::string{expected} +
+                           "，已忽略");
+      };
+      for (const char* field : {"contextWindow", "maxTokens"}) {
+        const auto it = model.find(field);
+        if (it != model.end() && !it->is_number()) {
+          warn_type(field, "数字");
+        }
+      }
+      for (const char* field : {"reasoning", "imageInput"}) {
+        const auto it = model.find(field);
+        if (it != model.end() && !it->is_boolean()) {
+          warn_type(field, "布尔值");
+        }
+      }
+      if (const auto cost = model.find("cost"); cost != model.end() && cost->is_object()) {
+        for (const char* field : {"input", "output", "cacheRead", "cacheWrite"}) {
+          const auto it = cost->find(field);
+          if (it != cost->end() && !it->is_number()) {
+            warn_type(std::string{"cost."} + field, "数字");
+          }
+        }
+      }
+    }
+  }
+}
+
 void apply_provider_file(std::vector<ModelInfo>& models,
                          std::unordered_map<std::string, VirtualModel>& virtual_models,
                          const std::filesystem::path& path,
@@ -594,6 +652,7 @@ void apply_provider_file(std::vector<ModelInfo>& models,
     warnings.push_back(path.native() + ": JSON 解析失败: " + e.what());
     return;
   }
+  validate_model_field_types(root, path, warnings);
   if (const auto virtuals = root.find("virtualModels");
       virtuals != root.end() && virtuals->is_object()) {
     for (const auto& [name, value] : virtuals->items()) {
@@ -641,7 +700,7 @@ void apply_provider_file(std::vector<ModelInfo>& models,
     }
     const std::vector<std::string> provider_headers =
         parse_headers(config.value("headers", Json::object()));
-    const bool auth_header = config.value("authHeader", false);
+    const bool auth_header = bool_or(config, "authHeader", false);
 
     if (base_url.empty()) {
       warnings.push_back("models.json: provider " + provider + " 缺少 baseUrl");

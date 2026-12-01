@@ -531,6 +531,40 @@ void test_catalog() {
   check(pi::provider::provider_env_key("unknown-provider").empty(), "catalog: 未知 provider env");
 }
 
+void test_type_diagnostics() {
+  TempDir dir;
+  const auto agent = dir.path / "agent";
+  write_file(agent / "models.json", R"json({
+    "providers": {
+      "openrouter": {
+        "models": [
+          {"id": "bad-types", "contextWindow": "32000", "maxTokens": 4096,
+           "reasoning": "yes", "cost": {"input": "1.5", "output": 2.0}}
+        ]
+      }
+    }
+  })json");
+  std::vector<std::string> warnings;
+  (void)pi::provider::ModelRegistry::load(agent, {}, warnings);
+  bool context_type = false;
+  bool reasoning_type = false;
+  bool cost_type = false;
+  for (const auto& warning : warnings) {
+    if (warning.find("contextWindow") != std::string::npos) {
+      context_type = true;
+    }
+    if (warning.find("reasoning") != std::string::npos) {
+      reasoning_type = true;
+    }
+    if (warning.find("cost.input") != std::string::npos) {
+      cost_type = true;
+    }
+  }
+  check(context_type, "models diagnostics: contextWindow 类型");
+  check(reasoning_type, "models diagnostics: reasoning 类型");
+  check(cost_type, "models diagnostics: cost.input 类型");
+}
+
 } // namespace
 
 int main() {
@@ -538,6 +572,7 @@ int main() {
   test_project_override();
   test_compat_detection();
   test_catalog();
+  test_type_diagnostics();
 
   if (g_failures != 0) {
     std::fprintf(stderr, "%d 项失败\n", g_failures);
