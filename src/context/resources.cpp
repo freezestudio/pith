@@ -447,6 +447,11 @@ std::string substitute(std::string_view body, const std::vector<std::string>& ar
 
 std::filesystem::path normalized_path(const std::filesystem::path& path) {
   std::error_code ec;
+  auto canonical = std::filesystem::weakly_canonical(path, ec);
+  if (!ec) {
+    return canonical;
+  }
+  ec.clear();
   auto absolute = std::filesystem::absolute(path, ec);
   if (ec) {
     absolute = path;

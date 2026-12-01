@@ -74,6 +74,10 @@ std::string bash_execution_text(const Json& message) {
     if (const auto full = message.find("fullOutputPath");
         full != message.end() && full->is_string()) {
       text += "\n\n[Output truncated. Full output: " + full->get<std::string>() + "]";
+    } else if (const auto error = message.find("fullOutputError");
+               error != message.end() && error->is_string()) {
+      text += "\n\n[Output truncated. Full output could not be saved: " +
+              error->get<std::string>() + "]";
     }
   }
   return text;

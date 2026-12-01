@@ -3,6 +3,7 @@
 #include "auth/callback_server.hpp"
 #include "auth/oauth.hpp"
 #include "config/paths.hpp"
+#include "provider/models.hpp"
 #include "provider/types.hpp"
 
 #include <unistd.h>
@@ -56,6 +57,45 @@ bool read_auth(const std::filesystem::path& path, Json& out) {
     return false;
   }
   return out.is_object();
+}
+
+// auth check 与运行时一致：auth.json 之外还接受 PITH_API_KEY 与 provider
+// 对应的环境变量（copilot/azure/anthropic 等有专用变量名）。
+bool env_credential_available(std::string_view provider) {
+  const auto has_env = [](std::string_view name) {
+    if (name.empty()) {
+      return false;
+    }
+    const char* value = std::getenv(std::string{name}.c_str());
+    return value != nullptr && *value != '\0';
+  };
+  if (has_env("PITH_API_KEY")) {
+    return true;
+  }
+  std::vector<std::string> names;
+  const std::string provider_env = provider::provider_env_key(provider);
+  if (!provider_env.empty()) {
+    names.push_back(provider_env);
+  }
+  if (provider == "anthropic") {
+    names.push_back("ANTHROPIC_AUTH_TOKEN");
+    names.push_back("ANTHROPIC_OAUTH_TOKEN");
+  } else if (provider == "google" || provider == "gemini") {
+    names.push_back("GEMINI_API_KEY");
+    names.push_back("GOOGLE_API_KEY");
+  } else if (provider == "azure" || provider == "azure-openai") {
+    names.push_back("AZURE_OPENAI_API_KEY");
+  }
+  if (provider_env.empty()) {
+    names.push_back("OPENAI_API_KEY");
+    names.push_back("DEEPSEEK_API_KEY");
+  }
+  for (const auto& name : names) {
+    if (has_env(name)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 bool write_auth(const std::filesystem::path& path, const Json& auth, std::string& error) {
@@ -217,10 +257,14 @@ int run_auth_command(int argc, char** argv) {
   Json auth;
   const bool exists = read_auth(path, auth);
   if (!exists && command != "login") {
-    // check 指定了 provider 时仍要继续，输出 MISSING 而不是直接返回 0。
-    if (command == "list" || (command == "check" && argc < 3)) {
+    // check 指定了 provider 时仍要继续并检查环境变量；无参数时没有可枚举项。
+    if (command == "list") {
       std::cout << "auth.json 不存在或为空: " << path.native() << '\n';
       return 0;
+    }
+    if (command == "check" && argc < 3) {
+      std::cout << "auth.json 不存在或为空: " << path.native() << '\n';
+      return 1;
     }
   }
 
@@ -261,12 +305,15 @@ int run_auth_command(int argc, char** argv) {
     bool missing = false;
     for (const auto& provider : providers) {
       const auto credential = resolve_auth_credential(agent_dir, provider);
-      std::cout << provider << ": " << (credential ? "OK" : "MISSING");
+      const bool from_env = !credential && env_credential_available(provider);
+      std::cout << provider << ": " << ((credential || from_env) ? "OK" : "MISSING");
       if (credential && credential->oauth) {
         std::cout << " (oauth)";
+      } else if (from_env) {
+        std::cout << " (env)";
       }
       std::cout << '\n';
-      if (!credential) {
+      if (!credential && !from_env) {
         missing = true;
       }
     }

@@ -149,6 +149,7 @@ pith_add_module(pith_auth STATIC
     pith_base
     pith_config
     pith_protocol
+    pith_provider
   STD_PCH)
 
 pith_add_module(pith_provider STATIC

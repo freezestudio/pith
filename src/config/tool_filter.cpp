@@ -66,6 +66,7 @@ bool ToolFilter::allowed(std::string_view name) const {
     if (explicit_list) {
       bool matched = false;
       bool keep_mcp = !no_tools;
+      const bool mcp_tool = name.rfind("mcp__", 0) == 0;
       for (const auto& entry : allow) {
         if (!entry.empty() && entry.rfind("mcp__", 0) == 0) {
           keep_mcp = false;
@@ -74,7 +75,9 @@ bool ToolFilter::allowed(std::string_view name) const {
           matched = true;
         }
       }
-      enabled = builtin ? matched : (keep_mcp || matched);
+      // 显式白名单只额外保留 MCP 工具（pi 语义）；插件/扩展工具必须显式列出，
+      // 否则 `--tools read,grep` 会静默暴露任意自定义工具。
+      enabled = builtin ? matched : (mcp_tool ? (keep_mcp || matched) : matched);
     } else {
       for (const auto& entry : allow) {
         if (!signed_entry(entry)) {

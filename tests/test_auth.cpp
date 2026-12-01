@@ -397,6 +397,29 @@ void test_auth_cli() {
   // auth.json 缺失时指定 provider 不再提前返回 0，而是报告 MISSING。
   setenv("PITH_AGENT_DIR", empty_agent.c_str(), 1);
   check(run({"auth", "check", "deepseek"}) == 1, "auth cli: auth.json 缺失时 MISSING");
+  check(run({"auth", "check"}) == 1, "auth cli: 无参数且无 auth.json 返回 1");
+
+  const char* old_pith_key = std::getenv("PITH_API_KEY");
+  const char* old_deepseek_key = std::getenv("DEEPSEEK_API_KEY");
+  const bool had_pith_key = old_pith_key != nullptr;
+  const bool had_deepseek_key = old_deepseek_key != nullptr;
+  const std::string saved_pith_key = had_pith_key ? old_pith_key : "";
+  const std::string saved_deepseek_key = had_deepseek_key ? old_deepseek_key : "";
+  setenv("PITH_API_KEY", "env-test-key", 1);
+  check(run({"auth", "check", "deepseek"}) == 0, "auth cli: PITH_API_KEY 计为已配置");
+  unsetenv("PITH_API_KEY");
+  setenv("DEEPSEEK_API_KEY", "env-test-key", 1);
+  check(run({"auth", "check", "deepseek"}) == 0, "auth cli: provider env 计为已配置");
+  if (had_pith_key) {
+    setenv("PITH_API_KEY", saved_pith_key.c_str(), 1);
+  } else {
+    unsetenv("PITH_API_KEY");
+  }
+  if (had_deepseek_key) {
+    setenv("DEEPSEEK_API_KEY", saved_deepseek_key.c_str(), 1);
+  } else {
+    unsetenv("DEEPSEEK_API_KEY");
+  }
 
   if (old_agent != nullptr) {
     setenv("PITH_AGENT_DIR", saved_agent.c_str(), 1);

@@ -14,6 +14,7 @@
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <optional>
@@ -199,8 +200,17 @@ agent::ToolResult BashTool::execute_with_updates(const agent::Json& arguments,
   ::close(pipe_fds[1]);
 
   const auto log_path = make_log_path();
+  errno = 0;
   std::ofstream log(log_path, std::ios::binary | std::ios::trunc);
   const bool log_ok = static_cast<bool>(log);
+  std::string log_error;
+  if (!log_ok) {
+    log_error = "无法创建完整输出文件 " + log_path.native();
+    if (errno != 0) {
+      log_error += ": ";
+      log_error += std::strerror(errno);
+    }
+  }
 
   const auto started_at = std::chrono::steady_clock::now();
   std::optional<std::chrono::steady_clock::time_point> deadline;
@@ -323,6 +333,8 @@ agent::ToolResult BashTool::execute_with_updates(const agent::Json& arguments,
         }
         output += ". Full output: " + log_path.native() + "]";
       }
+    } else {
+      output += "\n\n[Output truncated. Full output could not be saved: " + log_error + "]";
     }
   } else {
     output = captured.tail;
@@ -368,6 +380,8 @@ agent::ToolResult BashTool::execute_with_updates(const agent::Json& arguments,
     details["truncation"] = std::move(summary);
     if (log_ok) {
       details["fullOutputPath"] = log_path.native();
+    } else {
+      details["fullOutputError"] = log_error;
     }
   }
 

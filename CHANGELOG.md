@@ -19,6 +19,14 @@
   不再用 DeepSeek key 请求 Anthropic 端点导致 404 崩溃。
 - 插件 UI tmux 冒烟显式 `--no-approve`，避免宿主机 `.agents/skills` 触发
   trust 弹窗吞掉测试输入。
+- bash：完整输出写入临时文件失败时，返回 `details.fullOutputError`、RPC
+  `fullOutputError` 与会话脚注，不再静默丢弃原因。
+- `--tools` 显式白名单不再默认暴露插件/扩展工具：只有 MCP（`mcp__`）按原语义
+  保留，自定义工具必须显式列出；`--no-builtin-tools` 行为不变。
+- `auth check` 同时接受 `PITH_API_KEY` 与 provider 环境变量，输出
+  `OK (env)`；无参数且 auth.json 缺失返回 1。
+- 项目 trust 与 `.agents/skills` 的 HOME 边界改用 `weakly_canonical`，
+  符号链接 HOME 下不再越过 HOME 扫描。
 
 ### 文档
 

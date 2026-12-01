@@ -25,6 +25,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <unistd.h>
 
 namespace {
 
@@ -507,6 +508,39 @@ void test_bash() {
   check(result.text.find("of 3000") != std::string::npos, "bash: 行数提示");
 }
 
+void test_bash_full_output_error() {
+#if !defined(_WIN32)
+  if (::geteuid() == 0) {
+    return; // root 不受目录权限限制
+  }
+  TempDir dir;
+  pi::tool::BashTool bash;
+  const auto ctx = context_for(dir.path);
+  const auto blocked = dir.path / "no-write";
+  std::filesystem::create_directories(blocked);
+  std::filesystem::permissions(
+      blocked, std::filesystem::perms::owner_read | std::filesystem::perms::owner_exec,
+      std::filesystem::perm_options::replace);
+
+  const char* saved_tmp = std::getenv("TMPDIR");
+  const std::string saved_tmp_text = saved_tmp != nullptr ? saved_tmp : "";
+  setenv("TMPDIR", blocked.c_str(), 1);
+  const auto result = bash.execute(Json::parse(R"({"command":"seq 1 3000"})"), ctx);
+  if (saved_tmp != nullptr) {
+    setenv("TMPDIR", saved_tmp_text.c_str(), 1);
+  } else {
+    unsetenv("TMPDIR");
+  }
+  std::filesystem::permissions(blocked, std::filesystem::perms::owner_all,
+                               std::filesystem::perm_options::replace);
+
+  check(result.text.find("Full output could not be saved") != std::string::npos,
+        "bash: 完整输出失败原因进入上下文");
+  check(result.details.contains("fullOutputError"), "bash: fullOutputError details");
+  check(result.details.contains("fullOutputPath") == false, "bash: 失败时无 fullOutputPath");
+#endif
+}
+
 void test_glob() {
   using pi::tool::glob_match;
   check(glob_match("*.ts", "a.ts"), "glob: 单层星号");
@@ -942,6 +976,7 @@ int main() {
   test_read_limits();
   test_truncate();
   test_bash();
+  test_bash_full_output_error();
   test_bash_streaming();
   test_glob();
   test_find();

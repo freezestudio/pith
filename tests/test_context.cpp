@@ -383,6 +383,20 @@ void test_settings_and_trust() {
   std::filesystem::create_directories(fake_home.path / "outside" / ".agents" / "skills" / "x");
   check(!pi::context::project_has_local_resources(repo, repo / ".pith"),
         "trust: 仓库根之上的 .agents/skills 不触发");
+
+  // HOME 是符号链接时也必须按 canonical 路径比较，否则会越过 HOME 扫描。
+  const auto real_home = fake_home.path / "real-home";
+  const auto link_home = fake_home.path / "home-link";
+  std::filesystem::create_directories(real_home / ".agents" / "skills" / "global");
+  std::error_code symlink_ec;
+  std::filesystem::create_directory_symlink(real_home, link_home, symlink_ec);
+  if (!symlink_ec) {
+    const auto linked_repo = real_home / "repo";
+    std::filesystem::create_directories(linked_repo);
+    setenv("HOME", link_home.c_str(), 1);
+    check(!pi::context::project_has_local_resources(linked_repo, linked_repo / ".pith"),
+          "trust: 符号链接 HOME 下 .agents/skills 不算项目资源");
+  }
   if (saved_home != nullptr) {
     setenv("HOME", saved_home_text.c_str(), 1);
   } else {

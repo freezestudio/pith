@@ -364,6 +364,8 @@ void test_tool_filter() {
   check(filter.allowed("read") && filter.allowed("grep"), "filter: 白名单内");
   check(!filter.allowed("bash"), "filter: 白名单外");
   check(filter.allowed("mcp__x__y"), "filter: 白名单默认保留 MCP");
+  check(!filter.allowed("fake_echo"), "filter: 显式白名单排除插件工具");
+  check(!filter.allowed("tool_search"), "filter: 显式白名单排除 tool_search");
 
   filter.allow = {"mcp__fake__*"};
   check(!filter.allowed("read") && filter.allowed("mcp__fake__echo"), "filter: 显式 MCP 白名单");

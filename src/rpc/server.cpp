@@ -724,6 +724,10 @@ void Server::cmd_bash(const Json& command, const std::string& id) {
       if (full != result.details.end()) {
         data["fullOutputPath"] = *full;
       }
+      const auto full_error = result.details.find("fullOutputError");
+      if (full_error != result.details.end()) {
+        data["fullOutputError"] = *full_error;
+      }
     }
     respond(id, "bash", std::move(data));
     bash_busy_.store(false, std::memory_order_relaxed);
