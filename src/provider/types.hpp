@@ -275,13 +275,17 @@ struct ProviderError : std::runtime_error {
   ErrorKind kind = ErrorKind::Unknown;
   long status = 0;
   std::optional<std::int64_t> retry_after_ms;
+  // HTTP 错误通常发生在 provider 已按 max_retries 重试之后；流解析错误为 false。
+  bool after_retries = true;
 
   ProviderError(ErrorKind error_kind, std::string message, long http_status = 0,
-                std::optional<std::int64_t> retry_after = std::nullopt)
+                std::optional<std::int64_t> retry_after = std::nullopt,
+                bool retried = true)
       : std::runtime_error(std::move(message)),
         kind(error_kind),
         status(http_status),
-        retry_after_ms(retry_after) {}
+        retry_after_ms(retry_after),
+        after_retries(retried) {}
 };
 
 // 流事件的上下文元数据（插件 provider_stream_event 使用）。

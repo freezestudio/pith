@@ -15,6 +15,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -695,6 +696,26 @@ void test_auto_retry() {
     check(!result.completed, "retry budget: 最终失败");
     check(provider.requests.size() == 1, "retry budget: provider 层用尽即停止");
     check(starts == 0, "retry budget: 不叠加 agent 重试");
+  }
+
+  {
+    auto session = pi::session::Session::create(dir.path / "stream-retry.jsonl", "/tmp");
+    ToolRegistry tools;
+    MockProvider provider;
+    provider.handler = [](const ChatRequest&, const std::atomic_bool*) -> ChatResult {
+      throw pi::provider::ProviderError{pi::provider::ErrorKind::Network,
+                                        "stream ended prematurely", 0, std::nullopt, false};
+    };
+    AgentOptions options;
+    options.auto_retry = true;
+    options.auto_retry_max = 3;
+    // provider 的 HTTP 重试预算已用 3 次，但流解析错误并未被 provider 重试。
+    options.provider_retry_max = 3;
+    options.auto_retry_base_ms = 1;
+    AgentLoop loop(provider, session, tools, options);
+    const auto result = loop.run("hi");
+    check(!result.completed, "stream retry: 最终失败");
+    check(provider.requests.size() == 4, "stream retry: agent 仍重试 3 次");
   }
 
   {

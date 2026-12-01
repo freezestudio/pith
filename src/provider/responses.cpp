@@ -404,7 +404,7 @@ void ResponsesStreamParser::feed(std::string_view bytes) {
 void ResponsesStreamParser::finish() {
   if (!finished_) {
     throw ProviderError{ErrorKind::Network,
-                        "Responses 流在 response.completed 之前中断，响应可能不完整"};
+                        "Responses 流在 response.completed 之前中断，响应可能不完整", 0, std::nullopt, false};
   }
   if (result_.stop_reason.empty()) {
     result_.stop_reason = result_.has_tool_calls() ? "toolUse" : "stop";

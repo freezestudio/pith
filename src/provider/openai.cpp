@@ -444,7 +444,7 @@ void OpenAiStreamParser::finish() {
   result_.api = "openai-completions";
   if (!done_ && result_.stop_reason.empty()) {
     throw ProviderError{ErrorKind::Network,
-                        "OpenAI 流在 finish_reason/[DONE] 之前中断，响应可能不完整"};
+                        "OpenAI 流在 finish_reason/[DONE] 之前中断，响应可能不完整", 0, std::nullopt, false};
   }
 
   // 工具 index 跳变时可能留下空槽位，剔除。

@@ -13,6 +13,9 @@
 - TUI：`wl-copy` 显式使用 `--type text/plain`，避免 Wayland 剪贴板管理器
   按内容猜测 MIME 类型后丢弃。
 - TUI：插件 UI 超时/取消后唤醒主线程重绘，不再残留对话框。
+- 流式重试：流在 `finish_reason`/终止事件前中断时，`ProviderError` 标记为
+  “未经过 provider 重试”，agent 在尚未输出内容时仍会按预算重试，不再被
+  provider 重试预算误挡。
 
 ## 0.1.14 — 2026-12-01
 

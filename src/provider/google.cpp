@@ -354,7 +354,7 @@ void GoogleStreamParser::feed(std::string_view bytes) {
 void GoogleStreamParser::finish() {
   if (!finished_) {
     throw ProviderError{ErrorKind::Network,
-                        "Gemini 流在 finishReason 之前中断，响应可能不完整"};
+                        "Gemini 流在 finishReason 之前中断，响应可能不完整", 0, std::nullopt, false};
   }
   if (result_.stop_reason.empty()) {
     result_.stop_reason = result_.has_tool_calls() ? "toolUse" : "stop";

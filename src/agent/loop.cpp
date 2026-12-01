@@ -881,10 +881,11 @@ RunResult AgentLoop::run_loop(const AgentEventCallback& on_event) {
         // ProviderError 说明 provider 层已按 max_retries 重试过；这部分计入总预算，
         // 避免两层叠加成 4×4 次请求。普通 std::runtime_error（流解析等）仍由
         // agent 层兜底重试。
+        const auto* provider_failure = dynamic_cast<const provider::ProviderError*>(&e);
+        const bool provider_already_retried =
+            provider_failure != nullptr && provider_failure->after_retries;
         const int provider_retries_consumed =
-            dynamic_cast<const provider::ProviderError*>(&e) != nullptr
-                ? std::max(0, options_.provider_retry_max)
-                : 0;
+            provider_already_retried ? std::max(0, options_.provider_retry_max) : 0;
         const int retry_budget =
             std::max(0, options_.auto_retry_max - provider_retries_consumed);
         if (!streamed && options_.auto_retry && is_retryable_failure(e) &&
