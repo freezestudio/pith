@@ -5,7 +5,7 @@ pi（https://pi.dev）核心功能的 C++ 移植版。可执行文件名为 `pit
 
 ## 状态
 
-主干已可构建、测试与发布（当前 `0.1.14`，29 个 CTest），已实现：
+主干已可构建、测试与发布（当前 `0.1.15`，29 个 CTest），已实现：
 
 - [x] CMake + C++26 + stdexec（锁 commit）
 - [x] stdexec 薄封装（线程池 / sender / parallel_map）
@@ -114,7 +114,7 @@ PICPP_STDEXEC_DIR=/path/to/stdexec ./scripts/release.sh
 ./scripts/install.sh --uninstall
 ```
 
-变更记录见 `CHANGELOG.md`（当前 `0.1.14`）。打 tag 触发 Gitea Actions 发布
+变更记录见 `CHANGELOG.md`（当前 `0.1.15`）。打 tag 触发 Gitea Actions 发布
 （`.gitea/workflows/release.yml`，使用 annotated tag 说明作为 Release notes）：
 
 ```bash
@@ -167,8 +167,8 @@ MCP 详见 `docs/17-mcp模块.md`。
 `docs/13-与pi对照与开发路线图.md`。
 项目全景、架构、进度与风险清单见 `docs/33-项目全景与风险评估.md`；
 发布前置检查、真机矩阵与回退流程见 `docs/34-发布检查清单.md`。
-pi 1.7.0 增量、0.1.14 现状与 0.1.15 候选见
-`docs/35-pi-1.7.0对比与0.1.14现状.md`。
+pi 1.7.0 增量、0.1.15 现状与 0.1.16 候选见
+`docs/35-pi-1.7.0对比与现状.md`。
 最新体检结论与下一阶段（M12–M16）规划见 `docs/25-现状体检与下一阶段路线图.md`。
 模块化、现代 C++ 与插件化重构方案见 `docs/27-重构与现代C++方案.md`。
 插件 C ABI 与清单协议见 `docs/28-插件SDK-v1.md`。
