@@ -1,7 +1,7 @@
 #include "plugin/host.hpp"
 #include "base/json.hpp"
 
-#include "base/child_process.hpp"
+#include "platform/process.hpp"
 #include "plugin/signature.hpp"
 
 #include "plugin/native.hpp"
@@ -150,8 +150,8 @@ Result<std::shared_ptr<PluginProcess>> PluginProcess::start(const PluginManifest
     ::close(in_pipe[1]);
     ::close(out_pipe[0]);
     ::close(out_pipe[1]);
-    pi::child_process::close_inherited_fds();
-    pi::child_process::scrub_sensitive_env();
+    pi::platform::close_inherited_fds();
+    pi::platform::scrub_sensitive_env();
     if (!sandbox_temp.empty()) {
       const std::string tmp = sandbox_temp.native();
       ::setenv("TMPDIR", tmp.c_str(), 1);

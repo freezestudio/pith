@@ -12,6 +12,7 @@
 #include "context/resources.hpp"
 #include "provider/models.hpp"
 #include "provider/provider.hpp"
+#include "platform/terminal.hpp"
 #include "rpc/run.hpp"
 #include "session/export_html.hpp"
 #include "session/store.hpp"
@@ -27,7 +28,6 @@
 #include <memory>
 #include <string>
 #include <string_view>
-#include <unistd.h>
 
 namespace pi::cli {
 
@@ -127,7 +127,7 @@ int run_cli(const Options& options) {
     return run_selftest();
   }
   if (options.resume && (options.mode != "print" || options.print_forced ||
-                         ::isatty(STDIN_FILENO) != 1 || ::isatty(STDOUT_FILENO) != 1)) {
+                         !platform::stdin_is_tty() || !platform::stdout_is_tty())) {
     std::fprintf(stderr, "pith: --resume 需要交互式终端，且不能与 -p/--mode 同用\n");
     return 2;
   }
@@ -184,7 +184,7 @@ int run_cli(const Options& options) {
   }
   // 终端下默认进入交互界面（与原生 pi 一致）；-p 强制一次性输出。
   if (options.mode == "print" && !options.print_forced && !options.list_sessions &&
-      !options.list_models && ::isatty(STDIN_FILENO) == 1 && ::isatty(STDOUT_FILENO) == 1) {
+      !options.list_models && platform::stdin_is_tty() && platform::stdout_is_tty()) {
     return tui::run(options);
   }
 
@@ -224,7 +224,7 @@ int run_cli(const Options& options) {
   }
 
   std::string stdin_text;
-  if (::isatty(STDIN_FILENO) == 0) {
+  if (!platform::stdin_is_tty()) {
     stdin_text = read_stdin();
   }
   std::string prompt = stdin_text + file_text + options.prompt;

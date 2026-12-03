@@ -3,14 +3,12 @@
 #include "auth/callback_server.hpp"
 #include "auth/oauth.hpp"
 #include "config/paths.hpp"
+#include "platform/fsutil.hpp"
+#include "platform/process.hpp"
 #include "provider/models.hpp"
 #include "provider/types.hpp"
 
-#include <fcntl.h>
-#include <unistd.h>
-
 #include <chrono>
-#include <cerrno>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
@@ -109,47 +107,10 @@ bool write_auth(const std::filesystem::path& path, const Json& auth, std::string
     return false;
   }
 
-  // 先写同目录临时文件（创建时即 0600），fsync 后原子 rename；避免
-  // 先以默认 umask 落盘再 chmod 的短暂可读窗口，也避免并发写入截断。
-  std::filesystem::path temp = path;
-  temp += ".tmp";
-  temp += "." + std::to_string(::getpid());
-  const int fd = ::open(temp.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
-  if (fd < 0) {
-    error = "无法写入 auth.json: " + std::string{std::strerror(errno)};
-    return false;
-  }
   const std::string text = dump_json(auth, 2) + "\n";
-  std::size_t offset = 0;
-  bool failed = false;
-  while (offset < text.size()) {
-    const ssize_t written = ::write(fd, text.data() + offset, text.size() - offset);
-    if (written < 0) {
-      if (errno == EINTR) {
-        continue;
-      }
-      error = "写入 auth.json 失败: " + std::string{std::strerror(errno)};
-      failed = true;
-      break;
-    }
-    offset += static_cast<std::size_t>(written);
-  }
-  if (!failed && ::fsync(fd) != 0) {
-    error = "同步 auth.json 失败: " + std::string{std::strerror(errno)};
-    failed = true;
-  }
-  if (::close(fd) != 0 && !failed) {
-    error = "关闭 auth.json 失败: " + std::string{std::strerror(errno)};
-    failed = true;
-  }
-  if (failed) {
-    std::filesystem::remove(temp, ec);
-    return false;
-  }
-  std::filesystem::rename(temp, path, ec);
-  if (ec) {
-    error = "替换 auth.json 失败: " + ec.message();
-    std::filesystem::remove(temp, ec);
+  // 同目录临时文件 + fsync + 原子替换（POSIX rename / Windows MoveFileEx）。
+  if (const auto written = platform::atomic_write(path, text, 0600); !written) {
+    error = "写入 auth.json 失败: " + written.error().message;
     return false;
   }
   return true;
@@ -499,8 +460,7 @@ int run_auth_command(int argc, char** argv) {
     const char* from_env = std::getenv("PITH_API_KEY");
     std::string key = from_env == nullptr ? std::string{} : std::string{from_env};
     if (key.empty()) {
-      char* input = ::getpass("API key: ");
-      key = input == nullptr ? std::string{} : std::string{input};
+      key = platform::read_password("API key: ");
     }
     if (key.empty()) {
       std::cerr << "pith: API key 为空\n";

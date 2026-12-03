@@ -1,5 +1,5 @@
 add_executable(test_base test_base.cpp)
-target_link_libraries(test_base PRIVATE pith_base)
+target_link_libraries(test_base PRIVATE pith_base pith_platform)
 add_test(NAME base COMMAND test_base)
 
 add_executable(test_crypto test_crypto.cpp)

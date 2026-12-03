@@ -37,9 +37,20 @@ function(pith_add_module name)
     $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/pith>)
 
   if(NOT PITH_MODULE_INTERFACE)
-    target_compile_options(${name} PRIVATE -Wall -Wextra -Wpedantic -Wshadow)
-    if(PICPP_WERROR)
-      target_compile_options(${name} PRIVATE -Werror)
+    if(MSVC)
+      # /utf-8 是硬要求：源码里有中文字面量，缺省会按本地代码页（GBK）解释；
+      # /Zc:__cplusplus 让 __cplusplus 反映真实标准，否则 cpp_features.hpp
+      # 的特性探测全部失效。
+      target_compile_options(${name} PRIVATE
+        /W4 /permissive- /utf-8 /Zc:__cplusplus /EHsc /bigobj)
+      if(PICPP_WERROR)
+        target_compile_options(${name} PRIVATE /WX)
+      endif()
+    else()
+      target_compile_options(${name} PRIVATE -Wall -Wextra -Wpedantic -Wshadow)
+      if(PICPP_WERROR)
+        target_compile_options(${name} PRIVATE -Werror)
+      endif()
     endif()
   endif()
 

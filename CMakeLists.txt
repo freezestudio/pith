@@ -18,6 +18,12 @@ elseif(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
     message(FATAL_ERROR
       "pith 需要 Clang 17+（当前 ${CMAKE_CXX_COMPILER_VERSION}）")
   endif()
+elseif(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
+  # stdexec 的 CI 矩阵从 VS 2022 17.13（19.43）起验证 MSVC。
+  if(CMAKE_CXX_COMPILER_VERSION VERSION_LESS 19.43)
+    message(FATAL_ERROR
+      "pith 需要 MSVC 19.43+（VS 2022 17.13+；当前 ${CMAKE_CXX_COMPILER_VERSION}）")
+  endif()
 endif()
 
 # ---- 标准：默认 C++26，可用 -DPICPP_STD=23 回退 ----
@@ -27,6 +33,12 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
+# MSVC 没有独立的 C++23 档，26 由 /std:c++latest 承载；cxx_std_26 元特性
+# 到 CMake 3.30 才完整实现，低版本在 MSVC 上行为不可靠。
+if(MSVC AND PICPP_STD STREQUAL "26" AND CMAKE_VERSION VERSION_LESS 3.30)
+  message(FATAL_ERROR "MSVC + C++26 需要 CMake 3.30+（当前 ${CMAKE_VERSION}）")
+endif()
+
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
   set(CMAKE_BUILD_TYPE RelWithDebInfo CACHE STRING "" FORCE)
 endif()
@@ -35,6 +47,12 @@ option(PICPP_BUILD_TESTS "构建测试" ON)
 option(PICPP_WERROR "警告视为错误" OFF)
 option(PICPP_STATIC_RUNTIME "静态链接 libstdc++/libgcc（发布产物用）" OFF)
 option(PICPP_BUILD_BENCH "构建性能基准" OFF)
+
+# MSVC 的对应物是 /MT（MultiThreaded）；必须对全部 target 一致，否则
+# 链接时报 LNK2038 RuntimeLibrary 不匹配。变量要在创建 target 之前设置。
+if(MSVC AND PICPP_STATIC_RUNTIME)
+  set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+endif()
 
 include(cmake/Dependencies.cmake)
 include(cmake/PithModule.cmake)
@@ -101,6 +119,17 @@ pith_add_module(pith_base STATIC
 # 版本宏随 pith_base 导出，find_package(pith) 的消费者也能拿到正确版本。
 target_compile_definitions(pith_base PUBLIC PITH_VERSION="${PROJECT_VERSION}")
 
+# 平台抽象层：Windows 移植时唯一允许出现系统 API 差异的模块。
+# 只依赖 pith_base（Result/Error），被下列业务模块以 PUBLIC 依赖引入。
+pith_add_module(pith_platform STATIC
+  SOURCES
+    src/platform/fsutil.cpp
+    src/platform/process.cpp
+    src/platform/terminal.cpp
+  DEPS
+    pith_base
+  STD_PCH)
+
 # 图片缩放（inputLimits.images.resize）：libpng + libjpeg 可选。
 # 缺失时 resize_image 返回 nullopt，构建与运行不受影响。
 find_package(PNG QUIET)
@@ -139,6 +168,7 @@ pith_add_module(pith_config STATIC
     src/config/paths.cpp
     src/config/tool_filter.cpp
   DEPS
+    pith_platform
     pith_base
     pith_session
   STD_PCH)
@@ -161,6 +191,7 @@ pith_add_module(pith_auth STATIC
     src/auth/oauth.cpp
     src/auth/pkce.cpp
   DEPS
+    pith_platform
     pith_base
     pith_config
     pith_protocol
@@ -203,6 +234,7 @@ pith_add_module(pith_plugin STATIC
     src/plugin/signature.cpp
     src/plugin/status.cpp
   DEPS
+    pith_platform
     pith_base
     pith_tool_api
     pith_tools
@@ -228,6 +260,7 @@ pith_add_module(pith_tools STATIC
     src/tool/walk.cpp
     src/tool/write.cpp
   DEPS
+    pith_platform
     pith_base
     pith_tool_api
   STD_PCH)
@@ -242,6 +275,7 @@ pith_add_module(pith_context STATIC
     src/context/tokens.cpp
     src/context/transcript.cpp
   DEPS
+    pith_platform
     pith_base
     pith_config
     pith_protocol
@@ -267,6 +301,7 @@ pith_add_module(pith_mcp STATIC
   SOURCES
     src/mcp/client.cpp
   DEPS
+    pith_platform
     pith_base
     pith_protocol
     pith_tool_api
@@ -331,10 +366,10 @@ pith_add_module(pith_tui STATIC
     src/tui/line_editor.cpp
     src/tui/markdown.cpp
     src/tui/search.cpp
-    src/tui/terminal.cpp
     src/tui/terminal_image.cpp
     src/tui/theme.cpp
   DEPS
+    pith_platform
     pith_base
     pith_context
     pith_protocol
@@ -356,6 +391,7 @@ pith_add_module(pith_frontend_tui STATIC
     src/frontend/tui/plugin_panel.cpp
     src/frontend/tui/run.cpp
   DEPS
+    pith_platform
     pith_agent
     pith_auth
     pith_base
@@ -383,6 +419,7 @@ pith_add_module(pith_cli STATIC
     src/cli/selftest.cpp
     src/cli/sign_cli.cpp
   DEPS
+    pith_platform
     pith_agent
     pith_async
     pith_auth
@@ -404,6 +441,7 @@ pith_add_module(pith_cli STATIC
 # 业务模块聚合（不含前端）。
 add_library(pith_core INTERFACE)
 target_link_libraries(pith_core INTERFACE
+  pith_platform
   pith_agent
   pith_async
   pith_auth
@@ -436,7 +474,7 @@ endif()
 # ---------------------------------------------------------------------------
 include(CMakePackageConfigHelpers)
 
-install(TARGETS pith_base pith_plugin pith_tool_api pith_tools
+install(TARGETS pith_base pith_platform pith_plugin pith_tool_api pith_tools
   EXPORT pithTargets
   ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
   LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
@@ -445,8 +483,8 @@ install(TARGETS pith_base pith_plugin pith_tool_api pith_tools
 install(TARGETS pith RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 
 # 与 install(TARGETS ... EXPORT pithTargets) 保持一致：只安装
-# base / tool_api / tool / plugin 的公共头。
-install(DIRECTORY src/base src/tool_api src/tool src/plugin
+# base / platform / tool_api / tool / plugin 的公共头。
+install(DIRECTORY src/base src/platform src/tool_api src/tool src/plugin
   DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/pith
   FILES_MATCHING PATTERN "*.hpp")
 

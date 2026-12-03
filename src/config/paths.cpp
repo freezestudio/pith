@@ -1,10 +1,12 @@
 #include "config/paths.hpp"
 
+#include "base/fs.hpp"
+#include "platform/fsutil.hpp"
+#include "platform/process.hpp"
 #include "session/store.hpp"
 
 #include <algorithm>
 #include <ranges>
-#include <cstdlib>
 #include <fstream>
 #include <stdexcept>
 #include <string>
@@ -14,21 +16,21 @@
 namespace pi::config {
 
 std::filesystem::path default_agent_dir() {
-  if (const char* env = std::getenv("PITH_AGENT_DIR"); env != nullptr && *env != '\0') {
-    return std::filesystem::path{env};
+  if (const auto env = platform::get_env("PITH_AGENT_DIR"); env && !env->empty()) {
+    return fs::from_utf8(*env);
   }
-  if (const char* home = std::getenv("HOME"); home != nullptr && *home != '\0') {
-    return std::filesystem::path{home} / ".pith";
+  if (const auto home = platform::home_dir(); !home.empty()) {
+    return home / ".pith";
   }
   return std::filesystem::path{".pith"};
 }
 
 std::filesystem::path pi_agent_dir() {
-  if (const char* env = std::getenv("PI_CODING_AGENT_DIR"); env != nullptr && *env != '\0') {
-    return std::filesystem::path{env};
+  if (const auto env = platform::get_env("PI_CODING_AGENT_DIR"); env && !env->empty()) {
+    return fs::from_utf8(*env);
   }
-  if (const char* home = std::getenv("HOME"); home != nullptr && *home != '\0') {
-    return std::filesystem::path{home} / ".pi" / "agent";
+  if (const auto home = platform::home_dir(); !home.empty()) {
+    return home / ".pi" / "agent";
   }
   return {};
 }
@@ -43,17 +45,18 @@ std::filesystem::path cwd_session_dir(const std::filesystem::path& session_dir,
 } // namespace
 
 std::filesystem::path default_session_dir() {
-  if (const char* env = std::getenv("PITH_AGENT_DIR"); env != nullptr && *env != '\0') {
-    return std::filesystem::path{env} / "sessions";
+  if (const auto env = platform::get_env("PITH_AGENT_DIR"); env && !env->empty()) {
+    return fs::from_utf8(*env) / "sessions";
   }
-  if (const char* home = std::getenv("HOME"); home != nullptr && *home != '\0') {
-    return std::filesystem::path{home} / ".pith" / "sessions";
+  if (const auto home = platform::home_dir(); !home.empty()) {
+    return home / ".pith" / "sessions";
   }
   return std::filesystem::path{".pith"} / "sessions";
 }
 
 std::string encode_cwd(const std::filesystem::path& cwd) {
-  std::string text = cwd.native();
+  // 统一 generic（/）形式；Windows 盘符的 ':' 等由 sanitize_filename 处理。
+  std::string text = fs::to_generic_utf8(cwd);
   if (!text.empty() && text.front() == '/') {
     text.erase(text.begin());
   }
@@ -62,7 +65,7 @@ std::string encode_cwd(const std::filesystem::path& cwd) {
       ch = '-';
     }
   }
-  return "--" + text + "--";
+  return "--" + platform::sanitize_filename(text) + "--";
 }
 
 std::filesystem::path new_session_path(const std::filesystem::path& session_dir,

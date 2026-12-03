@@ -6,8 +6,8 @@
 #include "cli/plugin_cli.hpp"
 #include "cli/run.hpp"
 #include "cli/sign_cli.hpp"
+#include "platform/process.hpp"
 
-#include <csignal>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -71,7 +71,7 @@ int apply_subcommand_prefix(char** argv, int sub_index) {
       std::error_code ec;
       const auto absolute = std::filesystem::absolute(value, ec);
       const std::string resolved = ec ? value : absolute.native();
-      ::setenv("PITH_AGENT_DIR", resolved.c_str(), 1);
+      pi::platform::set_env("PITH_AGENT_DIR", resolved);
     } else {
       std::error_code ec;
       std::filesystem::current_path(value, ec);
@@ -88,7 +88,7 @@ int apply_subcommand_prefix(char** argv, int sub_index) {
 
 int main(int argc, char** argv) {
   // 写插件/子进程管道时避免 SIGPIPE 直接终止进程；按 EPIPE 处理。
-  std::signal(SIGPIPE, SIG_IGN);
+  pi::platform::ignore_broken_pipe();
 
   int sub_index = -1;
   for (int i = 1; i < argc; ++i) {

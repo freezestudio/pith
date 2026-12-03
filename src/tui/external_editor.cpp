@@ -1,13 +1,14 @@
 #include "tui/external_editor.hpp"
 
+#include "base/fs.hpp"
+#include "platform/fsutil.hpp"
+
 #include <sys/wait.h>
-#include <unistd.h>
 
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
-#include <vector>
 
 namespace pi::tui {
 
@@ -58,22 +59,19 @@ Result<std::string> edit_externally(std::string_view initial) {
     return fail("未设置 $VISUAL 或 $EDITOR");
   }
 
-  std::string pattern = (std::filesystem::temp_directory_path() / "pith-edit-XXXXXX").native();
-  std::vector<char> buffer(pattern.begin(), pattern.end());
-  buffer.push_back('\0');
-  const int fd = ::mkstemp(buffer.data());
-  if (fd < 0) {
-    return fail("无法创建临时文件");
+  auto temp = platform::make_temp_file("pith-edit-");
+  if (!temp) {
+    return fail(temp.error().message);
   }
-  const std::string path{buffer.data()};
+  const std::filesystem::path path = *temp;
   {
     std::ofstream out(path, std::ios::binary | std::ios::trunc);
     out.write(initial.data(), static_cast<std::streamsize>(initial.size()));
     out.put('\n');
   }
-  ::close(fd);
 
-  const std::string shell_command = std::string{command} + " " + shell_quote(path);
+  const std::string shell_command =
+      std::string{command} + " " + shell_quote(fs::to_utf8(path));
   const int status = std::system(shell_command.c_str());
 
   std::ifstream in(path, std::ios::binary);

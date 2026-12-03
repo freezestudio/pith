@@ -1,9 +1,10 @@
 #include "context/resources.hpp"
 
+#include "platform/fsutil.hpp"
+
 #include <algorithm>
 #include <ranges>
 #include <cctype>
-#include <cstdlib>
 #include <fstream>
 #include <iterator>
 #include <limits>
@@ -473,10 +474,9 @@ std::filesystem::path normalized_path(const std::filesystem::path& path) {
 
 void load_agent_skills(Resources& resources, const std::filesystem::path& cwd,
                        bool include_project) {
-  std::filesystem::path home;
-  if (const char* env = std::getenv("HOME"); env != nullptr && *env != '\0') {
-    home = normalized_path(env);
-    load_skill_path(resources, home / ".agents" / "skills");
+  const std::filesystem::path home = platform::home_dir();
+  if (!home.empty()) {
+    load_skill_path(resources, normalized_path(home) / ".agents" / "skills");
   }
   if (!include_project || cwd.empty()) {
     return;

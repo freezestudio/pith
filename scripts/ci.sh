@@ -45,6 +45,9 @@ mkdir -p "$build_root"
 echo "== boundary check =="
 "$root/scripts/check_boundaries.sh"
 
+echo "== portability check（基线报告，暂不阻塞）=="
+"$root/scripts/check_portability.sh" || true
+
 for std in $stds; do
   dir="$build_root/build-c++$std"
   echo "== configure/build C++$std -> $dir =="

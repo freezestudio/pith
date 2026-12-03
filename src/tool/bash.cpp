@@ -1,6 +1,6 @@
 #include "tool/bash.hpp"
 
-#include "base/child_process.hpp"
+#include "platform/process.hpp"
 #include "tool/fs.hpp"
 #include "tool_api/sandbox.hpp"
 
@@ -174,7 +174,7 @@ agent::ToolResult BashTool::execute_with_updates(const agent::Json& arguments,
     ::dup2(pipe_fds[1], STDERR_FILENO);
     ::close(pipe_fds[0]);
     ::close(pipe_fds[1]);
-    pi::child_process::close_inherited_fds();
+    pi::platform::close_inherited_fds();
     if (sandboxed && !sandbox_temp.empty()) {
       const std::string tmp = sandbox_temp.native();
       ::setenv("TMPDIR", tmp.c_str(), 1);

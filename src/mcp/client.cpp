@@ -1,7 +1,7 @@
 #include "mcp/client.hpp"
 #include "base/json.hpp"
 
-#include "base/child_process.hpp"
+#include "platform/process.hpp"
 #include "provider/http.hpp"
 #include "provider/retry.hpp"
 #include "base/sse.hpp"
@@ -155,7 +155,7 @@ std::string middle_truncate(std::string_view text, std::size_t max_bytes, bool& 
 
 std::filesystem::path write_full_output(std::string_view text) {
   static std::atomic<std::uint64_t> counter{0};
-  const auto name = "pith-mcp-" + std::to_string(::getpid()) + "-" +
+  const auto name = "pith-mcp-" + std::to_string(platform::process_id()) + "-" +
                     std::to_string(counter.fetch_add(1, std::memory_order_relaxed)) + ".txt";
   const std::filesystem::path path = std::filesystem::temp_directory_path() / name;
   std::ofstream out(path, std::ios::binary);
@@ -876,8 +876,8 @@ std::shared_ptr<Client> Client::start(const ServerConfig& config,
     ::close(input_pipe[1]);
     ::close(output_pipe[0]);
     ::close(output_pipe[1]);
-    pi::child_process::close_inherited_fds();
-    pi::child_process::scrub_sensitive_env();
+    pi::platform::close_inherited_fds();
+    pi::platform::scrub_sensitive_env();
     for (const auto& [key, value] : config.env) {
       ::setenv(key.c_str(), value.c_str(), 1);
     }

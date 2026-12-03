@@ -1,0 +1,16 @@
+# 统一 LF 检出：源码、脚本与 JSONL golden 按字节处理，避免 Windows 上
+# core.autocrlf=true 把换行改成 CRLF。
+* text=auto eol=lf
+
+# 二进制资源不做换行/合并转换。
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.zip binary
+*.gz binary
+*.tar binary
+
+# golden 必须逐字节稳定，禁止任何 EOL 转换（binary = -diff -merge -text）。
+tests/golden/** binary

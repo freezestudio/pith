@@ -1,10 +1,11 @@
 #include "base/cpp_features.hpp"
-#include "base/child_process.hpp"
 #include "base/error.hpp"
+#include "base/fs.hpp"
 #include "base/glob.hpp"
 #include "base/image.hpp"
 #include "base/json.hpp"
 #include "base/tool_spec.hpp"
+#include "platform/process.hpp"
 
 #include <array>
 #include <cstddef>
@@ -46,6 +47,14 @@ int main() {
   check(pi::base::glob_match("read*", "read_file"), "base: glob match");
   check(!pi::base::glob_match("read", "write"), "base: glob mismatch");
 
+  // 路径与 UTF-8 边界：中文/空格/空串往返。
+  const std::string utf8_path = "目录/文件 名.txt";
+  check(pi::fs::to_utf8(pi::fs::from_utf8(utf8_path)) == utf8_path,
+        "base: path UTF-8 往返");
+  check(pi::fs::to_generic_utf8(pi::fs::from_utf8("a/b/c")) == "a/b/c",
+        "base: generic UTF-8");
+  check(pi::fs::from_utf8("").empty(), "base: 空路径");
+
   pi::Json object = pi::Json::object();
   object["ok"] = true;
   check(object.value("ok", false), "base: json");
@@ -67,7 +76,7 @@ int main() {
   // 子进程环境清洗：凭据类变量移除，普通变量保留。
   setenv("DEEPSEEK_API_KEY", "secret", 1);
   setenv("PITH_TEST_PLAIN", "keep", 1);
-  pi::child_process::scrub_sensitive_env();
+  pi::platform::scrub_sensitive_env();
   check(std::getenv("DEEPSEEK_API_KEY") == nullptr, "base: scrub 移除 API key");
   check(std::getenv("PITH_TEST_PLAIN") != nullptr, "base: scrub 保留普通变量");
   unsetenv("PITH_TEST_PLAIN");

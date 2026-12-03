@@ -1,6 +1,7 @@
 #include "tool/fs.hpp"
 
 #include "base/fs.hpp"
+#include "platform/fsutil.hpp"
 
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -9,7 +10,6 @@
 #include <cerrno>
 #include <cstddef>
 #include <cstdio>
-#include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <iterator>
@@ -24,24 +24,20 @@ namespace {
 
 constexpr std::uintmax_t kMaxTextFileSize = 50ULL * 1024 * 1024;
 
-std::string home_directory() {
-  if (const char* home = std::getenv("HOME"); home != nullptr && *home != '\0') {
-    return home;
-  }
-  return {};
-}
+std::filesystem::path home_directory() { return platform::home_dir(); }
 
 } // namespace
 
 std::filesystem::path resolve_path(std::string_view raw, const std::filesystem::path& cwd) {
   std::string text{raw};
+  const auto home = home_directory();
   if (text == "~") {
-    text = home_directory();
-  } else if (text.size() >= 2 && text[0] == '~' && text[1] == '/') {
-    text = home_directory() + text.substr(1);
+    text = fs::to_utf8(home);
+  } else if (text.size() >= 2 && text[0] == '~' && (text[1] == '/' || text[1] == '\\')) {
+    text = fs::to_utf8(home) + text.substr(1);
   }
 
-  std::filesystem::path path{text};
+  std::filesystem::path path = fs::from_utf8(text);
   if (path.is_relative()) {
     path = cwd.empty() ? std::filesystem::current_path() / path : cwd / path;
   }
