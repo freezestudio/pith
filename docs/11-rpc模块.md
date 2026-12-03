@@ -69,6 +69,7 @@ pith --mode rpc --session /tmp/demo.jsonl --cwd ./repo
 | `get_commands` | 返回 prompt templates、skills 与 MCP prompts 的 `{name,description,source,sourceInfo}` |
 | `get_plugins` | 返回 `{plugins,hooks,droppedEvents,trustKeys}`：插件清单/签名、最近钩子、流事件丢弃计数 |
 | `permission_response` | `requestId` + `allow`，回应 `permission_request` |
+| `extension_ui_response` | `requestId` + `value`/`cancelled`，回应 `extension_ui_request` |
 
 插件钩子实时通知（无 `id`）：
 
@@ -191,10 +192,8 @@ EVENT agent_settled aborted=False
 
 ## 八、限制
 
-- 仅实现上表命令；`bash` 已实现，`export`/`fork`/`clone`/`new_session` 已支持；
-  扩展 UI、commands 等仍返回 `Unsupported command`。
+- 仅实现上表命令（36 个）；pi 的其余 RPC 命令返回 `Unsupported command`。
 - 事件字段是本实现的稳定子集，尚未与 pi 的 RPC 事件逐字段对拍。
 - 权限请求期间客户端必须回复 `permission_response`（或 `abort`）；阻塞中的 agent
-  会等待最多任意长时间，abort 后按拒绝处理。
-- 不支持图片输入、会话切换与按 `since` 增量拉取 entries。
-- `thinkingLevel` 只反映启动参数（`--no-thinking` → `off`），不支持运行时切换。
+  会等待任意长时间，abort 后按拒绝处理。`extension_ui_request` 在 abort 时同样取消。
+- RPC `prompt` 暂不支持图片块注入（print/TUI 支持图片输入）。

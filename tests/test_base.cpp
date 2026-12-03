@@ -1,4 +1,5 @@
 #include "base/cpp_features.hpp"
+#include "base/child_process.hpp"
 #include "base/error.hpp"
 #include "base/glob.hpp"
 #include "base/image.hpp"
@@ -8,6 +9,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdio>
+#include <cstdlib>
 #include <span>
 #include <string>
 
@@ -61,6 +63,14 @@ int main() {
   const std::array<std::byte, 3> bytes{std::byte{'a'}, std::byte{'b'}, std::byte{'c'}};
   check(pi::base::base64_encode(std::span<const std::byte>{bytes}) == "YWJj",
         "base: span base64");
+
+  // 子进程环境清洗：凭据类变量移除，普通变量保留。
+  setenv("DEEPSEEK_API_KEY", "secret", 1);
+  setenv("PITH_TEST_PLAIN", "keep", 1);
+  pi::child_process::scrub_sensitive_env();
+  check(std::getenv("DEEPSEEK_API_KEY") == nullptr, "base: scrub 移除 API key");
+  check(std::getenv("PITH_TEST_PLAIN") != nullptr, "base: scrub 保留普通变量");
+  unsetenv("PITH_TEST_PLAIN");
 
   if (g_failures != 0) {
     std::fprintf(stderr, "%d 项失败\n", g_failures);

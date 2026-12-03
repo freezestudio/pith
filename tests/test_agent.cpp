@@ -912,6 +912,43 @@ void test_abort() {
   loop.clear_abort();
 }
 
+void test_abort_keeps_partial_message() {
+  TempDir dir;
+  auto session = pi::session::Session::create(dir.path / "abort-partial.jsonl", "/tmp");
+  ToolRegistry tools;
+  MockProvider provider;
+  AgentLoop loop(provider, session, tools);
+  provider.handler = [&](const ChatRequest&, const std::atomic_bool*) -> ChatResult {
+    loop.abort();
+    pi::provider::ProviderError error{pi::provider::ErrorKind::Aborted, "aborted"};
+    ChatResult partial;
+    partial.text = "半截回答";
+    partial.stop_reason = "aborted";
+    error.partial = partial;
+    throw error;
+  };
+
+  int message_ends = 0;
+  int turn_ends = 0;
+  const auto result = loop.run("开始", [&](const AgentEvent& event) {
+    if (event.kind == AgentEvent::Kind::MessageEnd) {
+      ++message_ends;
+    } else if (event.kind == AgentEvent::Kind::TurnEnd) {
+      ++turn_ends;
+    }
+  });
+  check(result.aborted, "abort partial: 标记中止");
+  check(session.size() == 2, "abort partial: 部分 assistant 消息落盘");
+  check(message_ends >= 2 && turn_ends >= 1, "abort partial: 补发 message_end/turn_end");
+  const auto branch = session.active_branch();
+  check(!branch.empty() && branch.back()->is_message() &&
+            branch.back()->message().text() == "半截回答",
+        "abort partial: 内容保留");
+  check(!branch.empty() && branch.back()->message().stop_reason() == "aborted",
+        "abort partial: stopReason=aborted");
+  loop.clear_abort();
+}
+
 void test_abort_during_tools() {
   TempDir dir;
   auto session = pi::session::Session::create(dir.path / "abort-tools.jsonl", "/tmp");
@@ -1945,6 +1982,7 @@ int main() {
   test_branch_summary_request();
   test_follow_up();
   test_abort();
+  test_abort_keeps_partial_message();
   test_abort_during_tools();
   test_max_turns();
   test_unlimited_turns();

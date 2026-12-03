@@ -1,5 +1,7 @@
 #include "plugin/host.hpp"
+#include "base/json.hpp"
 
+#include "base/child_process.hpp"
 #include "plugin/signature.hpp"
 
 #include "plugin/native.hpp"
@@ -148,6 +150,8 @@ Result<std::shared_ptr<PluginProcess>> PluginProcess::start(const PluginManifest
     ::close(in_pipe[1]);
     ::close(out_pipe[0]);
     ::close(out_pipe[1]);
+    pi::child_process::close_inherited_fds();
+    pi::child_process::scrub_sensitive_env();
     if (!sandbox_temp.empty()) {
       const std::string tmp = sandbox_temp.native();
       ::setenv("TMPDIR", tmp.c_str(), 1);
@@ -260,7 +264,7 @@ Result<Json> PluginProcess::request(std::string_view method, const Json& params,
   message["id"] = id;
   message["method"] = method;
   message["params"] = params;
-  if (!write_line(message.dump() + "\n")) {
+  if (!write_line(dump_json(message) + "\n")) {
     std::lock_guard lock(pending_mutex_);
     pending_.erase(id);
     return fail("写入插件失败");
@@ -294,7 +298,7 @@ void PluginProcess::notify(std::string_view method, const Json& params) {
   Json message = Json::object();
   message["method"] = method;
   message["params"] = params;
-  write_line(message.dump() + "\n");
+  write_line(dump_json(message) + "\n");
 }
 
 void PluginProcess::set_event_budget(int events_per_second, std::size_t bytes_per_second) {
@@ -305,7 +309,7 @@ void PluginProcess::set_event_budget(int events_per_second, std::size_t bytes_pe
 
 void PluginProcess::notify_event(std::string_view event, const Json& payload, bool throttled) {
   const Json params{{"event", event}, {"payload", payload}};
-  std::string line = Json{{"method", "event"}, {"params", params}}.dump();
+  std::string line = dump_json(Json{{"method", "event"}, {"params", params}});
   line.push_back('\n');
   if (throttled) {
     const auto now = std::chrono::steady_clock::now();
@@ -374,7 +378,7 @@ void PluginProcess::read_loop() {
           Json response = Json::object();
           response["id"] = *request_id;
           response["error"] = Json{{"message", "插件未声明 ui capability"}};
-          write_line(response.dump() + "\n");
+          write_line(dump_json(response) + "\n");
           continue;
         }
         if (ui_blocked_.load(std::memory_order_relaxed)) {
@@ -382,7 +386,7 @@ void PluginProcess::read_loop() {
           response["id"] = *request_id;
           response["error"] = Json{{"message",
                                      "会话钩子执行期间不支持同步 UI 请求，请改用通知/异步流程"}};
-          write_line(response.dump() + "\n");
+          write_line(dump_json(response) + "\n");
           continue;
         }
         UiHandler handler;
@@ -402,7 +406,7 @@ void PluginProcess::read_loop() {
             response["error"] = Json{{"message", result.error().message}};
           }
         }
-        write_line(response.dump() + "\n");
+        write_line(dump_json(response) + "\n");
         continue;
       }
       const auto id_it = message.find("id");
@@ -683,7 +687,7 @@ Manager::CommandResult Manager::execute_command(std::string_view name,
     } else if (response->is_object()) {
       out.result = std::move(*response);
     } else {
-      out.result = Json{{"message", response->dump()}};
+      out.result = Json{{"message", dump_json(*response)}};
     }
     return out;
   }

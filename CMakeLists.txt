@@ -5,6 +5,21 @@ project(pith
   DESCRIPTION "C++ port of the pi agent harness"
   LANGUAGES CXX)
 
+# README 声明 GCC 14+ / Clang 17+；C++26 构建依赖这些版本的库特性，
+# 在配置阶段直接拒绝更低版本，避免在编译中途出现难以理解的错误。
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+  if(CMAKE_CXX_COMPILER_VERSION VERSION_LESS 14)
+    message(FATAL_ERROR
+      "pith 需要 GCC 14+（当前 ${CMAKE_CXX_COMPILER_VERSION}）；"
+      "请升级编译器或使用 -DCMAKE_CXX_COMPILER=<g++-14+>")
+  endif()
+elseif(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+  if(CMAKE_CXX_COMPILER_VERSION VERSION_LESS 17)
+    message(FATAL_ERROR
+      "pith 需要 Clang 17+（当前 ${CMAKE_CXX_COMPILER_VERSION}）")
+  endif()
+endif()
+
 # ---- 标准：默认 C++26，可用 -DPICPP_STD=23 回退 ----
 set(PICPP_STD "26" CACHE STRING "C++ 标准（26 或 23）")
 set(CMAKE_CXX_STANDARD ${PICPP_STD})

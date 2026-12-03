@@ -1,4 +1,5 @@
 #include "provider/types.hpp"
+#include "base/json.hpp"
 
 #include "base/utf8.hpp"
 
@@ -166,7 +167,7 @@ void enforce_request_limit(const Json& body, const Config& config) {
   if (config.max_request_bytes <= 0) {
     return;
   }
-  const std::size_t size = body.dump().size();
+  const std::size_t size = dump_json(body).size();
   if (static_cast<std::int64_t>(size) > config.max_request_bytes) {
     throw ProviderError(ErrorKind::BadRequest,
                         "请求体超过 inputLimits.maxRequestBytes: " + std::to_string(size) +
@@ -266,6 +267,14 @@ std::string map_stop_reason(Api api, std::string_view raw) {
     }
     if (raw == "length") {
       return "length";
+    }
+    // 部分 OpenAI 兼容服务（以及网关）用别的词表达同样的语义：
+    // 不映射会让 agent 把正常的截断当成错误。
+    if (raw == "max_tokens") {
+      return "length";
+    }
+    if (raw == "end_turn" || raw == "stop_sequence") {
+      return "stop";
     }
     if (raw == "aborted") {
       return "aborted";

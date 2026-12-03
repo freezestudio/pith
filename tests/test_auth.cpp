@@ -7,6 +7,7 @@
 
 #include <arpa/inet.h>
 #include <netinet/in.h>
+#include <sys/stat.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
@@ -236,6 +237,25 @@ void send_callback(std::string_view redirect_uri, std::string_view code, std::st
   ::close(fd);
 }
 
+void test_auth_write_permissions() {
+  TempDir dir;
+  const auto result = pi::auth::save_auth_api_key(dir.path, "deepseek", "secret-key");
+  check(result.has_value(), "auth: save_auth_api_key 成功");
+  const auto path = dir.path / "auth.json";
+  struct stat info {};
+  check(::stat(path.c_str(), &info) == 0, "auth: auth.json 存在");
+  check((info.st_mode & 0777) == 0600, "auth: auth.json 权限为 0600");
+  check(!std::filesystem::exists(dir.path / "auth.json.tmp"), "auth: 无残留临时文件");
+
+  // 覆盖写同样保持 0600。
+  check(pi::auth::save_auth_api_key(dir.path, "openai", "second").has_value(),
+        "auth: 覆盖写成功");
+  check(::stat(path.c_str(), &info) == 0 && (info.st_mode & 0777) == 0600,
+        "auth: 覆盖写仍为 0600");
+  check(pi::auth::resolve_auth_key(dir.path, "deepseek").value_or("") == "secret-key",
+        "auth: 覆盖写保留旧 provider");
+}
+
 void test_pkce() {
   const auto pair =
       pi::auth::pkce_pair_from_verifier("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk");
@@ -303,6 +323,11 @@ void test_anthropic_exchange() {
   pi::auth::AnthropicOAuth config;
   config.token_url = "http://127.0.0.1:" + std::to_string(token_server.port()) + "/token";
   const auto start = pi::auth::anthropic_login_start(config, "http://localhost:9/callback");
+
+  check(!pi::auth::anthropic_exchange_code(config, start, "code-1", "").has_value(),
+        "auth: 空 state 拒绝");
+  check(!pi::auth::anthropic_exchange_code(config, start, "code-1", "wrong-state").has_value(),
+        "auth: state 不匹配拒绝");
 
   const auto entry = pi::auth::anthropic_exchange_code(config, start, "code-1", start.state);
   check(entry.has_value(), "auth: 换取 token");
@@ -432,6 +457,7 @@ void test_auth_cli() {
 
 int main() {
   test_resolve();
+  test_auth_write_permissions();
   test_auth_cli();
   test_pkce();
   test_anthropic_login_start();

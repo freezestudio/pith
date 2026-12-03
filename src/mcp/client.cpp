@@ -1,5 +1,7 @@
 #include "mcp/client.hpp"
+#include "base/json.hpp"
 
+#include "base/child_process.hpp"
 #include "provider/http.hpp"
 #include "provider/retry.hpp"
 #include "base/sse.hpp"
@@ -11,9 +13,11 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <cctype>
 #include <charconv>
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <iterator>
@@ -31,6 +35,55 @@ using pi::agent::Json;
 
 constexpr std::size_t kMaxModelOutputBytes = 20 * 1024;
 constexpr std::size_t kMaxBufferedLineBytes = 16 * 1024 * 1024;
+
+// MCP over HTTP 默认只允许 https；本地 loopback 放行 http，方便本地 server。
+// 私网 http 可显式设 PITH_ALLOW_INSECURE_MCP_HTTP=1 放行（配置里的 headers
+// 往往带 bearer token，明文传输会泄露）。
+Result<void> validate_http_url(std::string_view url) {
+  const auto scheme_end = url.find("://");
+  if (scheme_end == std::string_view::npos) {
+    return fail("MCP HTTP url 缺少 scheme: " + std::string{url});
+  }
+  std::string scheme{url.substr(0, scheme_end)};
+  std::transform(scheme.begin(), scheme.end(), scheme.begin(),
+                 [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+  if (scheme != "http" && scheme != "https") {
+    return fail("MCP HTTP url 只支持 http/https: " + std::string{url});
+  }
+  if (scheme == "https") {
+    return {};
+  }
+  const char* override = std::getenv("PITH_ALLOW_INSECURE_MCP_HTTP");
+  if (override != nullptr && *override != '\0') {
+    return {};
+  }
+
+  std::string_view rest = url.substr(scheme_end + 3);
+  const auto authority_end = rest.find_first_of("/?#");
+  const std::string_view authority = rest.substr(0, authority_end);
+  std::string host;
+  if (!authority.empty() && authority.front() == '[') {
+    const auto close = authority.find(']');
+    host = close == std::string_view::npos ? std::string{authority}
+                                           : std::string{authority.substr(1, close - 1)};
+  } else {
+    const auto colon = authority.rfind(':');
+    host = std::string{authority.substr(0, colon)};
+  }
+  std::transform(host.begin(), host.end(), host.begin(),
+                 [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+  // 只认严格的 127.0.0.0/8 字面量，避免 "127.evil.com" 这类域名被误判。
+  const bool ipv4_loopback =
+      host.starts_with("127.") &&
+      std::all_of(host.begin() + 4, host.end(), [](char c) {
+        return std::isdigit(static_cast<unsigned char>(c)) != 0 || c == '.';
+      });
+  const bool loopback = host == "localhost" || host == "::1" || host == "[::1]" || ipv4_loopback;
+  if (!loopback) {
+    return fail("MCP HTTP url 必须使用 https（仅 loopback 允许 http）: " + std::string{url});
+  }
+  return {};
+}
 
 // JSON-RPC 允许 id 为数字或字符串；服务端可能把数字 id 回显成 "1"。
 std::optional<std::int64_t> json_request_id(const Json& object) {
@@ -355,7 +408,7 @@ CallResult convert_call_result(const Json& result) {
       structured != result.end() && !structured->is_null()) {
     call.details["structuredContent"] = *structured;
     if (visible.empty()) {
-      visible = structured->dump();
+      visible = dump_json(*structured);
     }
   }
 
@@ -508,7 +561,7 @@ void Client::reader_loop() {
       std::lock_guard lock(pending_mutex_);
       if (const auto error = message.find("error"); error != message.end()) {
         pending->error =
-            error->is_object() ? error->value("message", error->dump()) : error->dump();
+            error->is_object() ? error->value("message", dump_json(*error)) : dump_json(*error);
       } else if (const auto result = message.find("result"); result != message.end()) {
         pending->result = *result;
       } else {
@@ -554,7 +607,7 @@ Json Client::request(const std::string& method, Json params, std::int64_t timeou
     message["params"] = std::move(params);
   }
   try {
-    write_line(message.dump());
+    write_line(dump_json(message));
   } catch (...) {
     std::lock_guard lock(pending_mutex_);
     pending_.erase(id);
@@ -567,10 +620,9 @@ Json Client::request(const std::string& method, Json params, std::int64_t timeou
     if (abort != nullptr && abort->load()) {
       lock.unlock();
       try {
-        write_line(Json{{"jsonrpc", "2.0"},
-                        {"method", "notifications/cancelled"},
-                        {"params", Json{{"requestId", id}, {"reason", "aborted"}}}}
-                       .dump());
+        write_line(dump_json(Json{{"jsonrpc", "2.0"},
+                                  {"method", "notifications/cancelled"},
+                                  {"params", Json{{"requestId", id}, {"reason", "aborted"}}}}));
       } catch (const std::exception&) {
       }
       lock.lock();
@@ -608,7 +660,7 @@ Json Client::http_request(const std::string& method, Json params, std::int64_t t
   if (!params.is_null()) {
     message["params"] = std::move(params);
   }
-  const std::string payload = message.dump();
+  const std::string payload = dump_json(message);
 
   const auto build_headers = [this]() {
     std::vector<std::string> headers{
@@ -684,8 +736,8 @@ Json Client::http_request(const std::string& method, Json params, std::int64_t t
         }
         if (incoming.contains("error")) {
           const auto error = incoming["error"];
-          throw std::runtime_error(error.is_object() ? error.value("message", error.dump())
-                                                     : error.dump());
+          throw std::runtime_error(error.is_object() ? error.value("message", dump_json(error))
+                                                     : dump_json(error));
         }
         if (incoming.contains("result")) {
           result = incoming["result"];
@@ -705,8 +757,8 @@ Json Client::http_request(const std::string& method, Json params, std::int64_t t
         }
         if (incoming_message.contains("error")) {
           const auto error = incoming_message["error"];
-          throw std::runtime_error(error.is_object() ? error.value("message", error.dump())
-                                                     : error.dump());
+          throw std::runtime_error(error.is_object() ? error.value("message", dump_json(error))
+                                                     : dump_json(error));
         }
         if (incoming_message.contains("result")) {
           result = incoming_message["result"];
@@ -757,7 +809,7 @@ void Client::http_notification(const std::string& method, Json params) {
   }
 
   const provider::HttpResponse response = provider::post_json_stream(
-      url_, headers, message.dump(), [](std::string_view) {}, kHandshakeTimeoutMs, nullptr);
+      url_, headers, dump_json(message), [](std::string_view) {}, kHandshakeTimeoutMs, nullptr);
   if (!response.ok()) {
     throw std::runtime_error(provider::describe_http_error(response));
   }
@@ -770,6 +822,10 @@ void Client::http_notification(const std::string& method, Json params) {
 std::shared_ptr<Client> Client::start(const ServerConfig& config,
                                       std::vector<std::string>& warnings) {
   if (config.is_http()) {
+    if (const auto valid = validate_http_url(config.url); !valid) {
+      warnings.push_back("mcp: " + config.name + ": " + valid.error().message);
+      return nullptr;
+    }
     auto client = std::shared_ptr<Client>(new Client());
     client->name_ = config.name;
     client->http_ = true;
@@ -820,6 +876,8 @@ std::shared_ptr<Client> Client::start(const ServerConfig& config,
     ::close(input_pipe[1]);
     ::close(output_pipe[0]);
     ::close(output_pipe[1]);
+    pi::child_process::close_inherited_fds();
+    pi::child_process::scrub_sensitive_env();
     for (const auto& [key, value] : config.env) {
       ::setenv(key.c_str(), value.c_str(), 1);
     }
@@ -859,7 +917,7 @@ std::shared_ptr<Client> Client::start(const ServerConfig& config,
       client->resources_capable_ = capabilities->contains("resources");
       client->prompts_capable_ = capabilities->contains("prompts");
     }
-    client->write_line(Json{{"jsonrpc", "2.0"}, {"method", "notifications/initialized"}}.dump());
+    client->write_line(dump_json(Json{{"jsonrpc", "2.0"}, {"method", "notifications/initialized"}}));
     return client;
   } catch (const std::exception& e) {
     warnings.push_back("mcp: 启动失败 " + config.name + ": " + e.what());

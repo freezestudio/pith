@@ -1,4 +1,5 @@
 #include "provider/azure.hpp"
+#include "base/json.hpp"
 
 #include "provider/openai.hpp"
 #include "provider/responses.hpp"
@@ -78,7 +79,7 @@ public:
     for (int attempt = 0;; ++attempt) {
       OpenAiStreamParser parser(on_event);
       const HttpResponse response = post_json_stream(
-          url, headers, body.dump(), [&parser](std::string_view bytes) { parser.feed(bytes); },
+          url, headers, dump_json(body), [&parser](std::string_view bytes) { parser.feed(bytes); },
           config_.timeout_ms, cancel, config_.on_response);
       if (response.ok()) {
         parser.finish();
@@ -97,7 +98,7 @@ public:
         }
         continue;
       }
-      throw_http_error(response);
+      throw_http_error(response, &parser.result());
     }
   }
 
@@ -124,7 +125,7 @@ public:
     for (int attempt = 0;; ++attempt) {
       ResponsesStreamParser parser(on_event);
       const HttpResponse response = post_json_stream(
-          url, headers, body.dump(), [&parser](std::string_view bytes) { parser.feed(bytes); },
+          url, headers, dump_json(body), [&parser](std::string_view bytes) { parser.feed(bytes); },
           config_.timeout_ms, cancel, config_.on_response);
       if (response.ok()) {
         parser.finish();
@@ -146,7 +147,7 @@ public:
         }
         continue;
       }
-      throw_http_error(response);
+      throw_http_error(response, &parser.result());
     }
   }
 

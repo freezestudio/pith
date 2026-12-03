@@ -862,6 +862,28 @@ RunResult AgentLoop::run_loop(const AgentEventCallback& on_event) {
         break;
       } catch (const std::exception& e) {
         if (abort_.load(std::memory_order_relaxed)) {
+          // 中止时把已经流出来的内容落盘，避免“界面上显示了一半，会话里
+          // 什么都没有”。只有收到过内容才写，纯空中止保持原行为。
+          if (const auto* provider_error = dynamic_cast<const provider::ProviderError*>(&e);
+              provider_error != nullptr && provider_error->partial.has_value()) {
+            provider::ChatResult partial = *provider_error->partial;
+            if (!partial.text.empty() || !partial.thinking.empty() ||
+                !partial.tool_calls.empty()) {
+              partial.stop_reason = "aborted";
+              Json message = partial.to_session_message(session::epoch_millis_now());
+              session_.append_message(message);
+              AgentEvent message_end;
+              message_end.kind = AgentEvent::Kind::MessageEnd;
+              message_end.turn = turn;
+              message_end.message = message;
+              emit(on_event, message_end);
+              AgentEvent turn_end;
+              turn_end.kind = AgentEvent::Kind::TurnEnd;
+              turn_end.turn = turn;
+              turn_end.message = message;
+              emit(on_event, turn_end);
+            }
+          }
           result.aborted = true;
           result.pending_steering = take_steering();
           result.pending_follow_up = take_follow_up();

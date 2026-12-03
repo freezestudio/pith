@@ -197,8 +197,10 @@ pith --cache-warming idle      # off / idle / streaming，默认 idle
   TTL 不超过 10 秒不调度；真实请求开始前会取消预热；模型切换也会取消。
   预热任务会记录 provider 代次，切换后自动跳过；fallback provider 应答的一轮
   不调度预热（避免用 fallback 前缀去预热主 provider）。
-- 只在 idle 模式做预热（没有 streaming 模式）；成功预热会写入 `usage` entry
-  （`kind: "cache_warm"`），因此 TUI/RPC 的 token/cost 统计与 pi 的 UsageEntry 一致。
+- `cacheWarming` 支持 `off` / `idle` / `streaming`：`idle` 在空闲时预热，
+  `streaming` 只在工具执行期间预热，避免空闲时持续花额度。成功预热会写入
+  `usage` entry（`kind: "cache_warm"`），因此 TUI/RPC 的 token/cost 统计与
+  pi 的 UsageEntry 一致。
 - cache 命中率：TUI footer `CHxx.x%` = 最近一次请求的 `cacheRead /
   (input + cacheRead + cacheWrite)`；RPC `get_session_stats` 返回 `cacheHitRate`。
 

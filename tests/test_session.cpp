@@ -307,6 +307,53 @@ void test_compaction(const std::filesystem::path& dir) {
         "firstKeptEntryId 不存在时报错");
 }
 
+void test_compaction_fallback(const std::filesystem::path& dir) {
+  const auto path = dir / "compact-fallback.jsonl";
+  std::string parent;
+  {
+    auto session = pi::session::Session::create(path, "/tmp/work", "compact-fallback");
+    session.append_message(pi::session::Json{{"role", "user"}, {"content", "old"}});
+    session.append_message(pi::session::Json{{"role", "assistant"}, {"content", "old-reply"}});
+    parent = session.append_message(pi::session::Json{{"role", "user"}, {"content", "pre"}});
+  }
+  {
+    // 手工写入 firstKeptEntryId 失效的 compaction（分支切换/手工编辑会出现）。
+    std::ofstream out(path, std::ios::binary | std::ios::app);
+    out << R"({"type":"compaction","id":"comp-ghost","parentId":")" << parent
+        << R"(","timestamp":"2026-01-01T00:00:00Z","summary":"SUMMARY","firstKeptEntryId":"ghost","tokensBefore":1})"
+        << '\n';
+  }
+  auto loaded = pi::session::Session::load(path);
+  const auto context = loaded.context_path();
+  check(context.size() == 1 && context[0]->is("compaction"),
+        "compaction fallback: 失效时只保留摘要，不回退整段历史");
+
+  loaded.append_message(pi::session::Json{{"role", "user"}, {"content", "post"}});
+  const auto after = loaded.context_path();
+  check(after.size() == 2 && after[0]->is("compaction") && !after[1]->is("compaction"),
+        "compaction fallback: 压缩后的新 entry 仍保留");
+}
+
+void test_truncated_tail(const std::filesystem::path& dir) {
+  const auto path = dir / "truncated-tail.jsonl";
+  {
+    auto session = pi::session::Session::create(path, "/tmp/work", "truncated-tail");
+    session.append_message(pi::session::Json{{"role", "user"}, {"content", "keep"}});
+  }
+  {
+    // 模拟崩溃：末尾留下没有换行、也不完整的 JSON 半行。
+    std::ofstream out(path, std::ios::binary | std::ios::app);
+    out << R"({"type":"message","id":"half")";
+  }
+  auto loaded = pi::session::Session::load(path);
+  check(loaded.entries().size() == 1, "truncated tail: 只保留完整 entry");
+
+  std::ifstream in(path, std::ios::binary);
+  const std::string text{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+  check(text.find("half") == std::string::npos, "truncated tail: 损坏半行已从文件截掉");
+  check(!text.empty() && text.back() == '\n', "truncated tail: 文件以换行结束");
+}
+
 void test_usage_snapshot(const std::filesystem::path& dir) {
   const auto path = dir / "usage.jsonl";
   auto session = pi::session::Session::create(path, "/tmp/work");
@@ -549,6 +596,36 @@ void test_real_pi_sessions() {
   check(files > 0, "至少解析一个真实会话");
 }
 
+void test_invalid_utf8_append(const std::filesystem::path& root) {
+  const auto path = root / "utf8.jsonl";
+  auto session = pi::session::Session::create(path, "/tmp/work", "utf8-session");
+  std::string bad = "prefix\xff\xfe" "suffix";
+  pi::session::Json message = pi::session::Json::object();
+  message["role"] = "toolResult";
+  message["content"] =
+      pi::session::Json::array({pi::session::Json{{"type", "text"}, {"text", bad}}});
+  const auto id = session.append_message(std::move(message));
+  check(!id.empty(), "utf8: 含非法 UTF-8 的消息可追加");
+
+  // 落盘结果必须是合法 JSON：非法字节被替换成 U+FFFD，否则后续 load
+  // 或 provider 请求都会 dump 失败。
+  std::ifstream in(path, std::ios::binary);
+  std::string line;
+  std::size_t lines = 0;
+  bool all_valid = true;
+  while (std::getline(in, line)) {
+    ++lines;
+    if (!line.empty() && !pi::session::Json::accept(line)) {
+      all_valid = false;
+    }
+  }
+  check(lines > 0, "utf8: 会话文件非空");
+  check(all_valid, "utf8: 非法字节被替换后每行仍是合法 JSON");
+
+  auto reloaded = pi::session::Session::load(path);
+  check(reloaded.entries().size() == 1, "utf8: 重新加载成功");
+}
+
 } // namespace
 
 int main() {
@@ -561,8 +638,11 @@ int main() {
   test_leaf_and_branch_summary(dir.path);
   test_switch_and_branched(dir.path);
   test_compaction(dir.path);
+  test_compaction_fallback(dir.path);
+  test_truncated_tail(dir.path);
   test_usage_snapshot(dir.path);
   test_snapshot(dir.path);
+  test_invalid_utf8_append(dir.path);
   test_errors(dir.path);
   test_real_pi_sessions();
 

@@ -440,7 +440,7 @@ ParseResult parse_args(int argc, char** argv) {
           return result;
         }
         if (!is_cache_warming_mode(text)) {
-          result.error = "--cache-warming 只支持 off/idle";
+          result.error = "--cache-warming 只支持 off/idle/streaming";
           return result;
         }
         options.cache_warming = text;
@@ -785,7 +785,7 @@ std::string help_text() {
   --effort <level>                --thinking 的别名，默认 high
   --no-thinking                   关闭思考模式
   --cache-retention <mode>        prompt cache：none/short/long
-  --cache-warming <mode>          空闲缓存预热：off/idle，默认 idle
+  --cache-warming <mode>          缓存预热：off/idle/streaming，默认 idle
   --max-retries <n>               provider 重试次数，默认 3
 
 会话:

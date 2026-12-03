@@ -1,9 +1,14 @@
 #include "plugin/native.hpp"
+#include "base/json.hpp"
 
 #include "base/crypto.hpp"
 
 #include <dlfcn.h>
 
+#include <fcntl.h>
+#include <unistd.h>
+
+#include <cerrno>
 #include <cstdio>
 #include <fstream>
 #include <iterator>
@@ -14,6 +19,41 @@
 namespace pi::plugin {
 
 namespace {
+
+// library 相对插件清单所在目录解析（绝对路径原样使用）。避免相对路径按
+// 进程 CWD 解析，导致校验的文件和实际 dlopen 的不是同一个。
+Result<std::filesystem::path> resolve_library_path(const PluginManifest& manifest) {
+  std::error_code ec;
+  const auto base = std::filesystem::weakly_canonical(manifest.source.parent_path(), ec);
+  if (ec) {
+    return fail("无法解析插件目录: " + manifest.source.parent_path().native());
+  }
+  const auto raw = manifest.library.is_absolute() ? manifest.library : base / manifest.library;
+  const auto resolved = std::filesystem::weakly_canonical(raw, ec);
+  if (ec) {
+    return fail("无法解析插件库路径: " + raw.native());
+  }
+  return resolved;
+}
+
+Result<std::string> read_fd_all(int fd) {
+  std::string data;
+  char buffer[64 * 1024];
+  for (;;) {
+    const ssize_t got = ::read(fd, buffer, sizeof(buffer));
+    if (got < 0) {
+      if (errno == EINTR) {
+        continue;
+      }
+      return fail(std::string{"读取插件文件失败: "} + std::strerror(errno));
+    }
+    if (got == 0) {
+      break;
+    }
+    data.append(buffer, static_cast<std::size_t>(got));
+  }
+  return data;
+}
 
 void host_log(int level, const char* message, void* user) {
   (void)user;
@@ -50,7 +90,7 @@ char* host_ui_request(const char* request_json, void* user) {
   if (!result) {
     return nullptr;
   }
-  const std::string text = result->dump();
+  const std::string text = dump_json(*result);
   char* out = static_cast<char*>(std::malloc(text.size() + 1));
   if (out == nullptr) {
     return nullptr;
@@ -111,7 +151,7 @@ agent::ToolResult NativePlugin::call_tool(const std::string& name, const agent::
   if (api_ == nullptr || instance_ == nullptr || api_->call_tool == nullptr) {
     return agent::ToolResult{"插件工具不可用", true, agent::Json::object()};
   }
-  char* output = api_->call_tool(instance_, name.c_str(), arguments.dump().c_str());
+  char* output = api_->call_tool(instance_, name.c_str(), dump_json(arguments).c_str());
   if (output == nullptr) {
     return agent::ToolResult{"插件工具返回空结果", true, agent::Json::object()};
   }
@@ -136,19 +176,37 @@ NativePlugin::~NativePlugin() { destroy(); }
 
 Result<std::shared_ptr<NativePlugin>>
 NativePlugin::load(const PluginManifest& manifest, std::vector<std::string>& warnings) {
-  const std::filesystem::path& library = manifest.library;
+  const auto library_result = resolve_library_path(manifest);
+  if (!library_result) {
+    return fail(library_result.error().message);
+  }
+  const std::filesystem::path library = *library_result;
+  const int library_fd = ::open(library.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+  if (library_fd < 0) {
+    return fail("无法打开插件文件: " + library.native() + ": " + std::strerror(errno));
+  }
   if (!manifest.sha256.empty()) {
-    std::ifstream in(library, std::ios::binary);
-    if (!in) {
-      return fail("无法读取插件文件: " + library.native());
+    const auto bytes = read_fd_all(library_fd);
+    if (!bytes) {
+      ::close(library_fd);
+      return fail(bytes.error().message);
     }
-    const std::string bytes{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
-    const std::string actual = crypto::sha256_hex(bytes);
+    const std::string actual = crypto::sha256_hex(*bytes);
     if (actual != manifest.sha256) {
+      ::close(library_fd);
       return fail("插件文件哈希不匹配: " + library.native());
     }
   }
-  void* handle = ::dlopen(library.native().c_str(), RTLD_NOW | RTLD_LOCAL);
+
+  // Linux 上直接加载已校验的 fd，彻底消除“校验后换文件”的窗口；
+  // macOS 没有 /proc，退回解析后的绝对路径。
+#if defined(__linux__)
+  const std::string load_path = "/proc/self/fd/" + std::to_string(library_fd);
+#else
+  const std::string load_path = library.native();
+#endif
+  void* handle = ::dlopen(load_path.c_str(), RTLD_NOW | RTLD_LOCAL);
+  ::close(library_fd);
   if (handle == nullptr) {
     return fail("加载插件失败: " + library.native() + ": " +
                 (::dlerror() == nullptr ? "unknown" : ::dlerror()));
@@ -214,7 +272,7 @@ int NativePlugin::dispatch_event(std::string_view event, const Json& payload) {
     return 0;
   }
   const std::string name{event};
-  return api_->on_event(instance_, name.c_str(), payload.dump().c_str());
+  return api_->on_event(instance_, name.c_str(), dump_json(payload).c_str());
 }
 
 Result<Json> NativePlugin::handle_ui(const Json& request) const {

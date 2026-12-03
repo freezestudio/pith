@@ -48,7 +48,8 @@
 - `type` 缺省为 `api_key`。
 - `expires` 按毫秒解析；小于 `1e10` 时按秒处理。
 - `baseUrl` 会覆盖 models.json / 内置的 provider base URL（除非显式 `--base-url`）。
-- 文件写入时权限设为 `0600`。
+- 写入采用同目录临时文件（创建时即 `0600`）+ `fsync` + 原子 `rename`；
+  不会出现默认 umask 下的短暂可读窗口，并发刷新也不会互相截断。
 
 ## 三、刷新
 
@@ -82,7 +83,9 @@ pith auth logout <provider>
     自动改用随机端口（Anthropic 接受任意 loopback 端口）。
   - 打印授权 URL；在浏览器完成后由回调自动换取 token。
   - 回调服务器无法启动或设置 `PITH_OAUTH_PASTE=1` 时，改用复制码模式：
-    登录后把 `code` / `code#state` / 完整回调 URL 粘贴到终端。
+    登录后把 `code` / `code#state` / 完整回调 URL 粘贴到终端；回传的
+    `state` 必须与本次登录生成的一致（浏览器回调同样如此），缺失或不匹配
+    会直接拒绝，防止 login CSRF。
   - `PITH_ANTHROPIC_AUTHORIZE_URL` / `PITH_ANTHROPIC_TOKEN_URL` 可覆盖端点
     （测试或自建代理）。
 - 其他 provider：读取 `PITH_API_KEY` 或交互输入 API key。

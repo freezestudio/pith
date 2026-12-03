@@ -6,11 +6,14 @@
 #include "provider/models.hpp"
 #include "provider/types.hpp"
 
+#include <fcntl.h>
 #include <unistd.h>
 
 #include <chrono>
+#include <cerrno>
 #include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <fstream>
 #include <iostream>
 #include <memory>
@@ -105,20 +108,50 @@ bool write_auth(const std::filesystem::path& path, const Json& auth, std::string
     error = "无法创建 agent 目录: " + ec.message();
     return false;
   }
-  std::ofstream out(path, std::ios::binary | std::ios::trunc);
-  if (!out) {
-    error = "无法写入 auth.json";
+
+  // 先写同目录临时文件（创建时即 0600），fsync 后原子 rename；避免
+  // 先以默认 umask 落盘再 chmod 的短暂可读窗口，也避免并发写入截断。
+  std::filesystem::path temp = path;
+  temp += ".tmp";
+  temp += "." + std::to_string(::getpid());
+  const int fd = ::open(temp.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+  if (fd < 0) {
+    error = "无法写入 auth.json: " + std::string{std::strerror(errno)};
     return false;
   }
-  out << auth.dump(2) << '\n';
-  out.flush();
-  if (!out) {
-    error = "写入 auth.json 失败";
+  const std::string text = dump_json(auth, 2) + "\n";
+  std::size_t offset = 0;
+  bool failed = false;
+  while (offset < text.size()) {
+    const ssize_t written = ::write(fd, text.data() + offset, text.size() - offset);
+    if (written < 0) {
+      if (errno == EINTR) {
+        continue;
+      }
+      error = "写入 auth.json 失败: " + std::string{std::strerror(errno)};
+      failed = true;
+      break;
+    }
+    offset += static_cast<std::size_t>(written);
+  }
+  if (!failed && ::fsync(fd) != 0) {
+    error = "同步 auth.json 失败: " + std::string{std::strerror(errno)};
+    failed = true;
+  }
+  if (::close(fd) != 0 && !failed) {
+    error = "关闭 auth.json 失败: " + std::string{std::strerror(errno)};
+    failed = true;
+  }
+  if (failed) {
+    std::filesystem::remove(temp, ec);
     return false;
   }
-  std::filesystem::permissions(
-      path, std::filesystem::perms::owner_read | std::filesystem::perms::owner_write,
-      std::filesystem::perm_options::replace, ec);
+  std::filesystem::rename(temp, path, ec);
+  if (ec) {
+    error = "替换 auth.json 失败: " + ec.message();
+    std::filesystem::remove(temp, ec);
+    return false;
+  }
   return true;
 }
 
@@ -253,6 +286,14 @@ int run_auth_command(int argc, char** argv) {
     return argc < 2 ? 2 : 0;
   }
   const std::string command = argv[1];
+  // 与顶层命令一致：`pith auth <sub> --help` 返回用法。
+  for (int i = 2; i < argc; ++i) {
+    const std::string_view arg{argv[i]};
+    if (arg == "--help" || arg == "-h") {
+      std::cout << kUsage;
+      return 0;
+    }
+  }
 
   Json auth;
   const bool exists = read_auth(path, auth);

@@ -52,6 +52,8 @@ public:
   void steer(std::string text);
   void follow_up(std::string text);
   void abort();
+  // 供 UI/权限等待等阻塞点轮询：abort 后应尽快返回。
+  [[nodiscard]] bool abort_requested() const { return abort_.load(std::memory_order_relaxed); }
   // 仅取消正在进行的自动重试等待（不中止整个任务）。
   void abort_retry();
   // 模型切换等场景：停止空闲预热，避免用旧模型/旧前缀继续续期。

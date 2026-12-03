@@ -1,4 +1,5 @@
 #include "provider/bedrock.hpp"
+#include "base/json.hpp"
 
 #include "provider/retry.hpp"
 #include "base/aws_sign.hpp"
@@ -531,7 +532,7 @@ public:
     }
     const std::string url = base + "/model/" + percent_encode(config_.model) + "/converse-stream";
     const Json body = build_bedrock_body(request);
-    const std::string payload = body.dump();
+    const std::string payload = dump_json(body);
 
     for (int attempt = 0;; ++attempt) {
       std::vector<std::string> headers = pi::aws::sign_v4(

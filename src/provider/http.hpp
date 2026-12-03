@@ -16,6 +16,8 @@
 
 namespace pi::provider {
 
+struct ChatResult;
+
 using StreamSink = std::function<void(std::string_view bytes)>;
 
 // 响应头到达（状态行 + 全部响应头）时回调；含非 2xx。
@@ -54,6 +56,7 @@ struct HttpResponse {
 [[nodiscard]] std::string describe_http_error(const HttpResponse& response);
 
 // 按状态码分类并抛出 ProviderError；provider 层统一使用。
-[[noreturn]] void throw_http_error(const HttpResponse& response);
+[[noreturn]] void throw_http_error(const HttpResponse& response,
+                                   const ChatResult* partial = nullptr);
 
 } // namespace pi::provider

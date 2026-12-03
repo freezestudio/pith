@@ -3,9 +3,6 @@
 #include "tool/fs.hpp"
 #include "tool_api/sandbox.hpp"
 
-#include <fstream>
-#include <system_error>
-
 namespace pi::tool {
 
 std::string_view WriteTool::description() const noexcept {
@@ -40,23 +37,8 @@ agent::ToolResult WriteTool::execute(const agent::Json& arguments,
     return agent::ToolResult{*denied, true, agent::Json::object()};
   }
 
-  std::error_code ec;
-  if (path.has_parent_path()) {
-    std::filesystem::create_directories(path.parent_path(), ec);
-    if (ec) {
-      return agent::ToolResult{"无法创建目录 " + path.parent_path().native() + ": " + ec.message(),
-                               true, agent::Json::object()};
-    }
-  }
-
-  std::ofstream out(path, std::ios::binary | std::ios::trunc);
-  if (!out) {
-    return agent::ToolResult{"无法写入文件: " + path.native(), true, agent::Json::object()};
-  }
-  out.write(content.data(), static_cast<std::streamsize>(content.size()));
-  out.flush();
-  if (!out) {
-    return agent::ToolResult{"写入文件失败: " + path.native(), true, agent::Json::object()};
+  if (const auto written = write_text_file(path, content, context.sandbox); !written) {
+    return agent::ToolResult{written.error().message, true, agent::Json::object()};
   }
 
   return agent::ToolResult{"Successfully wrote to " + path.native(), false, agent::Json::object()};

@@ -1,4 +1,5 @@
 #include "context/tokens.hpp"
+#include "base/json.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -66,7 +67,7 @@ std::int64_t estimate_tools_tokens(const std::vector<provider::ToolSpec>& tools)
     array.push_back(Json{
         {"name", tool.name}, {"description", tool.description}, {"parameters", tool.parameters}});
   }
-  return estimate_text_tokens(array.dump());
+  return estimate_text_tokens(dump_json(array));
 }
 
 } // namespace
@@ -98,7 +99,7 @@ std::int64_t estimate_message_tokens(const Json& message) {
     for (const char* key : {"toolsAdded", "toolsRemoved"}) {
       const auto it = message.find(key);
       if (it != message.end()) {
-        tokens += estimate_text_tokens(it->dump());
+        tokens += estimate_text_tokens(dump_json(*it));
       }
     }
     return tokens;
@@ -112,7 +113,7 @@ std::int64_t estimate_message_tokens(const Json& message) {
         chars += block.value("name", "").size();
         const auto args = block.find("arguments");
         if (args != block.end()) {
-          chars += args->dump().size();
+          chars += dump_json(*args).size();
         }
       }
     }

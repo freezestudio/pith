@@ -232,6 +232,8 @@ void App::run_shell(std::string command, bool include_context) {
     agent::ToolContext context;
     context.cwd = cwd_;
     context.abort = &shell_abort_;
+    // `!cmd` 与 agent 内 bash 使用同一套 workspace 沙箱配置。
+    context.sandbox = loop_.options().sandbox;
     const auto started = std::chrono::steady_clock::now();
     const agent::ToolResult result = bash->execute(agent::Json{{"command", command}}, context);
     const double seconds =

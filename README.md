@@ -46,6 +46,9 @@ pi（https://pi.dev）核心功能的 C++ 移植版。可执行文件名为 `pit
 | stdexec | commit `8b2019b` | FetchContent 或本地目录 |
 | libpng + libjpeg（可选） | 1.6+ / 8+ | 系统开发包；启用图片缩放 |
 
+CMake 在配置阶段会校验编译器（GCC 14+/Clang 17+）、libcurl 8+ 与
+nlohmann/json 3.11+；版本不足会给出明确的 `FATAL_ERROR`，不会进入构建。
+
 ## 默认目录
 
 pith 默认使用 `~/.pith` 与项目 `.pith/`，不会读写 pi 的 `~/.pi/agent`。
@@ -102,7 +105,7 @@ PICPP_STDEXEC_DIR=/path/to/stdexec ./scripts/bench.sh
 ./scripts/bench.sh --check   # 与 bench/baseline.json 比较（默认仅告警）
 ```
 
-发布产物（静态 libstdc++/libgcc，libcurl 仍动态）：
+发布产物（Linux 静态 libstdc++/libgcc，macOS 用系统 libc++；libcurl 仍动态）：
 
 ```bash
 PICPP_STDEXEC_DIR=/path/to/stdexec ./scripts/release.sh
@@ -115,11 +118,11 @@ PICPP_STDEXEC_DIR=/path/to/stdexec ./scripts/release.sh
 ```
 
 变更记录见 `CHANGELOG.md`（当前 `0.1.15`）。打 tag 触发 Gitea Actions 发布
-（`.gitea/workflows/release.yml`，使用 annotated tag 说明作为 Release notes）：
+（`.gitea/workflows/release.yml`，Release notes 取 `CHANGELOG.md` 对应版本小节）：
 
 ```bash
-git tag -a v0.1.1 -m "pith 0.1.1"
-git push origin v0.1.1
+git tag -a v0.1.15 -m "pith 0.1.15"
+git push origin v0.1.15
 ```
 
 macOS 产物由手动 workflow `.gitea/workflows/release-macos.yml` 生成：在 Gitea
@@ -145,8 +148,8 @@ workflow 直接失败，避免发布后自检找不到 `.sig.json`。版本只�
 
 ```bash
 pith plugin trust release/pith-release.pub --key-id pith-release-2026
-pith verify pith-0.1.3-linux-x86_64.tar.gz \
-  --sig pith-0.1.3-linux-x86_64.tar.gz.sig.json --key-id pith-release-2026
+pith verify pith-0.1.15-linux-x86_64.tar.gz \
+  --sig pith-0.1.15-linux-x86_64.tar.gz.sig.json --key-id pith-release-2026
 ```
 
 CLI 用法详见 `docs/10-cli模块.md`：`-p`、`--mode json`、`-c`、`--session`。
@@ -169,7 +172,9 @@ MCP 详见 `docs/17-mcp模块.md`。
 发布前置检查、真机矩阵与回退流程见 `docs/34-发布检查清单.md`。
 pi 1.7.0 增量、0.1.15 现状与 0.1.16 候选见
 `docs/35-pi-1.7.0对比与现状.md`。
-最新体检结论与下一阶段（M12–M16）规划见 `docs/25-现状体检与下一阶段路线图.md`。
+历史体检基线（0.1.11，M12–M16 规划）见 `docs/25-现状体检与下一阶段路线图.md`；
+TUI 交互对齐与 `tool_search` 设计见 `docs/24-TUI交互对齐方案.md`、
+`docs/26-工具暴露与tool_search设计.md`。
 模块化、现代 C++ 与插件化重构方案见 `docs/27-重构与现代C++方案.md`。
 插件 C ABI 与清单协议见 `docs/28-插件SDK-v1.md`。
 JSON/RPC 字段对拍与 golden 见 `docs/31-JSON与RPC对拍.md`。
@@ -196,6 +201,8 @@ src/
 ├── agent/     agent loop、权限、事件
 ├── mcp/       MCP 客户端
 ├── extension/ JSON 扩展与 hooks
+├── plugin/    插件 SDK：进程外 JSONL 宿主、native dlopen、签名与信任库
+├── frontend/  TUI 前端（app/键鼠/渲染/插件面板），与 tui/ 终端框架分离
 ├── runtime/   组合根（provider/session/tools/agent 装配）
 ├── rpc/       JSONL stdio
 ├── tui/       移植自 pi 的终端框架
@@ -211,7 +218,7 @@ pith_base
  ├── pith_config ──────────────┐
  ├── pith_protocol ── pith_auth
  │      └── pith_provider
- ├── pith_tool_api ── pith_tools
+ ├── pith_tool_api ── pith_tools ── pith_plugin
  ├── pith_context
  ├── pith_agent
  ├── pith_mcp
@@ -219,11 +226,13 @@ pith_base
  ├── pith_runtime
  ├── pith_rpc
  ├── pith_tui
+ ├── pith_frontend_tui
  └── pith_cli ── pith（可执行文件）
 ```
 
 - 低层模块由 `scripts/check_boundaries.sh` 检查，CI 会执行。
-- `pith_base` 与 `pith_tool_api` 支持 `cmake --install` 与 `find_package(pith)`。
+- `pith_base`、`pith_tool_api`、`pith_tools` 与 `pith_plugin` 支持
+  `cmake --install` 与 `find_package(pith)`。
 
 ## 约束
 

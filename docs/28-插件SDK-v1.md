@@ -108,6 +108,9 @@ struct pith_plugin_v1 {
 ```
 
 - 待签名载荷：清单去掉 `signature` 字段后的规范化 JSON（对象键排序、无空白）。
+- `library` 为相对路径时相对清单所在目录解析（不是进程 CWD）；加载时以
+  `O_NOFOLLOW` 打开、对同一个 fd 校验 `sha256`，Linux 上直接以
+  `/proc/self/fd/<n>` `dlopen`，避免“校验的文件”和“加载的文件”不一致。
 - native 插件（`library`）默认**必须**验签通过；`sha256` 也必填，加载时校验
   库文件哈希，因此签名间接绑定二进制内容。
 - 进程外插件允许未签名，但 `pith plugin list` 会标注状态。
@@ -266,6 +269,9 @@ TUI 里可用 `/plugins` 查看同一套状态（签名、能力、工具与最�
   可拒绝或改写参数；超时/错误时放行。
 - 供应链：清单 `sha256` 校验 `library` 文件；`pith plugin add` 支持本地路径、
   `file://`、http(s)/git/ssh 源（`git clone --depth 1`）。
+- 环境隔离：进程外插件子进程启动前清除 `*_API_KEY` / `*_TOKEN` /
+  `*_SECRET` / `*_PASSWORD` / `*_CREDENTIAL*` 等变量，避免把宿主凭据带给
+  第三方插件；插件需要额外变量时应由运行环境显式提供。
 - capability 门控：`tool` 才注册工具/参与拦截，`event` 才接收事件与参与
   会话拦截，`ui` 才能发 UI 请求。
 - 事件订阅：清单 `events` 支持 `*` 通配（如 `session_before_*`）；为空表示全部。

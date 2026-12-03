@@ -1,4 +1,5 @@
 #include "agent/tool_runtime.hpp"
+#include "base/json.hpp"
 
 #include <chrono>
 #include <future>
@@ -114,7 +115,7 @@ ToolResult ToolRuntime::execute_nested_tool(const std::string& name, const Json&
   record["id"] = state->id_prefix + "_n" + std::to_string(index + 1);
   record["name"] = name;
   record["status"] = "unfinished";
-  const std::size_t argument_bytes = arguments.dump().size();
+  const std::size_t argument_bytes = dump_json(arguments).size();
   if (argument_bytes > kMaxNestedArgsPerCall ||
       state->argument_bytes + argument_bytes > kMaxNestedArgsTotal) {
     state->complete = false;

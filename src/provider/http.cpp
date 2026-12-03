@@ -8,6 +8,8 @@
 #include <cctype>
 #include <cstdlib>
 #include <cstring>
+#include <chrono>
+#include <exception>
 #include <mutex>
 #include <stdexcept>
 
@@ -33,6 +35,13 @@ struct TransferContext {
   std::optional<std::int64_t> retry_after_ms;
   bool delivered = false;
   bool aborted = false;
+  bool timed_out = false;
+  // 流式请求没有总时长上限，用“多久没有收到任何字节”判超时。
+  std::int64_t idle_timeout_ms = 0;
+  std::chrono::steady_clock::time_point last_activity = std::chrono::steady_clock::now();
+  // 解析器/回调抛出的异常。不能让它穿过 libcurl 的 C 栈帧，先存下来，
+  // 等 curl_easy_perform 返回并清理句柄后再重抛。
+  std::exception_ptr sink_error;
 
   static constexpr std::size_t kMaxErrorBody = 64 * 1024;
 };
@@ -54,6 +63,7 @@ std::string_view trim(std::string_view text) {
 
 std::size_t header_callback(char* buffer, std::size_t size, std::size_t nitems, void* userdata) {
   auto* ctx = static_cast<TransferContext*>(userdata);
+  ctx->last_activity = std::chrono::steady_clock::now();
   const std::string_view line{buffer, size * nitems};
 
   // 只关心状态行，例如 "HTTP/1.1 200 OK"。
@@ -108,6 +118,7 @@ std::size_t header_callback(char* buffer, std::size_t size, std::size_t nitems, 
 
 std::size_t write_callback(char* ptr, std::size_t size, std::size_t nmemb, void* userdata) {
   auto* ctx = static_cast<TransferContext*>(userdata);
+  ctx->last_activity = std::chrono::steady_clock::now();
   if (cancelled(*ctx)) {
     ctx->aborted = true;
     return 0;
@@ -116,7 +127,12 @@ std::size_t write_callback(char* ptr, std::size_t size, std::size_t nmemb, void*
   const std::size_t total = size * nmemb;
   if (ctx->status >= 200 && ctx->status < 300) {
     ctx->delivered = true;
-    (*ctx->sink)(std::string_view{ptr, total});
+    try {
+      (*ctx->sink)(std::string_view{ptr, total});
+    } catch (...) {
+      ctx->sink_error = std::current_exception();
+      return 0;
+    }
     return total;
   }
 
@@ -133,6 +149,14 @@ int progress_callback(void* userdata, curl_off_t, curl_off_t, curl_off_t, curl_o
   if (cancelled(*ctx)) {
     ctx->aborted = true;
     return 1;
+  }
+  if (ctx->idle_timeout_ms > 0) {
+    const auto idle = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now() - ctx->last_activity);
+    if (idle.count() > ctx->idle_timeout_ms) {
+      ctx->timed_out = true;
+      return 1;
+    }
   }
   return 0;
 }
@@ -161,6 +185,7 @@ HttpResponse perform_request(const std::string& url, const std::vector<std::stri
   ctx.sink = &sink;
   ctx.cancel = cancel;
   ctx.on_response = on_response;
+  ctx.idle_timeout_ms = timeout_ms > 0 ? timeout_ms : 0;
 
   curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
   if (is_post) {
@@ -178,7 +203,13 @@ HttpResponse perform_request(const std::string& url, const std::vector<std::stri
   curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
   curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 0L);
   curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT_MS, 10000L);
-  curl_easy_setopt(curl, CURLOPT_TIMEOUT_MS, static_cast<long>(timeout_ms));
+  if (is_post) {
+    // 流式响应可能持续很久（长 thinking / 长回复），不能按总时长硬截断；
+    // 卡死由 progress_callback 的 idle 检测兜底。
+    curl_easy_setopt(curl, CURLOPT_TIMEOUT_MS, 0L);
+  } else {
+    curl_easy_setopt(curl, CURLOPT_TIMEOUT_MS, static_cast<long>(timeout_ms));
+  }
   curl_easy_setopt(curl, CURLOPT_ACCEPT_ENCODING, "");
   curl_easy_setopt(curl, CURLOPT_USERAGENT, "pith/0.1");
   curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
@@ -193,7 +224,8 @@ HttpResponse perform_request(const std::string& url, const std::vector<std::stri
   response.retry_after_ms = ctx.retry_after_ms;
   response.delivered = ctx.delivered;
   if (code != CURLE_OK) {
-    response.error = ctx.aborted ? "aborted" : curl_easy_strerror(code);
+    response.error =
+        ctx.aborted ? "aborted" : (ctx.timed_out ? "timeout" : curl_easy_strerror(code));
   }
   if (!response.ok()) {
     response.body = std::move(ctx.error_body);
@@ -201,6 +233,10 @@ HttpResponse perform_request(const std::string& url, const std::vector<std::stri
 
   curl_slist_free_all(header_list);
   curl_easy_cleanup(curl);
+
+  if (ctx.sink_error) {
+    std::rethrow_exception(ctx.sink_error);
+  }
   return response;
 }
 
@@ -218,7 +254,7 @@ HttpResponse get_json(const std::string& url, const std::vector<std::string>& he
   return perform_request(url, headers, {}, sink, timeout_ms, nullptr, false, {});
 }
 
-void throw_http_error(const HttpResponse& response) {
+void throw_http_error(const HttpResponse& response, const ChatResult* partial) {
   ErrorKind kind = ErrorKind::Unknown;
   if (response.error == "aborted") {
     kind = ErrorKind::Aborted;
@@ -235,8 +271,12 @@ void throw_http_error(const HttpResponse& response) {
   } else if (response.status >= 400) {
     kind = ErrorKind::BadRequest;
   }
-  throw ProviderError{kind, describe_http_error(response), response.status,
+  ProviderError error{kind, describe_http_error(response), response.status,
                       response.retry_after_ms};
+  if (kind == ErrorKind::Aborted && partial != nullptr) {
+    error.partial = *partial;
+  }
+  throw error;
 }
 
 std::string HttpResponse::header(std::string_view name) const {

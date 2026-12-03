@@ -265,8 +265,12 @@ bool project_has_local_resources(const std::filesystem::path& cwd,
     if (dir->empty()) {
       continue;
     }
+    // 这里必须是“全部可执行/可注入的本地资源”的并集：漏掉任何一项都会让
+    // 只带该项的仓库被当成“无本地资源”而自动信任（例如仅含 .pith/plugins
+    // 的仓库会在启动时直接执行插件命令）。
     for (const auto* name : {"models.json", "mcp.json", "settings.json", "extensions", "skills",
-                             "prompts", "themes", "SYSTEM.md"}) {
+                             "prompts", "themes", "plugins", "plugin-keys.json",
+                             "keybindings.json", "SYSTEM.md"}) {
       if (std::filesystem::exists(*dir / name, ec)) {
         return true;
       }

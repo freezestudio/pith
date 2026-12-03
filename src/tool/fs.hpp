@@ -3,6 +3,7 @@
 // 文件类工具共用的小工具：路径解析与文本读取。
 
 #include "base/error.hpp"
+#include "tool_api/sandbox.hpp"
 
 #include <cstddef>
 #include <filesystem>
@@ -17,6 +18,15 @@ namespace pi::tool {
 
 // 读取整个文件；失败时返回 Error。
 [[nodiscard]] Result<std::string> read_text_file(const std::filesystem::path& path);
+
+// 写入整个文件（自动创建父目录）。
+//
+// workspace 沙箱开启时按 fd 逐级打开/创建父目录（openat + O_NOFOLLOW），
+// 最终文件也通过同一个 fd 写入，避免 “先 canonicalize 检查、再按路径打开”
+// 之间被 rename/symlink 调包（TOCTOU）；沙箱关闭时保持普通写入语义。
+[[nodiscard]] Result<void> write_text_file(const std::filesystem::path& path,
+                                           std::string_view content,
+                                           const SandboxConfig& sandbox);
 
 // 工具输出共用的上限（与 pi 一致）。
 inline constexpr std::size_t kToolMaxLines = 2000;

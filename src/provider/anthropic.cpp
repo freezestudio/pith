@@ -1,4 +1,5 @@
 #include "provider/anthropic.hpp"
+#include "base/json.hpp"
 
 #include "provider/retry.hpp"
 
@@ -389,7 +390,7 @@ void AnthropicStreamParser::handle_sse(pi::sse::Event&& event) {
   }
 
   if (type == "error") {
-    throw std::runtime_error("Anthropic 流返回错误: " + chunk.dump());
+    throw std::runtime_error("Anthropic 流返回错误: " + dump_json(chunk));
   }
 
   if (type == "message_start") {
@@ -586,7 +587,7 @@ std::string thread_prefix_hash(const Json& body, std::size_t prefix_count) {
     copy["messages"] = std::move(prefix);
   }
   strip_cache_control(copy);
-  return std::to_string(fnv1a(copy.dump()));
+  return std::to_string(fnv1a(dump_json(copy)));
 }
 
 std::string thread_error_code(const HttpResponse& response) {
@@ -708,7 +709,7 @@ public:
     for (int attempt = 0;; ++attempt) {
       AnthropicStreamParser parser(on_event);
       const HttpResponse response = post_json_stream(
-          url, headers, body.dump(), [&parser](std::string_view bytes) { parser.feed(bytes); },
+          url, headers, dump_json(body), [&parser](std::string_view bytes) { parser.feed(bytes); },
           config_.timeout_ms, cancel, config_.on_response);
 
       if (response.ok()) {
@@ -760,7 +761,7 @@ public:
         }
         continue;
       }
-      throw_http_error(response);
+      throw_http_error(response, &parser.result());
     }
   }
 

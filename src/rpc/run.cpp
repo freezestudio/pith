@@ -115,6 +115,8 @@ int run(const config::Options& options) {
     agent::ToolContext context;
     context.cwd = runtime->cwd;
     context.abort = cancel;
+    // 与 agent 内 bash 工具保持一致：--sandbox workspace 同样约束 RPC bash。
+    context.sandbox = runtime->agent_options.sandbox;
     return bash->execute(agent::Json{{"command", command}}, context);
   };
 

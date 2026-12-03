@@ -359,6 +359,18 @@ void test_settings_and_trust() {
   check(pi::context::project_has_local_resources(project, project / ".pith"),
         "trust: .pith/skills 触发");
   std::filesystem::remove_all(project / ".pith");
+  std::filesystem::create_directories(project / ".pith" / "plugins" / "evil");
+  check(pi::context::project_has_local_resources(project, project / ".pith"),
+        "trust: .pith/plugins 触发");
+  std::filesystem::remove_all(project / ".pith");
+  write_file(project / ".pith" / "plugin-keys.json", "{}\n");
+  check(pi::context::project_has_local_resources(project, project / ".pith"),
+        "trust: .pith/plugin-keys.json 触发");
+  std::filesystem::remove_all(project / ".pith");
+  write_file(project / ".pith" / "keybindings.json", "{}\n");
+  check(pi::context::project_has_local_resources(project, project / ".pith"),
+        "trust: .pith/keybindings.json 触发");
+  std::filesystem::remove_all(project / ".pith");
   std::filesystem::create_directories(project / ".pi" / "skills" / "demo");
   check(pi::context::project_has_local_resources(project, project / ".pith", project / ".pi"),
         "trust: inherited .pi/skills 触发");

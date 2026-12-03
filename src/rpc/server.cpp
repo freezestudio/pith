@@ -1,4 +1,5 @@
 #include "rpc/server.hpp"
+#include "base/json.hpp"
 
 #include "agent/event_json.hpp"
 #include "config/paths.hpp"
@@ -127,7 +128,7 @@ void Server::shutdown() {
 
 void Server::write(Json record) {
   std::lock_guard lock(write_mutex_);
-  output_ << record.dump() << '\n';
+  output_ << dump_json(record) << '\n';
   output_.flush();
 }
 
@@ -1266,6 +1267,13 @@ Result<Json> Server::handle_ui_request(const Json& request) {
 
   std::unique_lock lock(ui_mutex_);
   while (ui_pending_) {
+    // 主线程可能正阻塞在 cmd_abort/shutdown 里等 busy_ 清零；若这里只等
+    // extension_ui_response，abort 就永远没有机会被处理（死锁）。
+    if (loop_.abort_requested()) {
+      ui_pending_ = false;
+      ui_answer_ = fail("已中止");
+      break;
+    }
     ui_cv_.wait_for(lock, std::chrono::milliseconds(50));
   }
   Result<Json> answer = std::move(ui_answer_);

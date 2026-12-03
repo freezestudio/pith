@@ -1,4 +1,5 @@
 #include "provider/google.hpp"
+#include "base/json.hpp"
 
 #include "provider/retry.hpp"
 
@@ -276,6 +277,9 @@ void GoogleStreamParser::handle_sse(pi::sse::Event&& event) {
     if (!blocked.empty()) {
       error_ = "Gemini 请求被拒绝: " + blocked;
       result_.stop_reason = "error";
+      // blockReason 是终态：后续可能没有 finishReason，不能让 finish()
+      // 把它误报成“流中断”而丢掉真实原因。
+      finished_ = true;
     }
   }
 
@@ -320,7 +324,7 @@ void GoogleStreamParser::handle_sse(pi::sse::Event&& event) {
           tool.index = tool_calls_++;
           tool.name = call->value("name", "");
           const auto args = call->find("args");
-          tool.arguments = args != call->end() ? args->dump() : "{}";
+          tool.arguments = args != call->end() ? dump_json(*args) : "{}";
           tool.id = call->value("id", "call_google_" + std::to_string(tool.index));
           if (const auto sig = part.find("thoughtSignature");
               sig != part.end() && sig->is_string()) {
@@ -397,13 +401,13 @@ public:
     for (int attempt = 0;; ++attempt) {
       GoogleStreamParser parser(on_event);
       const HttpResponse response = post_json_stream(
-          url, headers, body.dump(), [&parser](std::string_view bytes) { parser.feed(bytes); },
+          url, headers, dump_json(body), [&parser](std::string_view bytes) { parser.feed(bytes); },
           config_.timeout_ms, cancel, config_.on_response);
 
       if (response.ok()) {
         parser.finish();
         if (!parser.error().empty()) {
-          throw std::runtime_error(parser.error());
+          throw ProviderError{ErrorKind::BadRequest, parser.error()};
         }
         ChatResult result = parser.result();
         result.provider = config_.provider;
@@ -421,7 +425,7 @@ public:
         }
         continue;
       }
-      throw_http_error(response);
+      throw_http_error(response, &parser.result());
     }
   }
 

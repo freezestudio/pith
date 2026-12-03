@@ -548,14 +548,8 @@ agent::ToolResult EditTool::execute(const agent::Json& arguments,
           ? split.bom + applied.updated
           : split.bom + apply_replacements_to_original(split.content, applied.replacements);
 
-  std::ofstream out(path, std::ios::binary | std::ios::trunc);
-  if (!out) {
-    return agent::ToolResult{"无法写入文件: " + path.native(), true, agent::Json::object()};
-  }
-  out.write(final_content.data(), static_cast<std::streamsize>(final_content.size()));
-  out.flush();
-  if (!out) {
-    return agent::ToolResult{"写入文件失败: " + path.native(), true, agent::Json::object()};
+  if (const auto written = write_text_file(path, final_content, context.sandbox); !written) {
+    return agent::ToolResult{written.error().message, true, agent::Json::object()};
   }
 
   agent::Json details = agent::Json::object();

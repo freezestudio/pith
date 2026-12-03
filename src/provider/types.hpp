@@ -277,6 +277,8 @@ struct ProviderError : std::runtime_error {
   std::optional<std::int64_t> retry_after_ms;
   // HTTP 错误通常发生在 provider 已按 max_retries 重试之后；流解析错误为 false。
   bool after_retries = true;
+  // 中止时已收到的部分结果（文本/thinking/工具调用），供 agent 落盘。
+  std::optional<ChatResult> partial;
 
   ProviderError(ErrorKind error_kind, std::string message, long http_status = 0,
                 std::optional<std::int64_t> retry_after = std::nullopt,

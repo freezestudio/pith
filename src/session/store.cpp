@@ -1,5 +1,7 @@
 #include "session/store.hpp"
 
+#include "base/json.hpp"
+
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
@@ -215,8 +217,16 @@ void Session::open_existing(const std::filesystem::path& path) {
   std::size_t line_no = 0;
   std::vector<std::pair<Json, std::string>> pending;
   std::string line;
+  // 崩溃可能留下“没有换行且不是合法 JSON”的半行。记录最后一个完整行的
+  // 结束位置，加载后把损坏尾巴截掉，避免它永久留在文件里反复告警/被复制。
+  std::streampos good_end = 0;
+  std::optional<std::uintmax_t> truncate_at;
 
   while (std::getline(in, line)) {
+    const bool terminated = !in.eof();
+    if (terminated) {
+      good_end = in.tellg();
+    }
     ++line_no;
     if (!line.empty() && line.back() == '\r') {
       line.pop_back();
@@ -234,6 +244,9 @@ void Session::open_existing(const std::filesystem::path& path) {
             describe(path, line_no, std::string{"header JSON 解析失败: "} + e.what()));
       }
       warn_skipped(path, line_no, "JSON 解析失败");
+      if (!terminated && !truncate_at.has_value() && good_end != std::streampos(0)) {
+        truncate_at = static_cast<std::uintmax_t>(static_cast<std::streamoff>(good_end));
+      }
       continue;
     }
 
@@ -270,16 +283,19 @@ void Session::open_existing(const std::filesystem::path& path) {
 
   // 先落盘迁移结果，再建立索引；否则 v1 会话会被继续追加 v3 entry。
   if (migrated) {
-    const std::filesystem::path temp = path.string() + ".migrating";
+    // 用 path 自身的 operator+= 追加后缀：避免 path::string() 在 C++26
+    // 已被弃用（GCC 17 起 -Werror 会直接失败），也避免 locale 转换。
+    std::filesystem::path temp = path;
+    temp += ".migrating";
     {
       std::ofstream out(temp, std::ios::binary | std::ios::trunc);
       if (!out) {
         throw std::runtime_error(describe(path, 0, "无法写入迁移后的会话文件"));
       }
-      out << header_.raw.dump() << '\n';
+      out << dump_json(header_.raw) << '\n';
       for (const auto& [entry, text] : pending) {
         (void)text;
-        out << entry.dump() << '\n';
+        out << dump_json(entry) << '\n';
       }
       out.flush();
       if (!out) {
@@ -323,11 +339,15 @@ void Session::open_existing(const std::filesystem::path& path) {
       }
     }
 
-    std::string entry_text = migrated ? raw.dump() : std::move(text);
+    std::string entry_text = migrated ? dump_json(raw) : std::move(text);
     index_entry(Entry{std::move(raw), std::move(entry_text)});
   }
 
   // 崩溃可能留下没有换行的尾部；补齐后再以追加模式打开，避免下一条 entry 粘行。
+  if (truncate_at.has_value()) {
+    std::error_code truncate_ec;
+    std::filesystem::resize_file(path, *truncate_at, truncate_ec);
+  }
   {
     std::ifstream tail(path, std::ios::binary | std::ios::ate);
     if (tail && tail.tellg() > 0) {
@@ -381,7 +401,7 @@ void Session::create_at(const std::filesystem::path& path, std::string cwd, std:
   if (!out_) {
     throw std::runtime_error(describe(path, 0, "无法创建会话文件"));
   }
-  write_line(header.dump());
+  write_line(dump_json(header));
 }
 
 void Session::switch_to(const std::filesystem::path& path, std::string cwd, std::string id) {
@@ -434,7 +454,7 @@ void Session::create_branched_session(const std::filesystem::path& destination,
   if (!out) {
     throw std::runtime_error(describe(destination, 0, "无法创建会话文件"));
   }
-  out << header.dump() << '\n';
+  out << dump_json(header) << '\n';
   for (const Entry* entry : path_entries) {
     out.write(entry->raw_text().data(), static_cast<std::streamsize>(entry->raw_text().size()));
     out << '\n';
@@ -549,7 +569,16 @@ std::vector<const Entry*> Session::context_path() const {
   const auto& compaction = branch[compaction_index];
   const auto first_kept = compaction->raw().find("firstKeptEntryId");
   if (first_kept == compaction->raw().end() || !first_kept->is_string()) {
-    return branch;
+    // 没有 firstKeptEntryId：按“摘要已覆盖此前历史”处理。
+    std::vector<const Entry*> out;
+    out.push_back(compaction);
+    for (std::size_t i = compaction_index + 1; i < branch.size(); ++i) {
+      const Entry* entry = branch[i];
+      if (!(entry->is_message() && entry->message().role() == "system")) {
+        out.push_back(entry);
+      }
+    }
+    return out;
   }
   const std::string first_kept_id = first_kept->get<std::string>();
 
@@ -567,7 +596,16 @@ std::vector<const Entry*> Session::context_path() const {
     }
   }
   if (!found) {
-    return branch;
+    // firstKeptEntryId 指向不在当前分支上的 entry（fork/切分支/手工编辑）：
+    // 保守地只保留摘要与压缩后的新 entry。回退整段历史会重新塞满上下文并
+    // 触发溢出，等于压缩失效。
+    for (std::size_t i = compaction_index + 1; i < branch.size(); ++i) {
+      const Entry* entry = branch[i];
+      if (!(entry->is_message() && entry->message().role() == "system")) {
+        out.push_back(entry);
+      }
+    }
+    return out;
   }
 
   for (std::size_t i = compaction_index + 1; i < branch.size(); ++i) {
@@ -804,7 +842,7 @@ std::string Session::append(Json draft) {
     out[key] = std::move(value);
   }
 
-  const std::string line = out.dump();
+  const std::string line = dump_json(out);
   write_line(line);
   index_entry(Entry{std::move(out), line});
   return id;

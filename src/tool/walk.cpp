@@ -1,5 +1,7 @@
 #include "tool/walk.hpp"
 
+#include "base/fs.hpp"
+
 #include <algorithm>
 #include <array>
 #include <fstream>
@@ -111,7 +113,7 @@ void load_ancestor_ignores(IgnoreRules& rules, const std::filesystem::path& root
     }
     const auto prefix = root.lexically_relative(parent);
     if (!prefix.empty()) {
-      dirs.emplace_back(parent, prefix.generic_string());
+      dirs.emplace_back(parent, pi::fs::to_generic_string(prefix));
     }
     current = parent;
   }
@@ -121,8 +123,8 @@ void load_ancestor_ignores(IgnoreRules& rules, const std::filesystem::path& root
   if (repo_root.has_value() && *repo_root != root) {
     const auto prefix = root.lexically_relative(*repo_root);
     if (!prefix.empty()) {
-      add_regular_file(rules, *repo_root / ".git" / "info" / "exclude", {},
-                       prefix.generic_string(), IgnoreSource::GitExclude);
+    add_regular_file(rules, *repo_root / ".git" / "info" / "exclude", {},
+                     pi::fs::to_generic_string(prefix), IgnoreSource::GitExclude);
     }
   }
 

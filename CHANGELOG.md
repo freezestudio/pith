@@ -1,5 +1,46 @@
 # Changelog
 
+## 未发布
+
+### 安全加固
+
+- 沙箱 `write`/`edit` 改为从工作区根 `openat` + `O_NOFOLLOW` 逐级打开并
+  通过同一 fd 写入，消除“先检查、后按路径打开”的 TOCTOU；工作区内嵌套目录
+  照常创建。
+- 项目信任检查补齐 `.pith/plugins`、`plugin-keys.json`、`keybindings.json`，
+  仅含插件的仓库不再被自动信任。
+- bash/插件/MCP 子进程 fork 后关闭继承 fd；插件与 MCP 子进程清除
+  `*_API_KEY`/`*_TOKEN`/`*_SECRET`/`*_PASSWORD`/`*_CREDENTIAL*` 等环境变量
+  （MCP 配置里的 `env` 在清除后显式注入）。
+- native 插件 `library` 相对清单目录解析，`O_NOFOLLOW` 打开后对同一 fd 校验
+  `sha256`；Linux 上用 `/proc/self/fd/<n>` 加载。
+- OAuth 回调强制校验 `state`（缺失/不匹配即拒绝）；`auth.json` 改为
+  临时文件 `0600` + `fsync` + 原子 rename。
+- MCP HTTP 仅允许 https，`http://` 只放行 loopback；
+  `PITH_ALLOW_INSECURE_MCP_HTTP=1` 可显式放行私网明文。
+- TUI `!cmd` 与 RPC `bash` 现在都遵循 `--sandbox workspace`。
+
+### 可靠性
+
+- 工具/会话/事件/插件的 JSON 序列化统一用 `dump_json`（非法 UTF-8 替换为
+  U+FFFD），修复读取二进制文件时 `type_error.316` 导致进程 abort。
+- libcurl 回调中的异常改为暂存后在 `curl_easy_perform` 返回前重抛，不再穿过
+  C 栈帧。
+- 流式请求取消总时长硬上限，改为 idle 超时（默认 180s 无字节），长 thinking/
+  长回复不再被截断；中止时把已输出的部分 assistant 文本落盘并补
+  `message_end`/`turn_end`。
+- Responses `response.failed` 与 Gemini `promptFeedback.blockReason` 保留真实
+  错误并标记终态，不再误报“流中断”并空耗重试。
+- 会话加载截掉崩溃留下的无换行损坏半行；`firstKeptEntryId` 失效时 compaction
+  退化为“摘要 + 压缩后 entry”，不再回退整段历史。
+
+### 工程化
+
+- CMake 配置阶段强制 GCC 14+/Clang 17+、libcurl 8+、nlohmann/json 3.11+；
+  Gitea workflow 不再回退 g++-13，缺少 GCC 14+ 时直接失败。
+- 技能递归发现增加目录数/技能数上限。
+- `pith plugin/auth/mcp <sub> --help` 统一返回用法。
+
 ## 0.1.15 — 2026-12-01
 
 ### 改进
@@ -49,7 +90,7 @@
 
 ### 文档
 
-- 新增 `docs/35-pi-1.7.0对比与0.1.14现状.md`：pi 1.6.1/1.7.0 增量、当前
+- 新增 `docs/35-pi-1.7.0对比与现状.md`：pi 1.6.1/1.7.0 增量、当前
   HEAD 能力矩阵、b0fbb67 新风险与 0.1.14 候选。
 - `docs/33` 更新基线/版本/提交数/风险表；`docs/32` 标注 1.6.0 历史时点；
   `README` 增加 docs/35 入口。
@@ -189,7 +230,7 @@
 - RPC `get_state` 增加 `isCompacting`、`steeringMode`、`followUpMode`，
   `contextWindow` 返回模型窗口，`model.name` 使用 models.json 显示名。
 - `get_messages` 与 `messageCount` 不再包含 system prompt（与 pi 一致）。
-- 新增 `tests/test_golden` 与 `tests/golden/*.jsonl`；`PITH_UPDATE_GOLDEN=1`
+- 新增 `tests/test_golden.cpp` 与 `tests/golden/*.jsonl`；`PITH_UPDATE_GOLDEN=1`
   显式更新。
 - 修复 macOS libc++ 不支持 `std::chrono::current_zone()` 导致的构建失败。
 - 插件补齐 M14 剩余事件：`context`（每次 LLM 请求前改写消息，不含 system）、

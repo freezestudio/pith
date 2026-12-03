@@ -1254,8 +1254,8 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
     if (plugins->has_event_subscribers("before_agent_start")) {
       const std::string system_prompt = runtime.agent_options.system;
       runtime.agent_options.before_agent_start =
-          [plugins, system_prompt](const std::string& prompt) -> std::optional<std::string> {
-        provider::Json payload{{"prompt", prompt},
+          [plugins, system_prompt](const std::string& user_text) -> std::optional<std::string> {
+        provider::Json payload{{"prompt", user_text},
                                {"systemPrompt", system_prompt},
                                {"messageType", "user"}};
         const plugin::SessionEventResult result =
@@ -1267,7 +1267,7 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
         if (it != result.payload.end() && it->is_string()) {
           return it->get<std::string>();
         }
-        return prompt;
+        return user_text;
       };
     }
     if (stream_batcher) {

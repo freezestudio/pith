@@ -1,4 +1,5 @@
 #include "cli/run.hpp"
+#include "base/json.hpp"
 
 #include "base/version.hpp"
 
@@ -265,16 +266,15 @@ int run_cli(const Options& options) {
   const bool json_mode = options.mode == "json";
   if (json_mode) {
     const auto& header = runtime->session->header();
-    std::cout << agent::session_event_to_json(header.version, header.id, header.timestamp,
-                                              runtime->cwd.native())
-                     .dump()
+    std::cout << pi::dump_json(agent::session_event_to_json(
+                     header.version, header.id, header.timestamp, runtime->cwd.native()))
               << '\n';
     std::cout.flush();
   }
 
   const auto on_event = [&](const pi::agent::AgentEvent& event) {
     if (json_mode) {
-      std::cout << agent_event_to_json(event).dump() << '\n';
+      std::cout << pi::dump_json(agent_event_to_json(event)) << '\n';
       std::cout.flush();
     }
     if (event.kind == pi::agent::AgentEvent::Kind::MessageEnd &&
@@ -291,7 +291,8 @@ int run_cli(const Options& options) {
 
   const auto result = loop.run(prompt, on_event, image_blocks);
   if (json_mode) {
-    std::cout << agent::agent_settled_event_to_json(result.aborted, result.error).dump() << '\n';
+    std::cout << pi::dump_json(agent::agent_settled_event_to_json(result.aborted, result.error))
+              << '\n';
     std::cout.flush();
   }
 

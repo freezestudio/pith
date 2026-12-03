@@ -1,4 +1,5 @@
 #include "provider/responses.hpp"
+#include "base/json.hpp"
 
 #include "provider/retry.hpp"
 
@@ -137,7 +138,7 @@ Json build_responses_body(const Config& config, const ChatRequest& request) {
           item["call_id"] = block.value("id", "");
           item["name"] = block.value("name", "");
           const auto arguments = block.find("arguments");
-          item["arguments"] = arguments != block.end() ? arguments->dump() : "{}";
+          item["arguments"] = arguments != block.end() ? dump_json(*arguments) : "{}";
           tool_items.push_back(std::move(item));
         }
       }
@@ -394,6 +395,9 @@ void ResponsesStreamParser::handle_sse(pi::sse::Event&& event) {
       error_ = chunk.value("message", "OpenAI Responses 请求失败");
     }
     result_.stop_reason = "error";
+    // 终态错误事件之后不可能再收到 response.completed；标记结束，避免
+    // finish() 用“流中断”覆盖掉真正的错误信息并被上层当成可重试。
+    finished_ = true;
   }
 }
 
@@ -452,13 +456,13 @@ public:
     for (int attempt = 0;; ++attempt) {
       ResponsesStreamParser parser(on_event);
       const HttpResponse response = post_json_stream(
-          url, headers, body.dump(), [&parser](std::string_view bytes) { parser.feed(bytes); },
+          url, headers, dump_json(body), [&parser](std::string_view bytes) { parser.feed(bytes); },
           config_.timeout_ms, cancel, config_.on_response);
 
       if (response.ok()) {
         parser.finish();
         if (!parser.error().empty()) {
-          throw std::runtime_error(parser.error());
+          throw ProviderError{ErrorKind::BadRequest, parser.error()};
         }
         ChatResult result = parser.result();
         result.provider = config_.provider;
@@ -476,7 +480,7 @@ public:
         }
         continue;
       }
-      throw_http_error(response);
+      throw_http_error(response, &parser.result());
     }
   }
 

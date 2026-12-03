@@ -255,6 +255,114 @@ private:
   std::vector<std::string> requests_;
 };
 
+// 只发一轮 SSE 后挂起的 server，用于验证 idle 超时与 abort 部分结果。
+class SlowStreamServer {
+public:
+  SlowStreamServer(std::string body, int delay_ms) : body_(std::move(body)), delay_ms_(delay_ms) {
+    fd_ = ::socket(AF_INET, SOCK_STREAM, 0);
+    int one = 1;
+    ::setsockopt(fd_, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
+    sockaddr_in address{};
+    address.sin_family = AF_INET;
+    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    address.sin_port = 0;
+    if (::bind(fd_, reinterpret_cast<sockaddr*>(&address), sizeof(address)) != 0 ||
+        ::listen(fd_, 4) != 0) {
+      return;
+    }
+    socklen_t length = sizeof(address);
+    ::getsockname(fd_, reinterpret_cast<sockaddr*>(&address), &length);
+    port_ = ntohs(address.sin_port);
+    thread_ = std::thread([this] { run(); });
+  }
+
+  ~SlowStreamServer() {
+    if (fd_ >= 0) {
+      ::shutdown(fd_, SHUT_RDWR);
+      ::close(fd_);
+    }
+    if (thread_.joinable()) {
+      thread_.join();
+    }
+  }
+
+  [[nodiscard]] int port() const { return port_; }
+
+private:
+  void run() {
+    const int client = ::accept(fd_, nullptr, nullptr);
+    if (client < 0) {
+      return;
+    }
+    char buffer[4096];
+    const ssize_t ignored = ::read(client, buffer, sizeof(buffer));
+    (void)ignored;
+    std::string head = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n";
+    head += body_;
+    std::size_t sent = 0;
+    while (sent < head.size()) {
+      const ssize_t n = ::write(client, head.data() + sent, head.size() - sent);
+      if (n <= 0) {
+        break;
+      }
+      sent += static_cast<std::size_t>(n);
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(delay_ms_));
+    ::close(client);
+  }
+
+  int fd_ = -1;
+  int port_ = 0;
+  std::string body_;
+  int delay_ms_;
+  std::thread thread_;
+};
+
+void test_stream_idle_timeout() {
+  SlowStreamServer server(R"(data: {"choices":[{"index":0,"delta":{"content":"半"}}]})" "\n\n",
+                          3000);
+  std::string received;
+  const auto started = std::chrono::steady_clock::now();
+  const auto response = pi::provider::post_json_stream(
+      "http://127.0.0.1:" + std::to_string(server.port()) + "/v1/chat/completions", {}, "{}",
+      [&](std::string_view bytes) { received.append(bytes); }, 1200, nullptr, {});
+  const auto elapsed = std::chrono::steady_clock::now() - started;
+  check(!response.ok(), "timeout: 停滞的流被判失败");
+  check(response.error == "timeout", "timeout: 错误标记为 idle timeout");
+  check(elapsed < std::chrono::milliseconds(2800), "timeout: 按 idle 时间而不是总时长");
+  check(!received.empty(), "timeout: 已收到部分数据");
+}
+
+void test_abort_keeps_partial() {
+  SlowStreamServer server(R"(data: {"choices":[{"index":0,"delta":{"content":"半截"}}]})" "\n\n",
+                          2000);
+  pi::provider::Config config;
+  config.base_url = "http://127.0.0.1:" + std::to_string(server.port());
+  config.api_key = "test";
+  config.model = "test-model";
+  config.timeout_ms = 5000;
+  auto provider = pi::provider::make_openai_provider(config);
+  pi::provider::ChatRequest request;
+  request.messages.push_back(pi::provider::Json{{"role", "user"}, {"content", "hi"}});
+  std::atomic_bool cancel{false};
+  bool aborted_with_partial = false;
+  try {
+    provider->chat(
+        request,
+        [&](const pi::provider::StreamEvent& event) {
+          if (event.kind == pi::provider::StreamEvent::Kind::TextDelta) {
+            cancel.store(true);
+          }
+        },
+        &cancel);
+  } catch (const pi::provider::ProviderError& error) {
+    aborted_with_partial =
+        error.kind == pi::provider::ErrorKind::Aborted && error.partial.has_value() &&
+        error.partial->text == "半截";
+  }
+  check(aborted_with_partial, "abort: ProviderError 携带已输出的部分文本");
+}
+
 constexpr const char* kGoogleStream =
     R"(data: {"candidates":[{"content":{"parts":[{"text":"你好","thoughtSignature":"sig-text"},{"text":"想","thought":true,"thoughtSignature":"sig-th"}]},"index":0}]})"
     "\n\n"
@@ -1995,6 +2103,46 @@ void test_session_affinity_http() {
         "affinity http: 请求头");
 }
 
+void test_stop_reason_mapping() {
+  using pi::provider::Api;
+  check(pi::provider::map_stop_reason(Api::OpenAiCompletions, "max_tokens") == "length",
+        "stop reason: openai max_tokens -> length");
+  check(pi::provider::map_stop_reason(Api::OpenAiCompletions, "end_turn") == "stop",
+        "stop reason: openai end_turn -> stop");
+  check(pi::provider::map_stop_reason(Api::OpenAiCompletions, "length") == "length",
+        "stop reason: openai length");
+  check(pi::provider::map_stop_reason(Api::AnthropicMessages, "max_tokens") == "length",
+        "stop reason: anthropic max_tokens -> length");
+}
+
+void test_stream_error_events() {
+  {
+    pi::provider::ResponsesStreamParser parser;
+    parser.feed(R"(event: response.failed
+data: {"type":"response.failed","response":{"error":{"message":"boom"}}})" "\n\n");
+    bool threw = false;
+    try {
+      parser.finish();
+    } catch (const std::exception&) {
+      threw = true;
+    }
+    check(!threw, "responses: failed 后 finish 不误报中断");
+    check(parser.error() == "boom", "responses: 保留 failed 错误信息");
+  }
+  {
+    pi::provider::GoogleStreamParser parser;
+    parser.feed(R"(data: {"promptFeedback":{"blockReason":"SAFETY"}})" "\n\n");
+    bool threw = false;
+    try {
+      parser.finish();
+    } catch (const std::exception&) {
+      threw = true;
+    }
+    check(!threw, "gemini: blockReason 后 finish 不误报中断");
+    check(parser.error().find("SAFETY") != std::string::npos, "gemini: 保留 blockReason");
+  }
+}
+
 int main() {
   test_openai_parser();
   test_openai_reasoning_variants();
@@ -2029,6 +2177,10 @@ int main() {
   test_session_affinity_headers();
   test_session_affinity_http();
   test_prompt_cache_fields();
+  test_stop_reason_mapping();
+  test_stream_error_events();
+  test_stream_idle_timeout();
+  test_abort_keeps_partial();
   test_live();
 
   if (g_failures != 0) {

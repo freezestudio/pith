@@ -378,7 +378,9 @@ Result<Json> anthropic_exchange_code(const AnthropicOAuth& config, const Anthrop
   if (code.empty()) {
     return fail("缺少授权码");
   }
-  if (!state.empty() && state != start.state) {
+  // state 必须回传且完全匹配：允许空 state 会让任意网页/本地进程
+  // 伪造 callback，把受害者账号绑到攻击者控制的授权码上（login CSRF）。
+  if (state != start.state) {
     return fail("OAuth state 不匹配");
   }
   const Json body{{"grant_type", "authorization_code"},

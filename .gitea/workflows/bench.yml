@@ -25,8 +25,8 @@ jobs:
           if command -v sudo >/dev/null 2>&1; then SUDO="sudo"; fi
           $SUDO apt-get update || true
           $SUDO apt-get install -y cmake make libcurl4-openssl-dev nlohmann-json3-dev git curl || true
-          if ! command -v g++-14 >/dev/null 2>&1 && ! command -v g++-13 >/dev/null 2>&1; then
-            $SUDO apt-get install -y g++ || true
+          if ! command -v g++-14 >/dev/null 2>&1; then
+            $SUDO apt-get install -y g++-14 || $SUDO apt-get install -y g++ || true
           fi
       - name: run benchmarks
         env:
@@ -36,8 +36,11 @@ jobs:
           set -eux
           if command -v g++-14 >/dev/null 2>&1; then
             export CXX="$(command -v g++-14)"
-          elif command -v g++-13 >/dev/null 2>&1; then
-            export CXX="$(command -v g++-13)"
+          elif g++ -dumpversion 2>/dev/null | awk '{exit !($1+0 >= 14)}'; then
+            export CXX="$(command -v g++)"
+          else
+            echo "pith 需要 GCC 14+（默认构建 C++26）" >&2
+            exit 1
           fi
           export PITH_BENCH_BUILD_DIR="$(mktemp -d "${TMPDIR:-/tmp}/pith-bench-XXXXXX")"
           trap 'rm -rf "$PITH_BENCH_BUILD_DIR"' EXIT

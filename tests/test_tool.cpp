@@ -344,6 +344,9 @@ void test_sandbox_policy() {
   pi::tool::WriteTool write;
   auto result = write.execute(Json{{"path", "inside.txt"}, {"content", "ok\n"}}, ctx);
   check(!result.is_error, "sandbox: 工作区内写入允许");
+  result = write.execute(Json{{"path", "nested/deep/file.txt"}, {"content", "nested\n"}}, ctx);
+  check(!result.is_error && read_file(root / "nested" / "deep" / "file.txt") == "nested\n",
+        "sandbox: 沙箱内嵌套目录写入");
   result = write.execute(Json{{"path", outside.native()}, {"content", "bad\n"}}, ctx);
   check(result.is_error && result.text.find("不在工作区沙箱内") != std::string::npos,
         "sandbox: 工作区外写入拒绝");

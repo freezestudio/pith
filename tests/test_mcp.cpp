@@ -414,12 +414,31 @@ void test_call_result_conversion() {
   check(long_a != long_b, "mcp name: 截断后仍区分");
 }
 
+void test_http_url_policy() {
+  pi::mcp::ServerConfig config;
+  config.name = "insecure";
+  config.url = "http://example.com/mcp";
+  std::vector<std::string> warnings;
+  auto client = pi::mcp::Client::start(config, warnings);
+  check(!client, "mcp http: 非 loopback 明文 URL 被拒绝");
+  check(!warnings.empty() && warnings[0].find("https") != std::string::npos,
+        "mcp http: 拒绝原因提示 https");
+
+  config.url = "file:///tmp/mcp.sock";
+  warnings.clear();
+  client = pi::mcp::Client::start(config, warnings);
+  check(!client, "mcp http: 非 http(s) scheme 被拒绝");
+  check(!warnings.empty() && warnings[0].find("http/https") != std::string::npos,
+        "mcp http: scheme 错误提示");
+}
+
 int main() {
   std::srand(42);
   test_mcp_stdio();
   test_mcp_string_request_id();
   test_config_merge();
   test_mcp_http();
+  test_http_url_policy();
   test_call_result_conversion();
 
   if (g_failures != 0) {

@@ -4,11 +4,12 @@ include(FetchContent)
 
 find_package(Threads REQUIRED)
 
-# libcurl：系统包（Ubuntu: libcurl4-openssl-dev）
-find_package(CURL REQUIRED)
+# libcurl：系统包（Ubuntu: libcurl4-openssl-dev）。README 声明 8.x；
+# 低版本缺少本项目依赖的 TLS/重定向行为，直接拒绝。
+find_package(CURL 8 REQUIRED)
 
-# nlohmann/json：系统包（Ubuntu: nlohmann-json3-dev）
-find_package(nlohmann_json REQUIRED)
+# nlohmann/json：系统包（Ubuntu: nlohmann-json3-dev）。
+find_package(nlohmann_json 3.11 REQUIRED)
 
 # ---------------------------------------------------------------------------
 # stdexec：C++26 P2300 参考实现

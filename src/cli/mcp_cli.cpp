@@ -571,6 +571,14 @@ int run_mcp_command(int argc, char** argv) {
     return argc < 2 ? 2 : 0;
   }
   const std::string command = argv[1];
+  // 与 plugin/auth 一致：嵌套子命令的 --help/-h 返回用法。
+  for (int i = 2; i < argc; ++i) {
+    const std::string_view arg{argv[i]};
+    if (arg == "--help" || arg == "-h") {
+      std::cout << kUsage;
+      return 0;
+    }
+  }
   if (command == "list") {
     return run_list(argc, argv);
   }

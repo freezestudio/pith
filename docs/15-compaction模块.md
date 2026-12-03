@@ -66,6 +66,10 @@ contextTokens > contextWindow - reserveTokens
 + compaction 之后的 entry
 ```
 
+若 `firstKeptEntryId` 缺失或不在当前分支上（fork、切换分支、手工编辑会话
+都会出现），投影退化为“摘要 + compaction 之后的 entry”，不会把压缩前的
+全部历史重新塞回上下文（否则等于压缩失效并可能再次溢出）。
+
 旧 entry 永久保留，可随时回放/审计。
 
 ## 四、触发场景

@@ -630,6 +630,14 @@ int run_plugin_command(int argc, char** argv) {
     print_usage();
     return 0;
   }
+  // `pith plugin <sub> --help` 也按文档返回用法（此前会被当成未知参数）。
+  for (int i = 2; i < argc; ++i) {
+    const std::string_view arg{argv[i]};
+    if (arg == "--help" || arg == "-h") {
+      print_usage();
+      return 0;
+    }
+  }
   if (command == "list") {
     bool json = false;
     for (int i = 2; i < argc; ++i) {

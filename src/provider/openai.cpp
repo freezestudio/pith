@@ -1,4 +1,5 @@
 #include "provider/openai.hpp"
+#include "base/json.hpp"
 
 #include "provider/retry.hpp"
 
@@ -71,7 +72,7 @@ Json tool_calls_of(const Json& content) {
     if (it != block.end() && it->is_string()) {
       function["arguments"] = it->get<std::string>();
     } else if (it != block.end()) {
-      function["arguments"] = it->dump();
+      function["arguments"] = dump_json(*it);
     } else {
       function["arguments"] = "{}";
     }
@@ -339,7 +340,7 @@ void OpenAiStreamParser::handle_sse(pi::sse::Event&& event) {
   }
 
   if (const auto it = chunk.find("error"); it != chunk.end()) {
-    throw std::runtime_error("OpenAI 流返回错误: " + it->dump());
+    throw std::runtime_error("OpenAI 流返回错误: " + dump_json(*it));
   }
 
   if (const auto it = chunk.find("id"); it != chunk.end() && it->is_string()) {
@@ -500,7 +501,7 @@ public:
     for (int attempt = 0;; ++attempt) {
       OpenAiStreamParser parser(on_event);
       const HttpResponse response = post_json_stream(
-          url, headers, body.dump(), [&parser](std::string_view bytes) { parser.feed(bytes); },
+          url, headers, dump_json(body), [&parser](std::string_view bytes) { parser.feed(bytes); },
           config_.timeout_ms, cancel, config_.on_response);
 
       if (response.ok()) {
@@ -521,7 +522,7 @@ public:
         }
         continue;
       }
-      throw_http_error(response);
+      throw_http_error(response, &parser.result());
     }
   }
 

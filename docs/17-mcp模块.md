@@ -40,6 +40,14 @@
 - `enabled` 默认 `true`；旧 `type: "sse"` 会跳过并警告。
 - `--no-mcp` 完全禁用。
 
+HTTP URL 只接受 `https://`；`http://` 仅放行 loopback（`localhost` / `127.0.0.0/8`
+/ `::1`），因为 `headers` 常带 bearer token。确需私网明文时设置
+`PITH_ALLOW_INSECURE_MCP_HTTP=1`。
+
+stdio server 子进程启动前会清空 `*_API_KEY` / `*_TOKEN` / `*_SECRET` /
+`*_PASSWORD` / `*_CREDENTIAL*` 等环境变量，再应用配置里的 `env`；不要把
+agent 的 provider 凭据隐式传给第三方 server。
+
 ## 二、协议
 
 启动后执行：

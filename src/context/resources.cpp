@@ -18,6 +18,10 @@ namespace pi::context {
 namespace {
 
 constexpr std::uintmax_t kMaxResourceBytes = 1024 * 1024;
+// 递归发现的上限：防止超大/恶意目录树（例如符号链接迷宫或 node_modules
+// 变体）让启动扫描无界增长。
+constexpr std::size_t kMaxSkillDirs = 4096;
+constexpr std::size_t kMaxSkills = 512;
 
 struct ParsedMarkdown {
   std::unordered_map<std::string, std::string> fields;
@@ -215,6 +219,9 @@ void add_skill(Resources& resources, const std::filesystem::path& file) {
       return;
     }
   }
+  if (resources.skills.size() >= kMaxSkills) {
+    return;
+  }
   resources.skills.push_back(std::move(skill));
 }
 
@@ -224,7 +231,7 @@ bool skipped_skill_dir(std::string_view name) {
 
 void load_skill_tree(Resources& resources, const std::filesystem::path& dir, int depth,
                      std::set<std::filesystem::path>& visited) {
-  if (depth > 8) {
+  if (depth > 8 || visited.size() >= kMaxSkillDirs || resources.skills.size() >= kMaxSkills) {
     return;
   }
   std::error_code ec;
@@ -253,6 +260,9 @@ void load_skill_tree(Resources& resources, const std::filesystem::path& dir, int
     std::error_code entry_ec;
     if (it->is_directory(entry_ec)) {
       dirs.push_back(it->path());
+      if (dirs.size() >= kMaxSkillDirs) {
+        break;
+      }
     }
   }
   std::ranges::sort(dirs);

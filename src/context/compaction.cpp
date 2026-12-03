@@ -1,4 +1,5 @@
 #include "context/compaction.hpp"
+#include "base/json.hpp"
 
 #include <algorithm>
 #include <cstddef>
@@ -83,7 +84,7 @@ std::string message_text(const Json& message) {
       out += "\n[tool call] " + block.value("name", "") + " ";
       const auto args = block.find("arguments");
       if (args != block.end()) {
-        out += args->dump();
+        out += dump_json(*args);
       }
     }
   }
