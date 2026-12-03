@@ -172,6 +172,8 @@ MCP 详见 `docs/17-mcp模块.md`。
 发布前置检查、真机矩阵与回退流程见 `docs/34-发布检查清单.md`。
 pi 1.7.0 增量、0.1.15 现状与 0.1.16 候选见
 `docs/35-pi-1.7.0对比与现状.md`。
+Linux/macOS/Windows 跨平台评估、分层平台抽象与迁移路线见
+`docs/36-跨平台兼容方案.md`。
 历史体检基线（0.1.11，M12–M16 规划）见 `docs/25-现状体检与下一阶段路线图.md`；
 TUI 交互对齐与 `tool_search` 设计见 `docs/24-TUI交互对齐方案.md`、
 `docs/26-工具暴露与tool_search设计.md`。
