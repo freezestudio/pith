@@ -17,9 +17,16 @@
 
 namespace pi::context {
 
+// transcript 通知开关（settings.json 的 notices.*，默认全部关闭）。
+struct NoticeSettings {
+  bool cache_misses = false;
+  bool cache_warming = false;
+  bool compaction_costs = false;
+  bool reasoning_drops = false;
+};
+
 struct Settings {
-  std::string default_provider;
-  std::string default_model;
+  std::string default_provider;  std::string default_model;
   std::string default_thinking_level;
   std::string tui_mode;
   // parallel / sequential；空表示未配置。
@@ -48,6 +55,7 @@ struct Settings {
   std::string theme;
   std::vector<std::string> extensions;
   bool loaded = false;
+  NoticeSettings notices;
 };
 
 [[nodiscard]] Settings load_settings(const std::filesystem::path& agent_dir);

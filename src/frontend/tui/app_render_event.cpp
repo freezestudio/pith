@@ -89,6 +89,14 @@ void App::render_event(const agent::AgentEvent& event) {
       emit_text(markdown_.flush());
       markdown_.reset();
       ensure_blank_line();
+      if (auto sample = cache_usage_sample(event.message)) {
+        if (runtime_.settings.notices.cache_misses && last_cache_sample_) {
+          if (auto notice = cache_miss_notice(*last_cache_sample_, *sample)) {
+            emit_line(paint(*notice, c_dim()));
+          }
+        }
+        last_cache_sample_ = std::move(sample);
+      }
     }
     break;
   case Kind::ToolStart: {
@@ -354,6 +362,17 @@ void App::render_event(const agent::AgentEvent& event) {
       emit_line(paint("\u2713 Context compacted: " + std::to_string(event.tokens_before) +
                           " \u2192 " + std::to_string(event.tokens_after),
                       c_success()));
+      if (runtime_.settings.notices.compaction_costs) {
+        const auto cost = event.usage.find("cost");
+        const double total = cost != event.usage.end() && cost->is_object()
+                                 ? cost->value("total", 0.0)
+                                 : 0.0;
+        if (total > 0.0) {
+          char text[64];
+          std::snprintf(text, sizeof(text), "\u00b7 compaction cost $%.4f", total);
+          emit_line(paint(text, c_dim()));
+        }
+      }
     }
     break;
   }

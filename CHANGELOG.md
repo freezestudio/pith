@@ -17,6 +17,10 @@
 - Bedrock Kimi K3/K3.1 与 GLM 5.3 按选择发送
   `additionalModelRequestFields.reasoning_effort`（`off` 发送 `none`），
   修复思考级别被忽略、只能使用模型默认值的问题。
+- 解析 `settings.json` 的 `notices` 四键（默认关闭）；
+  `notices.compactionCosts` 开启后 TUI 在压缩完成时显示本次成本，
+  `notices.cacheMisses` 在同一模型 prompt 规模相近但缓存命中率显著下降时
+  提示被重新计费的 token。
 - 修复 GCC 17 下的构建：`platform/dynlib.cpp`、`platform/child_process.cpp`
   改用 `pi::fs::to_utf8`（`path::string()` 在 C++26 已弃用），
   `test_tool` 显式包含 `<unistd.h>`。

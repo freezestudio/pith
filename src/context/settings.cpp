@@ -102,6 +102,13 @@ Settings load_settings(const std::filesystem::path& agent_dir) {
   if (cache_warming == "off" || cache_warming == "idle" || cache_warming == "streaming") {
     settings.cache_warming = cache_warming;
   }
+  if (const auto notices = raw.find("notices");
+      notices != raw.end() && notices->is_object()) {
+    settings.notices.cache_misses = notices->value("cacheMisses", false);
+    settings.notices.cache_warming = notices->value("cacheWarming", false);
+    settings.notices.compaction_costs = notices->value("compactionCosts", false);
+    settings.notices.reasoning_drops = notices->value("reasoningDrops", false);
+  }
   if (const auto permissions = raw.find("permissions");
       permissions != raw.end() && permissions->is_object()) {
     const std::string mode = permissions->value("default", "");

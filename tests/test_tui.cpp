@@ -2,6 +2,7 @@
 #include "platform/process.hpp"
 #include "base/fs.hpp"
 #include "session/store.hpp"
+#include "tui/cache_notice.hpp"
 #include "tui/tool_view.hpp"
 #include "tui/transcript_model.hpp"
 #include "tui/pickers.hpp"
@@ -937,6 +938,41 @@ void test_format() {
         "tool: grep");
 }
 
+void test_cache_notice() {
+  using pi::provider::Json;
+  const Json message =
+      Json{{"role", "assistant"},
+           {"provider", "deepseek"},
+           {"model", "deepseek-flash"},
+           {"usage", Json{{"input", 1'000}, {"cacheRead", 9'000}, {"cacheWrite", 0}}}};
+  const auto sample = pi::tui::cache_usage_sample(message);
+  check(sample.has_value(), "cache notice: 解析 assistant usage");
+  if (sample) {
+    check(sample->prompt_tokens == 10'000, "cache notice: prompt tokens");
+    check(sample->cache_read_tokens == 9'000, "cache notice: cache read");
+  }
+  check(!pi::tui::cache_usage_sample(Json{{"role", "user"}}).has_value(),
+        "cache notice: 忽略非 assistant");
+
+  const pi::tui::CacheUsageSample previous{"deepseek", "deepseek-flash", 10'000, 9'000};
+  const auto notice = pi::tui::cache_miss_notice(
+      previous, {"deepseek", "deepseek-flash", 10'000, 500});
+  check(notice.has_value(), "cache notice: 命中率骤降触发");
+  if (notice) {
+    check(notice->find("cache miss") != std::string::npos, "cache notice: 文案");
+    check(notice->find("90%") != std::string::npos, "cache notice: 原命中率");
+  }
+  check(!pi::tui::cache_miss_notice(previous, {"other", "deepseek-flash", 10'000, 500})
+             .has_value(),
+        "cache notice: 模型切换不提示");
+  check(!pi::tui::cache_miss_notice(previous, {"deepseek", "deepseek-flash", 10'000, 4'000})
+             .has_value(),
+        "cache notice: 命中率正常下降不提示");
+  check(!pi::tui::cache_miss_notice(previous, {"deepseek", "deepseek-flash", 1'000, 0})
+             .has_value(),
+        "cache notice: prompt 规模缩小不提示");
+}
+
 } // namespace
 
 void test_tool_view() {
@@ -1294,6 +1330,7 @@ int main() {
   test_git_branch();
   test_component_tree();
   test_search();
+  test_cache_notice();
 
   if (g_failures != 0) {
     std::fprintf(stderr, "%d 项失败\n", g_failures);

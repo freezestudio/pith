@@ -308,6 +308,12 @@ void test_settings_and_trust() {
     "toolExecution": "sequential",
     "cacheRetention": "long",
     "cacheWarming": "off",
+    "notices": {
+      "cacheMisses": true,
+      "cacheWarming": true,
+      "compactionCosts": true,
+      "reasoningDrops": true
+    },
     "permissions": {
       "default": "ask",
       "tools": {"bash": "ask", "write": "deny"}
@@ -324,6 +330,9 @@ void test_settings_and_trust() {
   check(settings.tool_execution == "sequential", "settings: tool execution");
   check(settings.cache_retention == "long", "settings: cache retention");
   check(settings.cache_warming == "off", "settings: cache warming");
+  check(settings.notices.cache_misses && settings.notices.cache_warming &&
+            settings.notices.compaction_costs && settings.notices.reasoning_drops,
+        "settings: notices 四键");
   check(settings.permission_mode == "ask", "settings: permission mode");
   check(settings.permission_tools.size() == 2 && settings.permission_tools[0].first == "bash" &&
             settings.permission_tools[0].second == "ask",
@@ -344,6 +353,10 @@ void test_settings_and_trust() {
   write_file(agent / "settings.json", R"json({"cacheWarming":"streaming"})json");
   check(pi::context::load_settings(agent).cache_warming == "streaming",
         "settings: cache warming streaming");
+  const auto defaults = pi::context::load_settings(agent);
+  check(!defaults.notices.cache_misses && !defaults.notices.cache_warming &&
+            !defaults.notices.compaction_costs && !defaults.notices.reasoning_drops,
+        "settings: notices 默认关闭");
 
   check(pi::context::get_project_trust(agent, project) == pi::context::TrustDecision::Unknown,
         "trust: 默认未知");

@@ -8,6 +8,7 @@
 #include "context/resources.hpp"
 #include "session/store.hpp"
 #include "tui/completion.hpp"
+#include "tui/cache_notice.hpp"
 #include "tui/format.hpp"
 #include "tui/key_parser.hpp"
 #include "tui/keybindings.hpp"
@@ -28,6 +29,7 @@
 #include <filesystem>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <thread>
 #include <unordered_map>
@@ -256,6 +258,8 @@ private:
   std::size_t footer_rule_width_ = 0;
   TranscriptModel transcript_;
   ToolView tool_view_;
+  // notices.cacheMisses：上一次 assistant 响应的 prompt cache 命中样本。
+  std::optional<CacheUsageSample> last_cache_sample_;
   void apply_tool_expansion(bool expanded);
   // 生成单个工具块在展开/折叠状态下的渲染行。
   [[nodiscard]] std::vector<std::string> tool_block_lines(std::size_t index,
