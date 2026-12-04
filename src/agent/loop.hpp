@@ -22,6 +22,7 @@
 #include <atomic>
 #include <filesystem>
 #include <functional>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -59,6 +60,9 @@ public:
   // 模型切换等场景：停止空闲预热，避免用旧模型/旧前缀继续续期。
   void cancel_cache_warming();
   [[nodiscard]] bool cache_warming_active() const { return cache_warmer_.active(); }
+  // 缓存预热完成后回调（TUI 用于 notices.cacheWarming）；传空函数清除。
+  using CacheWarmingObserver = std::function<void(const context::CacheWarmingOutcome&)>;
+  void set_cache_warming_observer(CacheWarmingObserver observer);
   // abort 后再次运行前调用。
   void clear_abort();
 
@@ -126,6 +130,8 @@ private:
   std::atomic_bool compacting_{false};
   mutable std::atomic<std::int64_t> cached_context_tokens_{0};
   ToolRuntime tool_runtime_;
+  mutable std::mutex cache_observer_mutex_;
+  CacheWarmingObserver cache_warming_observer_;
 };
 
 } // namespace pi::agent

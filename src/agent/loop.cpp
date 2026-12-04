@@ -209,7 +209,20 @@ AgentLoop::AgentLoop(provider::Provider& provider, session::Session& session, To
     } catch (const std::exception&) {
       // usage 记录失败不应影响主流程。
     }
+    CacheWarmingObserver observer;
+    {
+      std::lock_guard lock(cache_observer_mutex_);
+      observer = cache_warming_observer_;
+    }
+    if (observer) {
+      observer(outcome);
+    }
   });
+}
+
+void AgentLoop::set_cache_warming_observer(CacheWarmingObserver observer) {
+  std::lock_guard lock(cache_observer_mutex_);
+  cache_warming_observer_ = std::move(observer);
 }
 
 void AgentLoop::steer(std::string text) { queue_.steer(std::move(text)); }

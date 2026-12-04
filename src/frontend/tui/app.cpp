@@ -284,9 +284,19 @@ App::App(agent::AgentLoop& loop, session::Session& session, runtime::Runtime& ru
       }
     }
   }
+  loop_.set_cache_warming_observer([this](const context::CacheWarmingOutcome& outcome) {
+    if (!runtime_.settings.notices.cache_warming || !outcome.warmed ||
+        outcome.usage.cost <= 0.0) {
+      return;
+    }
+    char text[96];
+    std::snprintf(text, sizeof(text), "\u00b7 cache warming cost $%.4f", outcome.usage.cost);
+    emit_line(paint(text, c_dim()));
+  });
 }
 
 App::~App() {
+  loop_.set_cache_warming_observer({});
   if (tui_stats_ && frame_count_ > 0) {
     std::fprintf(stderr,
                  "pith tui stats: frames=%zu last=%.2fms avg=%.2fms max=%.2fms slow=%zu\n",

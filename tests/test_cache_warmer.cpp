@@ -4,6 +4,7 @@
 #include "provider/types.hpp"
 #include "session/store.hpp"
 
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <condition_variable>
@@ -302,10 +303,20 @@ void test_agent_idle_warm() {
   options.cache_warming.min_expected_savings = 0.01;
 
   AgentLoop loop(provider, session, tools, options);
+  std::atomic_bool observed{false};
+  loop.set_cache_warming_observer([&observed](const pi::context::CacheWarmingOutcome& outcome) {
+    if (outcome.warmed) {
+      observed.store(true, std::memory_order_relaxed);
+    }
+  });
   const auto result = loop.run("hello", {});
   check(result.completed, "agent warm: run 完成");
   check(provider.wait_for_calls(2, std::chrono::milliseconds(2000)),
         "agent warm: 空闲后发出预热请求");
+  for (int i = 0; i < 40 && !observed.load(std::memory_order_relaxed); ++i) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+  check(observed.load(std::memory_order_relaxed), "agent warm: 观察者收到成功预热");
   if (provider.call_count() >= 2) {
     const ChatRequest first = provider.request_at(0);
     const ChatRequest replay = provider.request_at(1);
