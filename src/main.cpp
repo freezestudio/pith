@@ -8,6 +8,7 @@
 #include "cli/run.hpp"
 #include "cli/sandbox_cli.hpp"
 #include "cli/sign_cli.hpp"
+#include "cli/update_cli.hpp"
 #include "platform/process.hpp"
 
 #include <cstdio>
@@ -30,7 +31,7 @@ namespace {
 bool is_subcommand(std::string_view command) {
   return command == "auth" || command == "mcp" || command == "migrate" ||
          command == "plugin" || command == "doctor" || command == "sign" ||
-         command == "verify" || command == "sandbox";
+         command == "verify" || command == "sandbox" || command == "update";
 }
 
 int run_subcommand(std::string_view command, int argc, char** argv) {
@@ -54,6 +55,9 @@ int run_subcommand(std::string_view command, int argc, char** argv) {
   }
   if (command == "sandbox") {
     return pi::cli::run_sandbox_command(argc, argv);
+  }
+  if (command == "update") {
+    return pi::cli::run_update_command(argc, argv);
   }
   return 2;
 }

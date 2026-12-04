@@ -55,10 +55,14 @@ pith plugin doctor [--json] [--strict]
 pith plugin keygen/sign/trust
 pith sign <file> --key <key.json> # 发布产物 Ed25519 签名
 pith verify <file> --sig <sig.json> --key <key.json|pub>
+pith update [--url <url>] [--json] # 检查发布源最新版本（不自动替换）
 pith auth / mcp / migrate / plugin
 pith <command> --help              # 每个子命令都支持 --help / -h
 ```
 
+`pith update` 只读检查：发布源由 `--url` 或 `PITH_UPDATE_URL` 提供，支持
+Gitea/GitHub release JSON（按当前平台匹配 `pith-<ver>-<os>-<arch>.tar.gz`）
+或自定义 `{"version","url","sha256","notes"}`；不会下载或替换二进制。
 `pith doctor` 只做本地检查，不发起网络请求、不修改文件；有 error 时始终退出
 码 1，`--strict` 再把 warning 也视为失败，适合 CI/启动前自检。
 

@@ -761,6 +761,7 @@ std::string help_text() {
   pith doctor [选项]              环境体检（默认只读，支持 --fix）
   pith sign <file> [选项]         用 Ed25519 签名发布产物
   pith verify <file> [选项]       验证发布产物签名
+  pith update [选项]              检查发布源最新版本（--url/PITH_UPDATE_URL）
   pith <command> --help           查看子命令帮助
 
 输出与模式:

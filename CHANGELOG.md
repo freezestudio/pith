@@ -27,6 +27,9 @@
 - MCP HTTP（SSE）改为增量解析：匹配到当前请求的 `result` 后立即停止读取，
   不再等大事件/服务端关闭连接；`post_json_stream_ex` 的 sink 可主动返回
   false 结束传输并按成功处理。
+- 新增 `pith update`：只读检查发布源最新版本，支持 Gitea/GitHub release
+  JSON 与自定义字段，按平台标签匹配产物并显示 sha256；发布源由 `--url`
+  或 `PITH_UPDATE_URL` 提供，不自动下载/替换二进制。
 - 修复 GCC 17 下的构建：`platform/dynlib.cpp`、`platform/child_process.cpp`
   改用 `pi::fs::to_utf8`（`path::string()` 在 C++26 已弃用），
   `test_tool` 显式包含 `<unistd.h>`。

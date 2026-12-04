@@ -163,6 +163,7 @@ pith_add_module(pith_platform STATIC
     src/platform/input.cpp
     src/platform/net.cpp
     src/platform/process.cpp
+    src/platform/release.cpp
     src/platform/sandbox.cpp
     src/platform/terminal.cpp
   DEPS
@@ -465,6 +466,7 @@ pith_add_module(pith_cli STATIC
     src/cli/sandbox_cli.cpp
     src/cli/selftest.cpp
     src/cli/sign_cli.cpp
+    src/cli/update_cli.cpp
   DEPS
     pith_platform
     pith_agent

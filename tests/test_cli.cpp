@@ -3,6 +3,7 @@
 #include "base/fs.hpp"
 #include "cli/doctor_cli.hpp"
 #include "cli/sign_cli.hpp"
+#include "cli/update_cli.hpp"
 #include "config/file_args.hpp"
 #include "cli/migrate.hpp"
 #include "plugin/signature.hpp"
@@ -21,6 +22,8 @@
 #include <vector>
 
 namespace {
+
+using Json = pi::Json;
 
 int g_failures = 0;
 
@@ -888,6 +891,45 @@ void test_subcommand_help() {
   check(run({"verify", "--help"}, pi::cli::run_sign_command) == 0, "help: verify --help");
 }
 
+void test_update_check() {
+  check(pi::cli::version_newer("0.1.16", "0.1.15"), "update: 补丁版本更新");
+  check(pi::cli::version_newer("v0.2.0", "0.1.99"), "update: v 前缀与次版本");
+  check(pi::cli::version_newer("0.1.16-rc1", "0.1.15"), "update: 预发布后缀按正式版本比较");
+  check(!pi::cli::version_newer("0.1.15", "0.1.15"), "update: 同版本不算更新");
+  check(!pi::cli::version_newer("0.1.15-rc1", "0.1.15"), "update: 同版本预发布不算更新");
+  check(pi::cli::current_platform_tag().find('-') != std::string::npos,
+        "update: 平台标签含分隔符");
+
+  const Json custom = Json::parse(
+      R"({"version":"0.1.16","url":"https://example.com/pith.tar.gz","sha256":"abc","notes":"fix"})");
+  const auto info = pi::cli::parse_release_json(custom, "linux-x86_64");
+  check(info.has_value() && info->version == "0.1.16", "update: 自定义版本");
+  check(info && info->url == "https://example.com/pith.tar.gz", "update: 自定义 url");
+  check(info && info->sha256 == "abc" && info->notes == "fix", "update: 自定义摘要与说明");
+
+  const Json release = Json::parse(R"({
+    "tag_name": "v0.1.16",
+    "body": "release notes",
+    "assets": [
+      {"name": "pith-0.1.16-darwin-arm64.tar.gz",
+       "browser_download_url": "https://example.com/mac.tar.gz",
+       "digest": "sha256:mac"},
+      {"name": "pith-0.1.16-linux-x86_64.tar.gz",
+       "browser_download_url": "https://example.com/linux.tar.gz",
+       "digest": "sha256:linux"}
+    ]
+  })");
+  const auto matched = pi::cli::parse_release_json(release, "linux-x86_64");
+  check(matched.has_value() && matched->version == "0.1.16", "update: release tag");
+  check(matched && matched->url == "https://example.com/linux.tar.gz",
+        "update: 按平台匹配 asset");
+  check(matched && matched->sha256 == "linux", "update: asset digest");
+  check(matched && matched->notes == "release notes", "update: release body");
+
+  check(!pi::cli::parse_release_json(Json{{"assets", Json::array()}}, "linux-x86_64").has_value(),
+        "update: 缺少版本返回空");
+}
+
 } // namespace
 
 int main() {
@@ -904,6 +946,7 @@ int main() {
   test_migrate();
   test_sign_cli();
   test_doctor();
+  test_update_check();
 
   if (g_failures != 0) {
     std::fprintf(stderr, "%d 项失败\n", g_failures);
