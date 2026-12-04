@@ -154,7 +154,7 @@ resolve_session_reference(const std::filesystem::path& session_dir,
         continue;
       }
       candidates.push_back(item.path());
-      const std::string name = item.path().filename().native();
+      const std::string name = pi::fs::to_utf8(item.path().filename());
       if (name.find(reference) != std::string::npos) {
         matches.push_back(item.path());
       }
@@ -194,7 +194,7 @@ resolve_session_reference(const std::filesystem::path& session_dir,
     }
     std::string message = "会话引用不唯一: " + std::string{reference};
     for (std::size_t i = 0; i < std::min<std::size_t>(matches.size(), 5); ++i) {
-      message += "\n  " + matches[i].filename().native();
+      message += "\n  " + pi::fs::to_utf8(matches[i].filename());
     }
     return fail(std::move(message));
   }
@@ -205,20 +205,20 @@ void fork_session(const std::filesystem::path& source, const std::filesystem::pa
                   const std::filesystem::path& cwd) {
   std::ifstream in(source, std::ios::binary);
   if (!in) {
-    throw std::runtime_error("无法打开会话文件: " + source.native());
+    throw std::runtime_error("无法打开会话文件: " + pi::fs::to_utf8(source));
   }
 
   std::string header_line;
   if (!std::getline(in, header_line) || header_line.empty()) {
-    throw std::runtime_error("会话文件为空: " + source.native());
+    throw std::runtime_error("会话文件为空: " + pi::fs::to_utf8(source));
   }
   session::Json header = session::Json::parse(header_line);
   if (header.value("type", "") != "session") {
-    throw std::runtime_error("不是 pi 会话文件: " + source.native());
+    throw std::runtime_error("不是 pi 会话文件: " + pi::fs::to_utf8(source));
   }
   header["id"] = session::generate_session_id();
   header["timestamp"] = session::utc_timestamp_now();
-  header["cwd"] = cwd.native();
+  header["cwd"] = pi::fs::to_generic_utf8(cwd);
 
   std::error_code ec;
   if (dest.has_parent_path()) {
@@ -229,7 +229,7 @@ void fork_session(const std::filesystem::path& source, const std::filesystem::pa
   }
   std::ofstream out(dest, std::ios::binary | std::ios::trunc);
   if (!out) {
-    throw std::runtime_error("无法创建会话文件: " + dest.native());
+    throw std::runtime_error("无法创建会话文件: " + pi::fs::to_utf8(dest));
   }
   out << header.dump() << '\n';
 
@@ -242,7 +242,7 @@ void fork_session(const std::filesystem::path& source, const std::filesystem::pa
   }
   out.flush();
   if (!out) {
-    throw std::runtime_error("写入会话文件失败: " + dest.native());
+    throw std::runtime_error("写入会话文件失败: " + pi::fs::to_utf8(dest));
   }
 }
 

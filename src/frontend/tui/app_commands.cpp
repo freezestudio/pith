@@ -1,4 +1,6 @@
 #include "frontend/tui/app.hpp"
+#include "base/fs.hpp"
+#include "platform/child_process.hpp"
 
 #include "tui/app_helpers.hpp"
 #include "tui/transcript_model.hpp"
@@ -16,11 +18,6 @@
 #include "base/utf8.hpp"
 #include "base/version.hpp"
 
-#include <fcntl.h>
-#include <poll.h>
-#include <signal.h>
-#include <sys/wait.h>
-#include <unistd.h>
 
 #include <algorithm>
 #include <cctype>
@@ -113,7 +110,7 @@ bool App::handle_slash_command(const std::string& command) {
 
     std::filesystem::path output;
     if (raw.empty()) {
-      output = cwd_ / ("pith-session-" + runtime_.session_path.stem().native() + ".html");
+      output = cwd_ / ("pith-session-" + pi::fs::to_utf8(runtime_.session_path.stem()) + ".html");
     } else {
       output = raw;
       if (output.is_relative()) {
@@ -130,11 +127,11 @@ bool App::handle_slash_command(const std::string& command) {
         if (ec) {
           emit_line(paint("\u2717 导出失败: " + ec.message(), c_error()));
         } else {
-          emit_line(paint("\u2713 Session exported to: " + output.native(), c_success()));
+          emit_line(paint("\u2713 Session exported to: " + pi::fs::to_utf8(output), c_success()));
         }
       } else {
         const auto path = session::export_html(session_, output);
-        emit_line(paint("\u2713 Session exported to: " + path.native(), c_success()));
+        emit_line(paint("\u2713 Session exported to: " + pi::fs::to_utf8(path), c_success()));
       }
     } catch (const std::exception& e) {
       emit_line(paint("\u2717 导出失败: " + std::string{e.what()}, c_error()));
@@ -227,18 +224,18 @@ bool App::handle_slash_command(const std::string& command) {
     const auto path = cwd_ / ("pith-bug-" + local_timestamp() + ".md");
     std::ofstream out(path, std::ios::binary | std::ios::trunc);
     if (!out) {
-      emit_line(paint("\u2717 无法写入 " + path.native(), c_error()));
+      emit_line(paint("\u2717 无法写入 " + pi::fs::to_utf8(path), c_error()));
       return true;
     }
     out << "# pith bug report\n\n";
     out << "- version: " PITH_VERSION "\n";
     out << "- generated: " << local_timestamp() << "\n";
-    out << "- cwd: " << cwd_.native() << "\n";
+    out << "- cwd: " << pi::fs::to_utf8(cwd_) << "\n";
     out << "- provider: " << runtime_.model.provider << "\n";
     out << "- model: " << model_ << "\n";
     out << "- thinking: " << (loop_.options().thinking ? loop_.options().thinking_level : "off")
         << "\n";
-    out << "- session: " << runtime_.session_path.native() << "\n";
+    out << "- session: " << pi::fs::to_utf8(runtime_.session_path) << "\n";
     out << "- session-id: " << session_.header().id << "\n";
     out << "- messages: " << session_.message_count() << "\n";
     out << "- tools: ";
@@ -255,9 +252,9 @@ bool App::handle_slash_command(const std::string& command) {
     out << "\n\n## description\n\n" << description << "\n";
     out.flush();
     if (!out) {
-      emit_line(paint("\u2717 写入失败: " + path.native(), c_error()));
+      emit_line(paint("\u2717 写入失败: " + pi::fs::to_utf8(path), c_error()));
     } else {
-      emit_line(paint("\u2713 已生成 " + path.native(), c_success()));
+      emit_line(paint("\u2713 已生成 " + pi::fs::to_utf8(path), c_success()));
     }
     ensure_blank_line();
     return true;
@@ -272,28 +269,31 @@ bool App::handle_slash_command(const std::string& command) {
       emit_line(paint("\u2717 导出失败: " + std::string{e.what()}, c_error()));
       return true;
     }
-    if (std::system("command -v gh >/dev/null 2>&1") == 0) {
-      const std::string quoted = shell_quote(path.native());
-      const std::string command_line =
-          "gh gist create --desc 'pith session' " + quoted + " 2>/dev/null";
+    pi::platform::SpawnOptions options;
+    options.program = "gh";
+    options.args = {"gist", "create", "--desc", "pith session", pi::fs::to_utf8(path)};
+    auto gh = pi::platform::ChildProcess::spawn(options);
+    if (gh) {
       std::string url;
-      if (FILE* pipe = ::popen(command_line.c_str(), "r")) {
-        char buffer[512];
-        while (std::fgets(buffer, sizeof(buffer), pipe) != nullptr) {
-          url += buffer;
+      char buffer[512];
+      while (true) {
+        const auto n = (*gh)->read_some(buffer, sizeof(buffer), 5000);
+        if (!n.has_value() || *n == 0) {
+          break;
         }
-        const int status = ::pclose(pipe);
-        while (!url.empty() && (url.back() == '\n' || url.back() == '\r')) {
-          url.pop_back();
-        }
-        if (status == 0 && !url.empty()) {
-          emit_line(paint("\u2713 " + url, c_success()));
-          ensure_blank_line();
-          return true;
-        }
+        url.append(buffer, *n);
+      }
+      const int status = (*gh)->wait();
+      while (!url.empty() && (url.back() == 10 || url.back() == 13)) {
+        url.pop_back();
+      }
+      if (status == 0 && !url.empty()) {
+        emit_line(paint("✓ " + url, c_success()));
+        ensure_blank_line();
+        return true;
       }
     }
-    emit_line(paint("\u00b7 未上传（缺少 gh 或上传失败）；本地 HTML: " + path.native(), c_warning()));
+    emit_line(paint("\u00b7 未上传（缺少 gh 或上传失败）；本地 HTML: " + pi::fs::to_utf8(path), c_warning()));
     ensure_blank_line();
     return true;
   }
@@ -318,7 +318,7 @@ bool App::handle_slash_command(const std::string& command) {
     }
     std::error_code ec;
     if (!std::filesystem::is_regular_file(source, ec)) {
-      emit_line(paint("\u2717 文件不存在: " + source.native(), c_error()));
+      emit_line(paint("\u2717 文件不存在: " + pi::fs::to_utf8(source), c_error()));
       return true;
     }
     try {
@@ -333,7 +333,7 @@ bool App::handle_slash_command(const std::string& command) {
     }
     std::filesystem::path destination = dir / source.filename();
     if (destination != source && std::filesystem::exists(destination, ec)) {
-      destination = dir / (source.stem().native() + "-imported-" +
+      destination = dir / (pi::fs::to_utf8(source.stem()) + "-imported-" +
                            session::generate_session_id() + ".jsonl");
     }
     if (destination != source) {
@@ -411,7 +411,7 @@ bool App::handle_slash_command(const std::string& command) {
     const auto saved = context::save_project_trust(runtime_.agent_dir, runtime_.cwd, trusted);
     if (saved) {
       notify_plugins("project_trust",
-                     provider::Json{{"trusted", trusted}, {"cwd", runtime_.cwd.native()}});
+                     provider::Json{{"trusted", trusted}, {"cwd", pi::fs::to_utf8(runtime_.cwd)}});
       emit_line(paint(trusted ? "\u2713 project trusted; restart to load project resources"
                               : "\u2713 project untrusted; restart to skip project resources",
                       c_success()));
@@ -467,7 +467,7 @@ bool App::handle_slash_command(const std::string& command) {
     std::size_t shown = 0;
     for (auto it = sessions.rbegin(); it != sessions.rend() && shown < 20; ++it, ++shown) {
       const bool current = *it == runtime_.session_path;
-      emit_line(paint(std::string{current ? "* " : "  "} + it->filename().native(),
+      emit_line(paint(std::string{current ? "* " : "  "} + pi::fs::to_utf8(it->filename()),
                       current ? c_accent() : c_dim()));
     }
     emit_line(paint("使用 --session <id> 或 /resume 打开会话", c_dim()));

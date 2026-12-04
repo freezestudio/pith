@@ -5,7 +5,7 @@ pi（https://pi.dev）核心功能的 C++ 移植版。可执行文件名为 `pit
 
 ## 状态
 
-主干已可构建、测试与发布（当前 `0.1.15`，29 个 CTest），已实现：
+主干已可构建、测试与发布（当前 `0.1.15`，30 个 CTest），已实现：
 
 - [x] CMake + C++26 + stdexec（锁 commit）
 - [x] stdexec 薄封装（线程池 / sender / parallel_map）
@@ -34,6 +34,7 @@ pi（https://pi.dev）核心功能的 C++ 移植版。可执行文件名为 `pit
 - [x] RPC 模式（JSONL stdio，prompt/steer/abort/会话切换/fork/clone/bash/export/模型与 thinking 控制/自动重试，含单测与真实冒烟）
 - [x] JSON/RPC 事件与 pi 对拍：`session`/`turn_end`/`agent_settled`、`assistantMessageEvent`、toolResult 消息事件；golden 回归见 `docs/31`
 - [x] TUI（默认 fullscreen，可 `--tui-mode regular`：原生 pi 风格状态栏、`/`/`@` 补全、`!bash`、多行输入与 bracketed paste、CSI-u/modifyOtherKeys、follow-up/dequeue、undo/yank、全局工具折叠（含流式 bash）与工具块点击、全屏翻页/顶底/用户消息跳转与滚动条、鼠标拖选复制、model/session/tree 选择器过滤与树折叠/过滤/标签、`/settings`/`/scoped-models`/`/reload`、`/bug`/`/share`、`Ctrl-V` 剪贴板与拖放图片、regular 内联图片预览、工具渲染、Markdown（表格/嵌套列表/代码着色）、会话切换、fullscreen 鼠标滚轮/点击、运行中 steering、组件树 footer、transcript 搜索、keybindings、外部编辑器、assistant 文本复制、`/export`，含单测与真实终端冒烟）
+- [x] Windows/MSVC（S0/P0）：MSVC 19.43+ 构建、`wmain` UTF-8 参数、中文路径、`ChildProcess`/Job Object、Winsock 回调、`LoadLibraryExW` 原生插件、Win32 剪贴板、PowerShell 默认 shell、AppContainer 工作区沙箱（bash + 插件）；实机 30/30 CTest 通过
 
 ## 依赖
 
@@ -105,6 +106,54 @@ PICPP_STDEXEC_DIR=/path/to/stdexec ./scripts/bench.sh
 ./scripts/bench.sh --check   # 与 bench/baseline.json 比较（默认仅告警）
 ```
 
+### Windows（MSVC）
+
+需要 VS 2022 17.13+（MSVC 19.43+）、CMake 3.30+、vcpkg。依赖
+`curl`、`nlohmann-json`、`libpng`、`libjpeg-turbo`（x64-windows 三元组）：
+
+```powershell
+vcpkg install curl nlohmann-json libpng libjpeg-turbo --triplet x64-windows
+$env:VCPKG_ROOT = "C:/Users/<you>/vcpkg"
+cmake --preset windows-msvc
+cmake --build --preset windows-msvc
+# 可选：ARM64 交叉编译校验（需要 arm64-windows 依赖）
+# cmake --preset windows-msvc-arm64 && cmake --build --preset windows-msvc-arm64
+ctest --preset windows-msvc
+.\build-win\RelWithDebInfo\pith.exe --selftest
+
+# 可选：ConPTY 下的 TUI 冒烟（需要 python + pywinpty）
+python -m pip install --user pywinpty
+python scripts/smoke_tui_windows.py
+python scripts/smoke_tui_windows.py --tui-mode regular
+
+# 可选：CLI / RPC 冒烟（本地假 OpenAI SSE server）
+python scripts/smoke_cli.py
+python scripts/smoke_rpc.py
+
+# 安装到 %LOCALAPPDATA%\pith\bin（不修改 PATH）
+.\install.ps1
+
+# 打包 Windows release（exe + DLL + PDB + README/NOTICE + SBOM + sha256）
+.\scripts\release_windows.ps1
+# 可选 Authenticode 签名
+.\scripts\release_windows.ps1 -SignPfx cert.pfx -SignPassword secret
+```
+
+Windows 当前行为：默认 shell 优先 `pwsh`、其次 `powershell`、最后 `cmd`；
+工具输出统一 LF；`workspace` 沙箱在 Windows 使用 AppContainer（bash 走
+cmd shell，工作区外写入由 OS 拒绝，插件宿主同样受限），`doctor` 会显示
+后端；剪贴板走 Win32（PNG 与 CF_DIB/CF_DIBV5 都会转成 PNG）；测试里的本地
+HTTP/socket server 已统一走 `platform::LoopbackListener`，Windows 与 Linux
+跑同一套；ConPTY TUI 冒烟（首屏/键入/粘贴/鼠标/缩放/退出）与真实 RPC 进程冒烟
+（SSE + JSONL + bash）、print/json/doctor 冒烟与 fullscreen/regular 两种 TUI
+模式均已通过；
+`doctor` 在 workspace 沙箱不可用时明确告警。
+可选 `PITH_AUTH_DPAPI=1` 用 Windows DPAPI 加密 `auth.json`（默认仍为 pi
+兼容明文）。沙箱运维可用 `pith sandbox status` / `cleanup` / `revoke <path>`，
+`pith sandbox exec <command>` 可在当前工作区的沙箱内执行命令做兼容性验证；
+用户目录下的工具可用 `PITH_SANDBOX_READ_PATHS`（`;` 分隔）追加只读授权，
+目录会自动加入沙箱内 PATH。
+
 发布产物（Linux 静态 libstdc++/libgcc，macOS 用系统 libc++；libcurl 仍动态）：
 
 ```bash
@@ -127,6 +176,10 @@ git push origin v0.1.15
 
 macOS 产物由手动 workflow `.gitea/workflows/release-macos.yml` 生成：在 Gitea
 Actions 中选择对应 `v*` tag 触发，产物以 workflow artifact 形式上传。
+
+Windows 产物由 GitHub Actions 生成：`windows-ci.yml` 跑 PR 编译/测试/冒烟，
+`release-windows.yml` 在 `v*` tag 时打包 zip + sha256 并上传 artifact，再由
+Gitea 侧 `release_ops.sh upload` 或手动挂到 Release；签名仍由 `pith sign` 完成。
 
 工作流在标签 runner 上构建，创建 Gitea Release 并上传 tar.gz + sha256 +
 `.sig.json` + `build-info.json` + `*.cdx.json`（CycloneDX SBOM，含依赖关系图，
@@ -173,7 +226,8 @@ MCP 详见 `docs/17-mcp模块.md`。
 pi 1.7.0 增量、0.1.15 现状与 0.1.16 候选见
 `docs/35-pi-1.7.0对比与现状.md`。
 Linux/macOS/Windows 跨平台评估、分层平台抽象与迁移路线见
-`docs/36-跨平台兼容方案.md`。
+`docs/36-跨平台兼容方案.md`；Windows 沙箱 P2 评估见
+`docs/37-Windows沙箱评估.md`。
 历史体检基线（0.1.11，M12–M16 规划）见 `docs/25-现状体检与下一阶段路线图.md`；
 TUI 交互对齐与 `tool_search` 设计见 `docs/24-TUI交互对齐方案.md`、
 `docs/26-工具暴露与tool_search设计.md`。

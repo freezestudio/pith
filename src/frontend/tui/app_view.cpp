@@ -1,4 +1,5 @@
 #include "frontend/tui/app.hpp"
+#include "base/fs.hpp"
 
 #include "tui/app_helpers.hpp"
 #include "tui/transcript_model.hpp"
@@ -15,11 +16,6 @@
 #include "base/image.hpp"
 #include "base/utf8.hpp"
 
-#include <fcntl.h>
-#include <poll.h>
-#include <signal.h>
-#include <sys/wait.h>
-#include <unistd.h>
 
 #include <algorithm>
 #include <cctype>
@@ -260,8 +256,8 @@ std::vector<std::string> App::footer_lines(std::size_t width, std::size_t& curso
         const bool current = item.path == runtime_.session_path;
         const std::string label =
             pickers_.session.show_path
-                ? item.path.native()
-                : (item.name.empty() ? item.path.filename().native() : item.name);
+                ? pi::fs::to_utf8(item.path)
+                : (item.name.empty() ? pi::fs::to_utf8(item.path.filename()) : item.name);
         std::string line =
             std::string{" "} + (selected ? "\u2192 " : "  ") + (current ? "* " : "  ") + label;
         push(paint(clip_display(line, width),
@@ -458,7 +454,7 @@ std::vector<std::string> App::footer_lines(std::size_t width, std::size_t& curso
     }
   }
 
-  std::string cwd_line = cwd_.native();
+  std::string cwd_line = pi::fs::to_utf8(cwd_);
   // 运行中 worker 可能 append entry，session_name() 不是线程安全的快照。
   const std::string session_name = running_ ? std::string{} : session_.session_name();
   if (!session_name.empty()) {

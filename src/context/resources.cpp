@@ -1,4 +1,5 @@
 #include "context/resources.hpp"
+#include "base/fs.hpp"
 
 #include "platform/fsutil.hpp"
 
@@ -207,7 +208,7 @@ void add_skill(Resources& resources, const std::filesystem::path& file) {
   Skill skill;
   skill.file_path = file;
   const auto name = parsed.fields.find("name");
-  skill.name = name != parsed.fields.end() ? name->second : file.parent_path().filename().native();
+  skill.name = name != parsed.fields.end() ? name->second : pi::fs::to_utf8(file.parent_path().filename());
   const auto description = parsed.fields.find("description");
   skill.description =
       description != parsed.fields.end() ? description->second : first_line(parsed.body);
@@ -255,7 +256,7 @@ void load_skill_tree(Resources& resources, const std::filesystem::path& dir, int
   for (std::filesystem::directory_iterator it(
            dir, std::filesystem::directory_options::skip_permission_denied, ec);
        !ec && it != std::filesystem::directory_iterator(); it.increment(ec)) {
-    if (skipped_skill_dir(it->path().filename().native())) {
+    if (skipped_skill_dir(pi::fs::to_utf8(it->path().filename()))) {
       continue;
     }
     std::error_code entry_ec;
@@ -288,7 +289,7 @@ void load_skill_path(Resources& resources, const std::filesystem::path& path) {
   std::vector<std::filesystem::path> entries;
   for (const auto& entry : std::filesystem::directory_iterator(
            path, std::filesystem::directory_options::skip_permission_denied, ec)) {
-    if (skipped_skill_dir(entry.path().filename().native())) {
+    if (skipped_skill_dir(pi::fs::to_utf8(entry.path().filename()))) {
       continue;
     }
     entries.push_back(entry.path());
@@ -308,7 +309,7 @@ void add_template(Resources& resources, const std::filesystem::path& file) {
   const ParsedMarkdown parsed = parse_markdown(read_file(file));
   PromptTemplate prompt;
   prompt.file_path = file;
-  prompt.name = file.stem().native();
+  prompt.name = pi::fs::to_utf8(file.stem());
   const auto description = parsed.fields.find("description");
   prompt.description =
       description != parsed.fields.end() ? description->second : first_line(parsed.body);
@@ -522,7 +523,7 @@ Resources load_resources(const std::filesystem::path& agent_dir,
       load_skill_path(resources, project_dir / "skills");
     }
     for (const auto& path : skill_paths) {
-      load_skill_path(resources, std::filesystem::path{path});
+      load_skill_path(resources, pi::fs::from_utf8(path));
     }
   }
   if (load_templates) {
@@ -533,7 +534,7 @@ Resources load_resources(const std::filesystem::path& agent_dir,
       load_template_path(resources, project_dir / "prompts");
     }
     for (const auto& path : template_paths) {
-      load_template_path(resources, std::filesystem::path{path});
+      load_template_path(resources, pi::fs::from_utf8(path));
     }
   }
   return resources;
@@ -550,7 +551,7 @@ std::string format_skills_prompt(const std::vector<Skill>& skills) {
       "paths in tool calls.\n\n<available_skills>";
   for (const auto& skill : skills) {
     out += "\n  <skill>\n    <name>" + skill.name + "</name>\n    <description>" +
-           skill.description + "</description>\n    <location>" + skill.file_path.native() +
+           skill.description + "</description>\n    <location>" + pi::fs::to_utf8(skill.file_path) +
            "</location>\n  </skill>";
   }
   out += "\n</available_skills>";
@@ -675,7 +676,7 @@ Result<std::optional<std::string>> expand_input(std::string_view input,
       std::string body = parsed.body;
       const std::string args = trim(rest);
       std::string out = "<skill name=\"" + skill.name + "\" location=\"" +
-                        skill.file_path.native() + "\">\n" + trim(body) + "\n</skill>";
+                        pi::fs::to_utf8(skill.file_path) + "\">\n" + trim(body) + "\n</skill>";
       if (!args.empty()) {
         out += "\n\n" + args;
       }

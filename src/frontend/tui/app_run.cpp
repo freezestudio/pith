@@ -1,4 +1,6 @@
 #include "frontend/tui/app.hpp"
+#include "base/fs.hpp"
+#include "platform/input.hpp"
 #include "tui/app_signals.hpp"
 
 #include "tui/app_helpers.hpp"
@@ -16,11 +18,6 @@
 #include "base/image.hpp"
 #include "base/utf8.hpp"
 
-#include <fcntl.h>
-#include <poll.h>
-#include <signal.h>
-#include <sys/wait.h>
-#include <unistd.h>
 
 #include <algorithm>
 #include <cctype>
@@ -54,18 +51,15 @@ int App::run() {
   std::cout << "\x1b[?2004h" << std::flush;
   enable_keyboard_protocol(true);
 
-  int pipe_fds[2] = {-1, -1};
-  if (::pipe(pipe_fds) != 0) {
-    std::fprintf(stderr, "pith: 创建唤醒管道失败: %s\n", std::strerror(errno));
+  auto wake = pi::platform::WakeupPipe::create();
+  if (!wake) {
+    std::fprintf(stderr, "pith: %s\n", wake.error().message.c_str());
     return 1;
   }
-  wake_read_ = pipe_fds[0];
-  wake_write_ = pipe_fds[1];
-  const int flags = ::fcntl(wake_read_, F_GETFL, 0);
-  if (flags >= 0) {
-    ::fcntl(wake_read_, F_SETFL, flags | O_NONBLOCK);
-  }
-  install_signal_handlers(wake_write_);
+  wakeup_ = std::move(*wake);
+  input_wait_ = std::make_unique<pi::platform::InputWait>();
+  input_wait_->set_wakeup(wakeup_.get());
+  install_signal_handlers(wakeup_.get());
 
   if (fullscreen_) {
     // alt-screen + 鼠标：普通跟踪（点击/滚轮）+ SGR 扩展坐标。
@@ -77,7 +71,7 @@ int App::run() {
   } else if (!session_note_.empty()) {
     emit_line(paint(session_note_, c_dim()));
   } else {
-    emit_line(paint("Resumed  " + runtime_.session_path.filename().native(), c_dim()));
+    emit_line(paint("Resumed  " + pi::fs::to_utf8(runtime_.session_path.filename()), c_dim()));
   }
   draw_footer();
   if (open_resume_picker_) {
@@ -88,11 +82,17 @@ int App::run() {
     submit();
   }
 
-  pollfd fds[2] = {};
-  fds[0].fd = STDIN_FILENO;
-  fds[0].events = POLLIN;
-  fds[1].fd = wake_read_;
-  fds[1].events = POLLIN;
+  auto last_size = terminal_size();
+  // Windows 没有 SIGWINCH：用 250ms 轮询比较尺寸；POSIX 的 SIGWINCH 会
+  // 通过 wakeup 立即打断等待，两者共用同一段重绘逻辑。
+  const auto refresh_size = [&] {
+    const auto size = terminal_size();
+    if (size.columns == last_size.columns && size.rows == last_size.rows) {
+      return;
+    }
+    last_size = size;
+    draw_footer();
+  };
 
   while (!quit_) {
     if (terminate_requested()) {
@@ -101,13 +101,12 @@ int App::run() {
     }
 
     // 单独 ESC 无法立即区分序列；短超时后按 Escape 处理。
-    const int ready = ::poll(fds, 2, parser_.awaiting_escape() ? 50 : -1);
+    const int timeout = parser_.awaiting_escape() ? 50 : 250;
+    const int ready = input_wait_->wait(timeout);
     if (ready < 0) {
-      if (errno == EINTR) {
-        continue;
-      }
       break;
     }
+    refresh_size();
     if (ready == 0) {
       for (const Key& key : parser_.flush_pending()) {
         handle_key(key);
@@ -118,10 +117,8 @@ int App::run() {
       continue;
     }
 
-    if ((fds[1].revents & POLLIN) != 0) {
-      char buffer[64];
-      while (::read(wake_read_, buffer, sizeof(buffer)) > 0) {
-      }
+    if ((ready & 2) != 0) {
+      wakeup_->drain();
       if (prompt_dirty_.exchange(false, std::memory_order_relaxed) &&
           (!running_ || permission_pending_.load(std::memory_order_relaxed) ||
            plugin_ui_pending_.load(std::memory_order_relaxed) ||
@@ -139,14 +136,14 @@ int App::run() {
       draw_footer();
     }
 
-    if ((fds[0].revents & (POLLIN | POLLHUP)) != 0) {
+    if ((ready & 1) != 0) {
       char buffer[512];
-      const ssize_t n = ::read(STDIN_FILENO, buffer, sizeof(buffer));
-      if (n <= 0) {
+      const auto read = input_wait_->read_stdin(buffer, sizeof(buffer));
+      if (!read.has_value() || *read == 0) {
         quit_ = true;
         break;
       }
-      for (const Key& key : parser_.feed(std::string_view{buffer, static_cast<std::size_t>(n)})) {
+      for (const Key& key : parser_.feed(std::string_view{buffer, *read})) {
         handle_key(key);
         if (quit_) {
           break;

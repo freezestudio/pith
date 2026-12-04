@@ -14,6 +14,10 @@ add_executable(test_utf8 test_utf8.cpp)
 target_link_libraries(test_utf8 PRIVATE pith_base)
 add_test(NAME utf8 COMMAND test_utf8)
 
+add_executable(test_platform test_platform.cpp)
+target_link_libraries(test_platform PRIVATE pith_platform)
+add_test(NAME platform COMMAND test_platform)
+
 add_executable(test_session test_session.cpp)
 target_link_libraries(test_session PRIVATE pi_core)
 add_test(NAME session COMMAND test_session)

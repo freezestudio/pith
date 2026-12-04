@@ -1,10 +1,12 @@
 #include "cli/args.hpp"
+#include "base/fs.hpp"
 #include "cli/doctor_cli.hpp"
 #include "auth/auth.hpp"
 #include "cli/mcp_cli.hpp"
 #include "cli/migrate.hpp"
 #include "cli/plugin_cli.hpp"
 #include "cli/run.hpp"
+#include "cli/sandbox_cli.hpp"
 #include "cli/sign_cli.hpp"
 #include "platform/process.hpp"
 
@@ -13,13 +15,22 @@
 #include <filesystem>
 #include <string>
 #include <string_view>
+#include <vector>
+
+#if defined(_WIN32)
+#include "platform/win32_utf8.hpp"
+
+#include <windows.h>
+
+#include <shellapi.h>
+#endif
 
 namespace {
 
 bool is_subcommand(std::string_view command) {
   return command == "auth" || command == "mcp" || command == "migrate" ||
          command == "plugin" || command == "doctor" || command == "sign" ||
-         command == "verify";
+         command == "verify" || command == "sandbox";
 }
 
 int run_subcommand(std::string_view command, int argc, char** argv) {
@@ -40,6 +51,9 @@ int run_subcommand(std::string_view command, int argc, char** argv) {
   }
   if (command == "sign" || command == "verify") {
     return pi::cli::run_sign_command(argc, argv);
+  }
+  if (command == "sandbox") {
+    return pi::cli::run_sandbox_command(argc, argv);
   }
   return 2;
 }
@@ -69,12 +83,12 @@ int apply_subcommand_prefix(char** argv, int sub_index) {
     }
     if (arg == "--agent-dir") {
       std::error_code ec;
-      const auto absolute = std::filesystem::absolute(value, ec);
-      const std::string resolved = ec ? value : absolute.native();
+      const auto absolute = std::filesystem::absolute(pi::fs::from_utf8(value), ec);
+      const std::string resolved = ec ? value : pi::fs::to_utf8(absolute);
       pi::platform::set_env("PITH_AGENT_DIR", resolved);
     } else {
       std::error_code ec;
-      std::filesystem::current_path(value, ec);
+      std::filesystem::current_path(pi::fs::from_utf8(value), ec);
       if (ec) {
         std::fprintf(stderr, "pith: 无法切换目录 %s: %s\n", value.c_str(), ec.message().c_str());
         return 2;
@@ -86,7 +100,7 @@ int apply_subcommand_prefix(char** argv, int sub_index) {
 
 } // namespace
 
-int main(int argc, char** argv) {
+int pith_main(int argc, char** argv) {
   // 写插件/子进程管道时避免 SIGPIPE 直接终止进程；按 EPIPE 处理。
   pi::platform::ignore_broken_pipe();
 
@@ -126,3 +140,32 @@ int main(int argc, char** argv) {
   }
   return pi::cli::run_cli(parsed.options);
 }
+
+#if !defined(_WIN32)
+int main(int argc, char** argv) { return pith_main(argc, argv); }
+#else
+// Windows 的 argv 来自 ANSI 代码页，中文参数会损坏；改从宽字符命令行
+// 重新解析，统一转 UTF-8 后交给现有参数解析。只定义 wmain，避免链接器
+// 在 main/wmain 之间选中 mainCRTStartup（LNK4067）。
+int wmain(int /*argc*/, wchar_t** /*argv*/) {
+  ::SetConsoleOutputCP(CP_UTF8);
+  int count = 0;
+  LPWSTR* raw = ::CommandLineToArgvW(::GetCommandLineW(), &count);
+  if (raw == nullptr) {
+    return pith_main(0, nullptr);
+  }
+  std::vector<std::string> storage;
+  storage.reserve(static_cast<std::size_t>(count));
+  for (int i = 0; i < count; ++i) {
+    storage.push_back(pi::platform::detail::from_wide(raw[i]));
+  }
+  ::LocalFree(raw);
+  std::vector<char*> utf8;
+  utf8.reserve(storage.size() + 1);
+  for (auto& arg : storage) {
+    utf8.push_back(arg.data());
+  }
+  utf8.push_back(nullptr);
+  return pith_main(count, utf8.data());
+}
+#endif

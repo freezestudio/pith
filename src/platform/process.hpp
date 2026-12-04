@@ -26,6 +26,10 @@ void ignore_broken_pipe();
 
 [[nodiscard]] int process_id();
 
+// 挂起当前进程（TUI 的 Ctrl-Z）。POSIX 发 SIGTSTP；Windows 控制台没有
+// 作业控制，退化为无操作。
+void suspend_self();
+
 [[nodiscard]] std::optional<std::string> get_env(std::string_view name);
 void set_env(std::string_view name, std::string_view value);
 void unset_env(std::string_view name);
@@ -33,5 +37,9 @@ void unset_env(std::string_view name);
 // 交互式读取密码（不回显）。POSIX 用 getpass；Windows 用 _getwch 手动回显控制。
 // 读不到（EOF/非交互）时返回空串。
 [[nodiscard]] std::string read_password(std::string_view prompt);
+
+// 执行 shell 命令并捕获 stdout（models.json 的 `!command` 凭证代理等）。
+// POSIX 走 popen；Windows 走 _popen（cmd.exe /c）。失败返回 nullopt。
+[[nodiscard]] std::optional<std::string> capture_command(std::string_view command);
 
 } // namespace pi::platform

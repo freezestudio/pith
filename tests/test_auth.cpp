@@ -1,15 +1,18 @@
 #include "auth/auth.hpp"
 
+#include "base/fs.hpp"
 #include "auth/callback_server.hpp"
 #include "auth/oauth.hpp"
 #include "auth/pkce.hpp"
 #include "session/store.hpp"
 
-#include <arpa/inet.h>
-#include <netinet/in.h>
+#include "platform/process.hpp"
+
+#include "support/net.hpp"
+
+#if !defined(_WIN32)
 #include <sys/stat.h>
-#include <sys/socket.h>
-#include <unistd.h>
+#endif
 
 #include <atomic>
 #include <cctype>
@@ -57,7 +60,7 @@ void write_file(const std::filesystem::path& path, std::string_view content) {
 
 void test_resolve() {
   TempDir dir;
-  setenv("PITH_AUTH_TEST_KEY", "env-secret", 1);
+  pi::platform::set_env("PITH_AUTH_TEST_KEY", "env-secret");
   write_file(dir.path / "auth.json", R"json({
     "literal": {"type": "api_key", "key": "literal-secret"},
     "env": {"type": "api_key", "key": "$PITH_AUTH_TEST_KEY"},
@@ -79,82 +82,36 @@ void test_resolve() {
   check(!pi::auth::resolve_auth_key(dir.path, "expired").has_value(), "auth: expired oauth");
   check(!pi::auth::resolve_auth_key(dir.path, "empty").has_value(), "auth: empty");
   check(!pi::auth::resolve_auth_key(dir.path, "missing").has_value(), "auth: missing");
-  unsetenv("PITH_AUTH_TEST_KEY");
+  pi::platform::unset_env("PITH_AUTH_TEST_KEY");
 }
 
 } // namespace
 
 namespace {
 
-std::string read_http_request(int client) {
-  std::string data;
-  char buffer[2048];
-  std::size_t header_end = std::string::npos;
-  while (data.size() < 256 * 1024) {
-    const ssize_t n = ::read(client, buffer, sizeof(buffer));
-    if (n <= 0) {
-      break;
-    }
-    data.append(buffer, static_cast<std::size_t>(n));
-    header_end = data.find("\r\n\r\n");
-    if (header_end != std::string::npos) {
-      break;
-    }
-  }
-  if (header_end == std::string::npos) {
-    return data;
-  }
-  std::size_t content_length = 0;
-  std::string lower = data.substr(0, header_end);
-  for (char& c : lower) {
-    c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-  }
-  if (const std::size_t key = lower.find("content-length:"); key != std::string::npos) {
-    content_length = static_cast<std::size_t>(std::strtoul(data.c_str() + key + 15, nullptr, 10));
-  }
-  while (data.size() < header_end + 4 + content_length) {
-    const ssize_t n = ::read(client, buffer, sizeof(buffer));
-    if (n <= 0) {
-      break;
-    }
-    data.append(buffer, static_cast<std::size_t>(n));
-  }
-  return data;
+std::string read_http_request(pi::platform::Socket& client) {
+  return pi::test::read_http_request(client, 256 * 1024);
 }
 
 // 单次请求的 JSON HTTP 服务器，用于 token 端点。
 class FakeJsonServer {
 public:
-  explicit FakeJsonServer(std::string body, int status = 200) : body_(std::move(body)),
-                                                                 status_(status) {
-    fd_ = ::socket(AF_INET, SOCK_STREAM, 0);
-    int one = 1;
-    ::setsockopt(fd_, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
-    sockaddr_in address{};
-    address.sin_family = AF_INET;
-    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    address.sin_port = 0;
-    if (::bind(fd_, reinterpret_cast<sockaddr*>(&address), sizeof(address)) != 0 ||
-        ::listen(fd_, 4) != 0) {
+  explicit FakeJsonServer(std::string body, int status = 200)
+      : body_(std::move(body)), status_(status) {
+    if (!server_.ok()) {
       return;
     }
-    socklen_t length = sizeof(address);
-    ::getsockname(fd_, reinterpret_cast<sockaddr*>(&address), &length);
-    port_ = ntohs(address.sin_port);
     thread_ = std::thread([this] { run(); });
   }
 
   ~FakeJsonServer() {
-    if (fd_ >= 0) {
-      ::shutdown(fd_, SHUT_RDWR);
-      ::close(fd_);
-    }
+    server_.close();
     if (thread_.joinable()) {
       thread_.join();
     }
   }
 
-  [[nodiscard]] int port() const { return port_; }
+  [[nodiscard]] int port() const { return server_.port(); }
   [[nodiscard]] std::string last_request() const {
     std::lock_guard lock(mutex_);
     return last_request_;
@@ -162,32 +119,18 @@ public:
 
 private:
   void run() {
-    const int client = ::accept(fd_, nullptr, nullptr);
-    if (client < 0) {
+    auto client = server_.accept();
+    if (!client) {
       return;
     }
     {
       std::lock_guard lock(mutex_);
-      last_request_ = read_http_request(client);
+      last_request_ = read_http_request(*client);
     }
-    std::string response = "HTTP/1.1 " + std::to_string(status_) + " X\r\n";
-    response += "Content-Type: application/json\r\n";
-    response += "Content-Length: " + std::to_string(body_.size()) + "\r\n";
-    response += "Connection: close\r\n\r\n";
-    response += body_;
-    std::size_t sent = 0;
-    while (sent < response.size()) {
-      const ssize_t n = ::write(client, response.data() + sent, response.size() - sent);
-      if (n <= 0) {
-        break;
-      }
-      sent += static_cast<std::size_t>(n);
-    }
-    ::close(client);
+    (void)pi::test::write_http_response(*client, status_, body_, "application/json");
   }
 
-  int fd_ = -1;
-  int port_ = 0;
+  pi::test::TcpServer server_;
   std::string body_;
   int status_ = 200;
   std::thread thread_;
@@ -222,19 +165,15 @@ void send_callback(std::string_view redirect_uri, std::string_view code, std::st
   const std::size_t slash = redirect_uri.find('/', colon + 1);
   const int port = std::atoi(std::string{redirect_uri.substr(colon + 1, slash - colon - 1)}.c_str());
   const std::string path = std::string{redirect_uri.substr(slash)};
-  const int fd = ::socket(AF_INET, SOCK_STREAM, 0);
-  sockaddr_in address{};
-  address.sin_family = AF_INET;
-  address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-  address.sin_port = htons(static_cast<std::uint16_t>(port));
-  if (::connect(fd, reinterpret_cast<sockaddr*>(&address), sizeof(address)) == 0) {
+  auto socket = pi::platform::connect_loopback(port);
+  if (socket) {
     const std::string request = "GET " + path + "?code=" + std::string{code} + "&state=" +
                                 std::string{state} + " HTTP/1.1\r\nHost: localhost\r\n\r\n";
-    (void)::write(fd, request.data(), request.size());
-    char buffer[256];
-    (void)::read(fd, buffer, sizeof(buffer));
+    if ((*socket)->write_all(request)) {
+      char buffer[256];
+      (void)(*socket)->read_some(buffer, sizeof(buffer), 5000);
+    }
   }
-  ::close(fd);
 }
 
 void test_auth_write_permissions() {
@@ -242,18 +181,46 @@ void test_auth_write_permissions() {
   const auto result = pi::auth::save_auth_api_key(dir.path, "deepseek", "secret-key");
   check(result.has_value(), "auth: save_auth_api_key 成功");
   const auto path = dir.path / "auth.json";
+  check(std::filesystem::exists(path), "auth: auth.json 存在");
+#if !defined(_WIN32)
   struct stat info {};
-  check(::stat(path.c_str(), &info) == 0, "auth: auth.json 存在");
-  check((info.st_mode & 0777) == 0600, "auth: auth.json 权限为 0600");
+  check(::stat(path.c_str(), &info) == 0 && (info.st_mode & 0777) == 0600,
+        "auth: auth.json 权限为 0600");
+#endif
   check(!std::filesystem::exists(dir.path / "auth.json.tmp"), "auth: 无残留临时文件");
 
   // 覆盖写同样保持 0600。
   check(pi::auth::save_auth_api_key(dir.path, "openai", "second").has_value(),
         "auth: 覆盖写成功");
+#if !defined(_WIN32)
   check(::stat(path.c_str(), &info) == 0 && (info.st_mode & 0777) == 0600,
         "auth: 覆盖写仍为 0600");
+#endif
   check(pi::auth::resolve_auth_key(dir.path, "deepseek").value_or("") == "secret-key",
         "auth: 覆盖写保留旧 provider");
+}
+
+void test_auth_dpapi() {
+#if defined(_WIN32)
+  TempDir dir;
+  pi::platform::set_env("PITH_AUTH_DPAPI", "1");
+  check(pi::auth::save_auth_api_key(dir.path, "deepseek", "dpapi-secret").has_value(),
+        "auth dpapi: 保存");
+  std::string content;
+  {
+    std::ifstream raw(dir.path / "auth.json", std::ios::binary);
+    content.assign(std::istreambuf_iterator<char>(raw), std::istreambuf_iterator<char>());
+  }
+  check(content.starts_with("PITH-DPAPI-1"), "auth dpapi: 加密标记");
+  check(content.find("dpapi-secret") == std::string::npos, "auth dpapi: 明文不落盘");
+  check(pi::auth::resolve_auth_key(dir.path, "deepseek").value_or("") == "dpapi-secret",
+        "auth dpapi: 解密读取");
+  check(pi::auth::save_auth_api_key(dir.path, "openai", "second-secret").has_value(),
+        "auth dpapi: 覆盖写");
+  check(pi::auth::resolve_auth_key(dir.path, "deepseek").value_or("") == "dpapi-secret",
+        "auth dpapi: 覆盖后保留旧 provider");
+  pi::platform::unset_env("PITH_AUTH_DPAPI");
+#endif
 }
 
 void test_pkce() {
@@ -404,10 +371,13 @@ void test_auth_cli() {
   TempDir dir;
   const char* old_agent = std::getenv("PITH_AGENT_DIR");
   const std::string saved_agent = old_agent == nullptr ? "" : old_agent;
+  // 清除宿主机可能已有的凭据变量，保证 MISSING 分支可测。
+  pi::platform::unset_env("PITH_API_KEY");
+  pi::platform::unset_env("DEEPSEEK_API_KEY");
   const auto agent = dir.path / "agent";
   const auto empty_agent = dir.path / "empty";
   write_file(agent / "auth.json", R"json({"deepseek":{"type":"api_key","key":"cli-test-key"}})json");
-  setenv("PITH_AGENT_DIR", agent.c_str(), 1);
+  pi::platform::set_env("PITH_AGENT_DIR", pi::fs::to_utf8(agent));
 
   auto run = [](std::vector<std::string> args) {
     std::vector<char*> argv;
@@ -420,7 +390,7 @@ void test_auth_cli() {
   check(run({"auth", "check", "no-such-provider"}) == 1, "auth cli: MISSING 退出码");
 
   // auth.json 缺失时指定 provider 不再提前返回 0，而是报告 MISSING。
-  setenv("PITH_AGENT_DIR", empty_agent.c_str(), 1);
+  pi::platform::set_env("PITH_AGENT_DIR", pi::fs::to_utf8(empty_agent));
   check(run({"auth", "check", "deepseek"}) == 1, "auth cli: auth.json 缺失时 MISSING");
   check(run({"auth", "check"}) == 1, "auth cli: 无参数且无 auth.json 返回 1");
 
@@ -430,26 +400,26 @@ void test_auth_cli() {
   const bool had_deepseek_key = old_deepseek_key != nullptr;
   const std::string saved_pith_key = had_pith_key ? old_pith_key : "";
   const std::string saved_deepseek_key = had_deepseek_key ? old_deepseek_key : "";
-  setenv("PITH_API_KEY", "env-test-key", 1);
+  pi::platform::set_env("PITH_API_KEY", "env-test-key");
   check(run({"auth", "check", "deepseek"}) == 0, "auth cli: PITH_API_KEY 计为已配置");
-  unsetenv("PITH_API_KEY");
-  setenv("DEEPSEEK_API_KEY", "env-test-key", 1);
+  pi::platform::unset_env("PITH_API_KEY");
+  pi::platform::set_env("DEEPSEEK_API_KEY", "env-test-key");
   check(run({"auth", "check", "deepseek"}) == 0, "auth cli: provider env 计为已配置");
   if (had_pith_key) {
-    setenv("PITH_API_KEY", saved_pith_key.c_str(), 1);
+    pi::platform::set_env("PITH_API_KEY", saved_pith_key.c_str());
   } else {
-    unsetenv("PITH_API_KEY");
+    pi::platform::unset_env("PITH_API_KEY");
   }
   if (had_deepseek_key) {
-    setenv("DEEPSEEK_API_KEY", saved_deepseek_key.c_str(), 1);
+    pi::platform::set_env("DEEPSEEK_API_KEY", saved_deepseek_key.c_str());
   } else {
-    unsetenv("DEEPSEEK_API_KEY");
+    pi::platform::unset_env("DEEPSEEK_API_KEY");
   }
 
   if (old_agent != nullptr) {
-    setenv("PITH_AGENT_DIR", saved_agent.c_str(), 1);
+    pi::platform::set_env("PITH_AGENT_DIR", saved_agent.c_str());
   } else {
-    unsetenv("PITH_AGENT_DIR");
+    pi::platform::unset_env("PITH_AGENT_DIR");
   }
 }
 
@@ -458,6 +428,7 @@ void test_auth_cli() {
 int main() {
   test_resolve();
   test_auth_write_permissions();
+  test_auth_dpapi();
   test_auth_cli();
   test_pkce();
   test_anthropic_login_start();

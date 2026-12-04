@@ -1,4 +1,6 @@
 #include "frontend/tui/app.hpp"
+#include "base/fs.hpp"
+#include "platform/input.hpp"
 
 #include "tui/app_helpers.hpp"
 #include "tui/transcript_model.hpp"
@@ -16,18 +18,12 @@
 #include "base/utf8.hpp"
 #include "base/version.hpp"
 
-#include <fcntl.h>
-#include <poll.h>
-#include <signal.h>
-#include <sys/wait.h>
-#include <unistd.h>
 
 #include <algorithm>
 #include <cctype>
 #include <cerrno>
 #include <chrono>
 #include <cmath>
-#include <csignal>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -300,12 +296,8 @@ App::~App() {
   if (runtime_.plugins) {
     runtime_.plugins->set_ui_handler({});
   }
-  for (int* fd : {&wake_read_, &wake_write_}) {
-    if (*fd >= 0) {
-      ::close(*fd);
-      *fd = -1;
-    }
-  }
+  wakeup_.reset();
+  input_wait_.reset();
 }
 
 std::string App::paint(std::string_view text, const char* code) const {
@@ -324,10 +316,8 @@ App::SessionRequest App::take_session_request() {
 }
 
 void App::wake_main() const {
-  if (wake_write_ >= 0) {
-    const char byte = 1;
-    const ssize_t ignored = ::write(wake_write_, &byte, 1);
-    (void)ignored;
+  if (wakeup_) {
+    wakeup_->signal();
   }
 }
 
@@ -410,7 +400,7 @@ void App::print_resources() {
   if (!runtime_.context_files.empty()) {
     emit_line(paint("[Context]", c_accent()));
     for (const auto& path : runtime_.context_files) {
-      emit_line(paint("  " + clip_display(path.native(), content_width), c_dim()));
+      emit_line(paint("  " + clip_display(pi::fs::to_utf8(path), content_width), c_dim()));
     }
   }
   std::vector<std::string> skills;
@@ -464,7 +454,7 @@ void App::print_startup() {
   std::string header = pixel_logo ? pith_logo_top(palette) : pith_wordmark(palette);
   header += paint(" v" PITH_VERSION "  \u00b7  ", c_dim()) +
             paint(runtime_.model.provider + "/" + model_, c_dim()) +
-            paint("  \u00b7  ", c_dim()) + cwd_.native();
+            paint("  \u00b7  ", c_dim()) + pi::fs::to_utf8(cwd_);
   const std::string name = session_.session_name();
   if (!name.empty()) {
     header += paint("  \u00b7  ", c_dim()) + name;

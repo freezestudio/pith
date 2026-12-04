@@ -1,4 +1,5 @@
 #include "tool/edit.hpp"
+#include "base/fs.hpp"
 
 #include "tool/diff.hpp"
 #include "tool/fs.hpp"
@@ -527,19 +528,19 @@ agent::ToolResult EditTool::execute(const agent::Json& arguments,
   }
   std::string text = std::move(*text_result);
   if (text.find('\0') != std::string::npos) {
-    return agent::ToolResult{"文件包含二进制内容，无法编辑: " + path.native(), true,
+    return agent::ToolResult{"文件包含二进制内容，无法编辑: " + pi::fs::to_utf8(path), true,
                              agent::Json::object()};
   }
 
   SplitBom split = split_bom(std::move(text));
   const std::string normalized = normalize_to_lf(split.content);
 
-  AppliedEdits applied = apply_edits(normalized, edits, path.native());
+  AppliedEdits applied = apply_edits(normalized, edits, pi::fs::to_utf8(path));
   if (!applied.ok) {
     return agent::ToolResult{applied.error, true, agent::Json::object()};
   }
   if (applied.updated == normalized) {
-    return agent::ToolResult{no_change_error(path.native(), edits.size()), true,
+    return agent::ToolResult{no_change_error(pi::fs::to_utf8(path), edits.size()), true,
                              agent::Json::object()};
   }
 
@@ -553,7 +554,7 @@ agent::ToolResult EditTool::execute(const agent::Json& arguments,
   }
 
   agent::Json details = agent::Json::object();
-  const DiffResult diff = unified_diff(normalized, applied.updated, path.native());
+  const DiffResult diff = unified_diff(normalized, applied.updated, pi::fs::to_utf8(path));
   if (!diff.unified.empty()) {
     details["diff"] = diff.unified;
     details["firstChangedLine"] = diff.first_changed_line;
@@ -563,7 +564,7 @@ agent::ToolResult EditTool::execute(const agent::Json& arguments,
   }
 
   return agent::ToolResult{"Successfully replaced " + std::to_string(edits.size()) +
-                               " block(s) in " + path.native() + ".",
+                               " block(s) in " + pi::fs::to_utf8(path) + ".",
                            false, std::move(details)};
 }
 

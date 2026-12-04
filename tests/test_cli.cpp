@@ -1,4 +1,6 @@
 #include "cli/args.hpp"
+#include "platform/process.hpp"
+#include "base/fs.hpp"
 #include "cli/doctor_cli.hpp"
 #include "cli/sign_cli.hpp"
 #include "config/file_args.hpp"
@@ -410,7 +412,7 @@ void test_session_refs() {
   const auto path = session_dir / "--work--" / "2026-11-14T00-00-00-000Z_abc123.jsonl";
   std::filesystem::create_directories(path.parent_path());
 
-  auto session = pi::session::Session::create(path, cwd.native());
+  auto session = pi::session::Session::create(path, pi::fs::to_utf8(cwd));
   session.append_message(pi::session::Json{
       {"role", "user"},
       {"content", pi::session::Json::array({pi::session::Json{{"type", "text"}, {"text", "hi"}}})},
@@ -427,10 +429,11 @@ void test_session_refs() {
   check(!missing && !missing.error().message.empty(), "paths: 找不到会话");
 
   const auto forked = root.path / "forked.jsonl";
-  pi::config::fork_session(path, forked, (root.path / "other").native());
+  pi::config::fork_session(path, forked, pi::fs::to_utf8((root.path / "other")));
   auto loaded = pi::session::Session::load(forked);
   check(loaded.header().id != id, "paths: fork 新 id");
-  check(loaded.header().cwd == (root.path / "other").native(), "paths: fork 新 cwd");
+  check(loaded.header().cwd == pi::fs::to_generic_utf8((root.path / "other")),
+        "paths: fork 新 cwd");
   check(loaded.entries().size() == session.entries().size(), "paths: fork 复制 entry");
 }
 
@@ -439,34 +442,42 @@ void test_agent_paths() {
   const char* old_pi = std::getenv("PI_CODING_AGENT_DIR");
   const std::string saved_pith = old_pith == nullptr ? "" : old_pith;
   const std::string saved_pi = old_pi == nullptr ? "" : old_pi;
-  ::setenv("PITH_AGENT_DIR", "/tmp/pith-agent-test", 1);
-  ::setenv("PI_CODING_AGENT_DIR", "/tmp/pi-agent-test", 1);
+  pi::platform::set_env("PITH_AGENT_DIR", "/tmp/pith-agent-test");
+  pi::platform::set_env("PI_CODING_AGENT_DIR", "/tmp/pi-agent-test");
   check(pi::config::default_agent_dir() == "/tmp/pith-agent-test", "paths: PITH_AGENT_DIR");
   check(pi::config::default_session_dir() == "/tmp/pith-agent-test/sessions",
         "paths: session dir 跟随 agent");
   check(pi::config::pi_agent_dir() == "/tmp/pi-agent-test", "paths: pi agent dir");
-  ::unsetenv("PITH_AGENT_DIR");
+  pi::platform::unset_env("PITH_AGENT_DIR");
   const auto home = std::getenv("HOME");
   if (home != nullptr && *home != '\0') {
     check(pi::config::default_agent_dir() == std::filesystem::path{home} / ".pith",
           "paths: 默认 ~/.pith");
   }
   if (old_pith != nullptr) {
-    ::setenv("PITH_AGENT_DIR", saved_pith.c_str(), 1);
+    pi::platform::set_env("PITH_AGENT_DIR", saved_pith.c_str());
   } else {
-    ::unsetenv("PITH_AGENT_DIR");
+    pi::platform::unset_env("PITH_AGENT_DIR");
   }
   if (old_pi != nullptr) {
-    ::setenv("PI_CODING_AGENT_DIR", saved_pi.c_str(), 1);
+    pi::platform::set_env("PI_CODING_AGENT_DIR", saved_pi.c_str());
   } else {
-    ::unsetenv("PI_CODING_AGENT_DIR");
+    pi::platform::unset_env("PI_CODING_AGENT_DIR");
   }
 }
 
 void test_paths() {
   check(pi::config::encode_cwd("/home/freeze/Codes/pith") == "--home-freeze-Codes-pith--",
         "paths: cwd 编码");
+#if defined(_WIN32)
+  // Windows 的 "/" 是当前盘根目录（如 C:\），编码会带盘符。
+  const std::string root_code = pi::config::encode_cwd("/");
+  check(root_code.starts_with("--") && root_code.ends_with("--") &&
+            root_code.find(':') == std::string::npos,
+        "paths: 根目录编码");
+#else
   check(pi::config::encode_cwd("/") == "----", "paths: 根目录编码");
+#endif
 
   TempDir dir;
   const auto code = pi::config::encode_cwd("/tmp/example");
@@ -476,7 +487,7 @@ void test_paths() {
   check(new_path.parent_path() == dir.path / code, "paths: 会话目录");
   check(new_path.extension() == ".jsonl", "paths: 扩展名");
 
-  const std::string name = new_path.filename().native();
+  const std::string name = pi::fs::to_utf8(new_path.filename());
   check(name.size() > 45, "paths: 文件名长度");
   check(name.find('_') != std::string::npos, "paths: 时间戳与 id 分隔");
   check(name.find(':') == std::string::npos, "paths: 文件名不含冒号");
@@ -531,13 +542,13 @@ void test_sign_cli() {
   check(static_cast<bool>(key), "sign: 生成密钥");
 
   const auto sig = dir.path / "artifact.sig.json";
-  check(run_sign_args({"sign", artifact.native(), "--key", key_path.native(), "--out",
-                       sig.native()}) == 0,
+  check(run_sign_args({"sign", pi::fs::to_utf8(artifact), "--key", pi::fs::to_utf8(key_path), "--out",
+                       pi::fs::to_utf8(sig)}) == 0,
         "sign: 签名");
   check(std::filesystem::exists(sig), "sign: 签名文件");
 
-  check(run_sign_args({"verify", artifact.native(), "--sig", sig.native(), "--key",
-                       key_path.native()}) == 0,
+  check(run_sign_args({"verify", pi::fs::to_utf8(artifact), "--sig", pi::fs::to_utf8(sig), "--key",
+                       pi::fs::to_utf8(key_path)}) == 0,
         "sign: 验签");
 
   // .pub 文件（仅 base64 公钥）也应可作为可信密钥。
@@ -546,19 +557,19 @@ void test_sign_cli() {
     std::ofstream out(pub_path, std::ios::binary);
     out << key->public_key << "\n";
   }
-  check(run_sign_args({"verify", artifact.native(), "--sig", sig.native(), "--key",
-                       pub_path.native()}) == 0,
+  check(run_sign_args({"verify", pi::fs::to_utf8(artifact), "--sig", pi::fs::to_utf8(sig), "--key",
+                       pi::fs::to_utf8(pub_path)}) == 0,
         "sign: .pub 公钥验签");
 
   {
     std::ofstream out(artifact, std::ios::binary | std::ios::app);
     out << "tampered";
   }
-  check(run_sign_args({"verify", artifact.native(), "--sig", sig.native(), "--key",
-                       key_path.native()}) != 0,
+  check(run_sign_args({"verify", pi::fs::to_utf8(artifact), "--sig", pi::fs::to_utf8(sig), "--key",
+                       pi::fs::to_utf8(key_path)}) != 0,
         "sign: 篡改检测");
 
-  check(run_sign_args({"verify", artifact.native(), "--sig", sig.native()}) != 0,
+  check(run_sign_args({"verify", pi::fs::to_utf8(artifact), "--sig", pi::fs::to_utf8(sig)}) != 0,
         "sign: 缺少可信公钥拒绝");
 }
 
@@ -586,7 +597,7 @@ void test_doctor() {
 
   const char* old = std::getenv("PITH_AGENT_DIR");
   std::string saved = old == nullptr ? "" : old;
-  ::setenv("PITH_AGENT_DIR", agent.native().c_str(), 1);
+  pi::platform::set_env("PITH_AGENT_DIR", pi::fs::to_utf8(agent).c_str());
   std::vector<std::string> doctor_args{"doctor", "--strict"};
   std::vector<char*> doctor_argv;
   for (auto& arg : doctor_args) {
@@ -657,7 +668,7 @@ void test_doctor() {
         "doctor fix: 重建损坏信任库");
   bool backup_found = false;
   for (const auto& entry : std::filesystem::directory_iterator(fix_agent)) {
-    if (entry.path().filename().native().find("plugin-keys.json.bak-") == 0) {
+    if (pi::fs::to_utf8(entry.path().filename()).find("plugin-keys.json.bak-") == 0) {
       backup_found = true;
     }
   }
@@ -714,7 +725,7 @@ void test_doctor() {
     std::string saved_all = std::getenv("PITH_AGENT_DIR") == nullptr
                                 ? ""
                                 : std::getenv("PITH_AGENT_DIR");
-    ::setenv("PITH_AGENT_DIR", all_agent.native().c_str(), 1);
+    pi::platform::set_env("PITH_AGENT_DIR", pi::fs::to_utf8(all_agent).c_str());
     std::vector<std::string> all_args{"doctor", "--fix-all"};
     std::vector<char*> all_argv;
     for (auto& arg : all_args) {
@@ -723,16 +734,16 @@ void test_doctor() {
     check(pi::cli::run_doctor_command(static_cast<int>(all_argv.size()), all_argv.data()) == 0,
           "doctor fix: --fix-all 退出码");
     if (saved_all.empty()) {
-      ::unsetenv("PITH_AGENT_DIR");
+      pi::platform::unset_env("PITH_AGENT_DIR");
     } else {
-      ::setenv("PITH_AGENT_DIR", saved_all.c_str(), 1);
+      pi::platform::set_env("PITH_AGENT_DIR", saved_all.c_str());
     }
     check(std::filesystem::is_directory(all_agent / "sessions") &&
               pi::context::load_settings(all_agent).loaded,
           "doctor fix: --fix-all 修复目录与设置");
     int backups = 0;
     for (const auto& entry : std::filesystem::directory_iterator(all_agent)) {
-      if (entry.path().filename().native().find(".bak-") != std::string::npos) {
+      if (pi::fs::to_utf8(entry.path().filename()).find(".bak-") != std::string::npos) {
         ++backups;
       }
     }
@@ -768,7 +779,7 @@ void test_doctor() {
                                 ? ""
                                 : std::getenv("PITH_AGENT_DIR");
   const auto cmd_agent = cmd_dir.path / "agent";
-  ::setenv("PITH_AGENT_DIR", cmd_agent.native().c_str(), 1);
+  pi::platform::set_env("PITH_AGENT_DIR", pi::fs::to_utf8(cmd_agent).c_str());
   std::vector<std::string> fix_args{"doctor", "--fix"};
   std::vector<char*> fix_argv;
   for (auto& arg : fix_args) {
@@ -778,14 +789,14 @@ void test_doctor() {
         "doctor fix: 命令退出码");
   check(std::filesystem::is_directory(cmd_agent / "sessions"), "doctor fix: 命令创建目录");
   if (saved_agent.empty()) {
-    ::unsetenv("PITH_AGENT_DIR");
+    pi::platform::unset_env("PITH_AGENT_DIR");
   } else {
-    ::setenv("PITH_AGENT_DIR", saved_agent.c_str(), 1);
+    pi::platform::set_env("PITH_AGENT_DIR", saved_agent.c_str());
   }
   if (saved.empty()) {
-    ::unsetenv("PITH_AGENT_DIR");
+    pi::platform::unset_env("PITH_AGENT_DIR");
   } else {
-    ::setenv("PITH_AGENT_DIR", saved.c_str(), 1);
+    pi::platform::set_env("PITH_AGENT_DIR", saved.c_str());
   }
 }
 
@@ -813,11 +824,11 @@ void test_migrate() {
     return pi::cli::run_migrate_command(static_cast<int>(argv.size()), argv.data());
   };
 
-  check(run_migrate({"--from", source.native(), "--dest", dest.native(), "--all"}) == 0,
+  check(run_migrate({"--from", pi::fs::to_utf8(source), "--dest", pi::fs::to_utf8(dest), "--all"}) == 0,
         "migrate: dry-run 成功");
   check(!std::filesystem::exists(dest / "settings.json"), "migrate: dry-run 不写盘");
 
-  check(run_migrate({"--from", source.native(), "--dest", dest.native(), "--all", "--apply"}) == 0,
+  check(run_migrate({"--from", pi::fs::to_utf8(source), "--dest", pi::fs::to_utf8(dest), "--all", "--apply"}) == 0,
         "migrate: apply 成功");
   check(std::filesystem::exists(dest / "settings.json"), "migrate: settings 复制");
   check(std::filesystem::exists(dest / "skills" / "demo" / "SKILL.md"), "migrate: skills 复制");
@@ -830,17 +841,21 @@ void test_migrate() {
   check(!std::filesystem::exists(dest / "extensions"), "migrate: extensions 跳过");
   check(!std::filesystem::exists(dest / "sessions"), "migrate: sessions 默认不复制");
 
-  check(run_migrate({"--from", source.native(), "--dest", dest.native(), "--auth", "--sessions",
+  check(run_migrate({"--from", pi::fs::to_utf8(source), "--dest", pi::fs::to_utf8(dest), "--auth", "--sessions",
                      "--apply"}) == 0,
         "migrate: opt-in 成功");
   check(std::filesystem::exists(dest / "auth.json"), "migrate: auth opt-in");
   const auto auth_perms = std::filesystem::status(dest / "auth.json").permissions();
+#if !defined(_WIN32)
   check((auth_perms & std::filesystem::perms::owner_read) != std::filesystem::perms::none &&
             (auth_perms & std::filesystem::perms::group_read) == std::filesystem::perms::none,
         "migrate: auth 权限 0600");
+#else
+  (void)auth_perms; // Windows 依赖用户目录 ACL，不设置 POSIX 位
+#endif
   check(std::filesystem::exists(dest / "sessions" / "s.jsonl"), "migrate: sessions opt-in");
 
-  check(run_migrate({"--from", source.native(), "--dest", dest.native(), "--all"}) == 0,
+  check(run_migrate({"--from", pi::fs::to_utf8(source), "--dest", pi::fs::to_utf8(dest), "--all"}) == 0,
         "migrate: 重复 dry-run 成功");
 }
 

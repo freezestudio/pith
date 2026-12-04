@@ -1,4 +1,5 @@
 #include "session/export_html.hpp"
+#include "base/fs.hpp"
 
 #include <fstream>
 #include <stdexcept>
@@ -141,7 +142,7 @@ pre { margin: 6px 0; padding: 10px 12px; background: #171b23; border: 1px solid 
 )";
   html += "<header><h1>pith session</h1><div class=\"meta\">id: " + escape(session.header().id) +
           " &nbsp;·&nbsp; cwd: " + escape(session.header().cwd) + " &nbsp;·&nbsp; " +
-          escape(session.header().timestamp) + "<br>file: " + escape(session.path().native());
+          escape(session.header().timestamp) + "<br>file: " + escape(pi::fs::to_utf8(session.path()));
   const std::string name = snapshot.session_name();
   if (!name.empty()) {
     html += " &nbsp;·&nbsp; name: " + escape(name);
@@ -167,12 +168,12 @@ pre { margin: 6px 0; padding: 10px 12px; background: #171b23; border: 1px solid 
 
   std::ofstream out(target, std::ios::binary | std::ios::trunc);
   if (!out) {
-    throw std::runtime_error("无法写入导出文件: " + target.native());
+    throw std::runtime_error("无法写入导出文件: " + pi::fs::to_utf8(target));
   }
   out.write(html.data(), static_cast<std::streamsize>(html.size()));
   out.flush();
   if (!out) {
-    throw std::runtime_error("写入导出文件失败: " + target.native());
+    throw std::runtime_error("写入导出文件失败: " + pi::fs::to_utf8(target));
   }
   return target;
 }

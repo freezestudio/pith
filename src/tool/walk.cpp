@@ -84,7 +84,7 @@ void add_regular_file(IgnoreRules& rules, const std::filesystem::path& file,
 // 加载目录自身的忽略文件，以及该目录为仓库根时的 .git/info/exclude。
 void load_dir_ignores(IgnoreRules& rules, const std::filesystem::path& dir,
                       const std::filesystem::path& relative) {
-  const std::string base = relative.native();
+  const std::string base = pi::fs::to_generic_utf8(relative);
   for (const auto& file : kIgnoreFiles) {
     add_regular_file(rules, dir / file.name, base, {}, file.source);
   }
@@ -172,7 +172,7 @@ bool run_walk(const std::filesystem::path& dir, const std::filesystem::path& rel
   std::sort(
       entries.begin(), entries.end(),
       [](const std::filesystem::directory_entry& a, const std::filesystem::directory_entry& b) {
-        return a.path().filename().native() < b.path().filename().native();
+        return pi::fs::to_utf8(a.path().filename()) < pi::fs::to_utf8(b.path().filename());
       });
 
   for (const auto& entry : entries) {
@@ -195,7 +195,7 @@ bool run_walk(const std::filesystem::path& dir, const std::filesystem::path& rel
     const bool is_dir = std::filesystem::is_directory(status);
 
     const auto child_relative = relative / name;
-    const std::string relative_text = child_relative.native();
+    const std::string relative_text = pi::fs::to_generic_utf8(child_relative);
     if (options.respect_gitignore && rules.ignored(relative_text, is_dir)) {
       continue;
     }

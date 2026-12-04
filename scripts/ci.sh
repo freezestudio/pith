@@ -46,7 +46,7 @@ echo "== boundary check =="
 "$root/scripts/check_boundaries.sh"
 
 echo "== portability check（基线报告，暂不阻塞）=="
-"$root/scripts/check_portability.sh" || true
+"$root/scripts/check_portability.sh" --strict
 
 for std in $stds; do
   dir="$build_root/build-c++$std"

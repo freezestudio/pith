@@ -26,12 +26,18 @@
 #include <chrono>
 #include <condition_variable>
 #include <filesystem>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
+
+namespace pi::platform {
+class InputWait;
+class WakeupPipe;
+}
 
 namespace pi::tui {
 
@@ -293,8 +299,8 @@ private:
   std::atomic_bool prompt_dirty_{false};
 
   std::thread worker_;
-  int wake_read_ = -1;
-  int wake_write_ = -1;
+  std::unique_ptr<platform::WakeupPipe> wakeup_;
+  std::unique_ptr<platform::InputWait> input_wait_;
 };
 
 } // namespace pi::tui

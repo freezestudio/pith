@@ -1,5 +1,6 @@
 #include "tui/app_helpers.hpp"
 
+#include "base/time.hpp"
 #include "base/utf8.hpp"
 
 #include <algorithm>
@@ -120,12 +121,7 @@ std::string shell_quote(std::string_view text) {
 std::string local_timestamp() {
   // std::chrono::current_zone() 在部分 libc++（macOS）尚未提供，用 POSIX 本地时间。
   const std::time_t now = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
-  std::tm local{};
-#if defined(_WIN32)
-  localtime_s(&local, &now);
-#else
-  localtime_r(&now, &local);
-#endif
+  const std::tm local = pi::base::localtime_copy(now);
   char buffer[32] = {};
   const std::size_t size = std::strftime(buffer, sizeof(buffer), "%Y%m%d-%H%M%S", &local);
   return std::string(buffer, size);

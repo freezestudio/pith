@@ -1,4 +1,5 @@
 #include "cli/run.hpp"
+#include "base/fs.hpp"
 #include "base/json.hpp"
 
 #include "base/version.hpp"
@@ -148,7 +149,7 @@ int run_cli(const Options& options) {
       source = direct;
     } else {
       const auto resolved =
-          resolve_session_reference(export_dir, export_cwd, options.export_input.native());
+          resolve_session_reference(export_dir, export_cwd, pi::fs::to_utf8(options.export_input));
       if (!resolved) {
         std::fprintf(stderr, "pith: %s\n", resolved.error().message.c_str());
         return 1;
@@ -159,13 +160,13 @@ int run_cli(const Options& options) {
       const auto session = pi::session::Session::load(source);
       std::filesystem::path output;
       if (!options.prompt.empty()) {
-        output = std::filesystem::path{options.prompt};
+        output = pi::fs::from_utf8(options.prompt);
         if (output.is_relative()) {
           output = export_cwd / output;
         }
       }
       const auto written = pi::session::export_html(session, output);
-      std::cout << written.native() << '\n';
+      std::cout << pi::fs::to_utf8(written) << '\n';
       return 0;
     } catch (const std::exception& e) {
       std::fprintf(stderr, "pith: 导出失败: %s\n", e.what());
@@ -206,7 +207,7 @@ int run_cli(const Options& options) {
 
   if (options.list_sessions) {
     for (const auto& path : list_sessions(session_dir, cwd)) {
-      std::cout << path.filename().native() << '\n';
+      std::cout << pi::fs::to_utf8(path.filename()) << '\n';
     }
     return 0;
   }
@@ -267,7 +268,7 @@ int run_cli(const Options& options) {
   if (json_mode) {
     const auto& header = runtime->session->header();
     std::cout << pi::dump_json(agent::session_event_to_json(
-                     header.version, header.id, header.timestamp, runtime->cwd.native()))
+                     header.version, header.id, header.timestamp, pi::fs::to_utf8(runtime->cwd)))
               << '\n';
     std::cout.flush();
   }

@@ -96,4 +96,4 @@ const pith_plugin_v1 kPlugin = {
 
 } // namespace
 
-extern "C" const pith_plugin_v1* pith_plugin_entry_v1() { return &kPlugin; }
+extern "C" PITH_PLUGIN_EXPORT const pith_plugin_v1* pith_plugin_entry_v1() { return &kPlugin; }

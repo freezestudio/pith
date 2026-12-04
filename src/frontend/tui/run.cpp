@@ -1,4 +1,5 @@
 #include "frontend/tui/run.hpp"
+#include "base/fs.hpp"
 
 #include "config/file_args.hpp"
 #include "config/paths.hpp"
@@ -171,15 +172,15 @@ int run(const config::Options& options) {
 
     std::string note;
     if (note_action == App::SessionAction::New) {
-      note = "New session  " + runtime->session_path.filename().native();
+      note = "New session  " + pi::fs::to_utf8(runtime->session_path.filename());
     } else if (note_action == App::SessionAction::Fork) {
-      note = "Forked \u2192 " + runtime->session_path.filename().native();
+      note = "Forked \u2192 " + pi::fs::to_utf8(runtime->session_path.filename());
     } else if (note_action == App::SessionAction::Resume) {
-      note = "Resumed  " + runtime->session_path.filename().native();
+      note = "Resumed  " + pi::fs::to_utf8(runtime->session_path.filename());
     } else if (note_action == App::SessionAction::Reload) {
-      note = "Reloaded  " + runtime->session_path.filename().native();
+      note = "Reloaded  " + pi::fs::to_utf8(runtime->session_path.filename());
     } else if (note_action == App::SessionAction::Import) {
-      note = "Imported  " + runtime->session_path.filename().native();
+      note = "Imported  " + pi::fs::to_utf8(runtime->session_path.filename());
     }
 
     const std::string tui_mode =

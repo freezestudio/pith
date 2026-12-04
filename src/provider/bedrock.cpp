@@ -1,4 +1,5 @@
 #include "provider/bedrock.hpp"
+#include "base/fs.hpp"
 #include "base/json.hpp"
 
 #include "provider/retry.hpp"
@@ -154,7 +155,7 @@ AwsConfig load_aws_config(const Config& config) {
   const std::string profile = aws_env("AWS_PROFILE").empty() ? "default" : aws_env("AWS_PROFILE");
   const char* home = std::getenv("HOME");
   if (home != nullptr && *home != '\0') {
-    const std::filesystem::path root = std::filesystem::path{home} / ".aws";
+    const std::filesystem::path root = pi::fs::from_utf8(home) / ".aws";
     if (out.credentials.access_key.empty()) {
       const auto values = read_ini_section(root / "credentials", profile);
       const auto access = values.find("aws_access_key_id");

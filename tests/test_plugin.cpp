@@ -1,4 +1,5 @@
 #include "pith/plugin/plugin_v1.h"
+#include "platform/process.hpp"
 #include "plugin/manifest.hpp"
 #include "plugin/status.hpp"
 
@@ -7,7 +8,6 @@
 #include <fstream>
 #include <string>
 
-#include <unistd.h>
 
 namespace {
 
@@ -24,7 +24,7 @@ struct TempDir {
   std::filesystem::path path;
   TempDir() {
     path = std::filesystem::temp_directory_path() /
-           ("pith-plugin-test-" + std::to_string(::getpid()) + "-" +
+           ("pith-plugin-test-" + std::to_string(pi::platform::process_id()) + "-" +
             std::to_string(std::rand()));
     std::filesystem::create_directories(path);
   }
@@ -55,6 +55,7 @@ int main() {
     "sandbox": "workspace",
     "command": "demo-plugin",
     "args": ["--stdio"],
+    "readPaths": ["libs", "C:/pith-abs-libs"],
     "capabilities": ["tool", "event"],
     "events": ["tool_*", "provider_stream_event"],
     "tools": [

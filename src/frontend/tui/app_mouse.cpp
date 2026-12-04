@@ -1,4 +1,5 @@
 #include "frontend/tui/app.hpp"
+#include "base/fs.hpp"
 #include "tui/app_helpers.hpp"
 
 #include "tui/app_helpers.hpp"
@@ -15,11 +16,6 @@
 #include "base/image.hpp"
 #include "base/utf8.hpp"
 
-#include <fcntl.h>
-#include <poll.h>
-#include <signal.h>
-#include <sys/wait.h>
-#include <unistd.h>
 
 #include <algorithm>
 #include <cctype>
@@ -177,7 +173,7 @@ bool App::handle_dropped_paths(std::string_view text) {
                                           {"mimeType", image->mime},
                                           {"data", image->base64},
                                           {"bytes", image->bytes}});
-    emit_line(paint("\u2713 image attached: " + path.filename().native() + ", " + image->mime +
+    emit_line(paint("\u2713 image attached: " + pi::fs::to_utf8(path.filename()) + ", " + image->mime +
                         ", " + std::to_string(image->bytes) + " bytes",
                     c_success()));
   }

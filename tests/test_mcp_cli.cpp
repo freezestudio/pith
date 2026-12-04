@@ -1,4 +1,5 @@
 #include "cli/mcp_cli.hpp"
+#include "platform/process.hpp"
 #include "mcp/client.hpp"
 
 #include <cstdio>
@@ -6,7 +7,6 @@
 #include <fstream>
 #include <string>
 
-#include <unistd.h>
 
 namespace {
 
@@ -26,7 +26,7 @@ struct TempDir {
 
   TempDir() {
     path = std::filesystem::temp_directory_path() /
-           ("pith-mcp-cli-test-" + std::to_string(::getpid()) + "-" +
+           ("pith-mcp-cli-test-" + std::to_string(pi::platform::process_id()) + "-" +
             std::to_string(std::rand()));
     std::filesystem::create_directories(path);
   }

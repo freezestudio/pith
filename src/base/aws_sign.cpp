@@ -1,6 +1,7 @@
 #include "base/aws_sign.hpp"
 
 #include "base/crypto.hpp"
+#include "base/time.hpp"
 
 #include <algorithm>
 #include <ranges>
@@ -8,6 +9,7 @@
 #include <cstdio>
 #include <ctime>
 #include <map>
+#include <mutex>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -90,8 +92,7 @@ std::string canonical_query(std::string_view query) {
 std::string aws_timestamp_now() {
   const auto now = std::chrono::system_clock::now();
   const std::time_t seconds = std::chrono::system_clock::to_time_t(now);
-  std::tm utc{};
-  gmtime_r(&seconds, &utc);
+  const std::tm utc = pi::base::gmtime_copy(seconds);
   char buffer[32];
   std::strftime(buffer, sizeof(buffer), "%Y%m%dT%H%M%SZ", &utc);
   return buffer;

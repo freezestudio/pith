@@ -1,4 +1,5 @@
 #include "cli/migrate.hpp"
+#include "base/fs.hpp"
 
 #include "config/paths.hpp"
 
@@ -71,7 +72,7 @@ void select_safe_set(MigrateOptions& options) {
 
 void report(const MigrateOptions& options, const std::string& action,
             const std::filesystem::path& path) {
-  std::cout << (options.apply ? "[apply] " : "[dry-run] ") << action << " " << path.native()
+  std::cout << (options.apply ? "[apply] " : "[dry-run] ") << action << " " << pi::fs::to_utf8(path)
             << '\n';
 }
 
@@ -91,7 +92,7 @@ bool copy_file(const MigrateOptions& options, const std::filesystem::path& sourc
   }
   std::filesystem::create_directories(dest.parent_path(), ec);
   if (ec) {
-    std::cerr << "pith: 创建目录失败 " << dest.parent_path().native() << ": " << ec.message()
+    std::cerr << "pith: 创建目录失败 " << pi::fs::to_utf8(dest.parent_path()) << ": " << ec.message()
               << '\n';
     return false;
   }
@@ -101,7 +102,7 @@ bool copy_file(const MigrateOptions& options, const std::filesystem::path& sourc
   }
   std::filesystem::copy_file(source, dest, std::filesystem::copy_options::none, ec);
   if (ec) {
-    std::cerr << "pith: 复制失败 " << source.native() << " -> " << dest.native() << ": "
+    std::cerr << "pith: 复制失败 " << pi::fs::to_utf8(source) << " -> " << pi::fs::to_utf8(dest) << ": "
               << ec.message() << '\n';
     return false;
   }
@@ -124,7 +125,7 @@ bool copy_tree(const MigrateOptions& options, const std::filesystem::path& sourc
   for (auto it = std::filesystem::recursive_directory_iterator(source, iterate_ec);
        it != std::filesystem::recursive_directory_iterator(); it.increment(iterate_ec)) {
     if (iterate_ec) {
-      std::cerr << "pith: 遍历失败 " << source.native() << ": " << iterate_ec.message() << '\n';
+      std::cerr << "pith: 遍历失败 " << pi::fs::to_utf8(source) << ": " << iterate_ec.message() << '\n';
       return false;
     }
     std::error_code file_ec;
@@ -149,7 +150,7 @@ bool copy_tree(const MigrateOptions& options, const std::filesystem::path& sourc
 int run(const MigrateOptions& options) {
   std::error_code ec;
   if (!std::filesystem::is_directory(options.source, ec)) {
-    std::cerr << "pith: 源目录不存在: " << options.source.native() << '\n';
+    std::cerr << "pith: 源目录不存在: " << pi::fs::to_utf8(options.source) << '\n';
     return 1;
   }
   if (options.source == options.dest) {

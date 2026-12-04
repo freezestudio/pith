@@ -1,4 +1,5 @@
 #include "tool/grep.hpp"
+#include "base/fs.hpp"
 
 #include "tool/fs.hpp"
 #include "tool/glob.hpp"
@@ -130,7 +131,7 @@ std::string normalize_glob(std::string_view pattern) {
 }
 
 std::string_view filename_of(std::string_view path) {
-  const auto slash = path.rfind('/');
+  const auto slash = path.find_last_of("/\\");
   return slash == std::string_view::npos ? path : path.substr(slash + 1);
 }
 
@@ -187,7 +188,7 @@ agent::ToolResult GrepTool::execute(const agent::Json& arguments,
 
   std::error_code ec;
   if (!std::filesystem::exists(search_path, ec) || ec) {
-    return agent::ToolResult{"Path not found: " + search_path.native(), true,
+    return agent::ToolResult{"Path not found: " + pi::fs::to_utf8(search_path), true,
                              agent::Json::object()};
   }
   const bool is_directory = std::filesystem::is_directory(search_path, ec) && !ec;
@@ -309,7 +310,7 @@ agent::ToolResult GrepTool::execute(const agent::Json& arguments,
           if (is_dir) {
             return true;
           }
-          const std::string relative_text = relative.native();
+          const std::string relative_text = pi::fs::to_generic_utf8(relative);
           if (has_glob) {
             const bool matched = glob_path_pattern ? file_glob.matches(relative_text)
                                                    : file_glob.matches(filename_of(relative_text));
@@ -323,7 +324,7 @@ agent::ToolResult GrepTool::execute(const agent::Json& arguments,
     aborted = !completed;
   } else {
     // 单文件搜索沿用文件名作为展示路径。
-    process_file(filename_of(search_path.native()), search_path);
+    process_file(filename_of(pi::fs::to_generic_utf8(search_path)), search_path);
     if (context.abort != nullptr && context.abort->load()) {
       aborted = true;
     }

@@ -1,0 +1,72 @@
+﻿name: windows-release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+jobs:
+  package:
+    runs-on: windows-latest
+    timeout-minutes: 90
+
+    env:
+      VCPKG_BINARY_SOURCES: "clear;files,C:\\vcpkg-cache,readwrite"
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Set up vcpkg env
+        shell: pwsh
+        run: |
+          $root = if ($env:VCPKG_INSTALLATION_ROOT) { $env:VCPKG_INSTALLATION_ROOT } else { "C:\vcpkg" }
+          "VCPKG_ROOT=$root" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Cache vcpkg
+        uses: actions/cache@v4
+        with:
+          path: C:\vcpkg-cache
+          key: vcpkg-release-${{ runner.os }}-${{ hashFiles('CMakeLists.txt', 'cmake/Dependencies.cmake') }}
+          restore-keys: |
+            vcpkg-release-${{ runner.os }}-
+
+      - name: Build and test
+        shell: pwsh
+        run: ./scripts/ci_windows.ps1
+
+      - name: Package zip + sha256
+        shell: pwsh
+        env:
+          WINDOWS_CERT_PFX_BASE64: ${{ secrets.WINDOWS_CERT_PFX_BASE64 }}
+          WINDOWS_CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+          WINDOWS_CERT_TIMESTAMP_URL: ${{ secrets.WINDOWS_CERT_TIMESTAMP_URL }}
+        run: |
+          $arguments = @()
+          if ($env:WINDOWS_CERT_PFX_BASE64) {
+            $pfx = Join-Path $env:RUNNER_TEMP "pith-sign.pfx"
+            [System.IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_CERT_PFX_BASE64))
+            $arguments += @("-SignPfx", $pfx, "-SignPassword", $env:WINDOWS_CERT_PASSWORD)
+            if ($env:WINDOWS_CERT_TIMESTAMP_URL) {
+              $arguments += @("-TimestampUrl", $env:WINDOWS_CERT_TIMESTAMP_URL)
+            }
+          }
+          ./scripts/release_windows.ps1 @arguments
+          if ($env:WINDOWS_CERT_PFX_BASE64) {
+            Remove-Item -Force (Join-Path $env:RUNNER_TEMP "pith-sign.pfx")
+          }
+
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: pith-windows-${{ github.ref_name }}
+          path: |
+            dist/*.zip
+            dist/*.sha256
+            dist/*.cdx.json
+            dist/**/*.pdb
+          if-no-files-found: error

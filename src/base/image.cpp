@@ -1,5 +1,7 @@
 #include "base/image.hpp"
 
+#include "base/fs.hpp"
+
 #include <algorithm>
 #include <cctype>
 #include <fstream>
@@ -20,7 +22,7 @@ std::string lower(std::string_view text) {
 }
 
 std::optional<std::string> mime_from_extension(const std::filesystem::path& path) {
-  const std::string ext = lower(path.extension().native());
+  const std::string ext = lower(pi::fs::to_utf8(path.extension()));
   if (ext == ".png") {
     return "image/png";
   }
@@ -83,27 +85,27 @@ Result<ImageAttachment> read_image_file(const std::filesystem::path& path,
                                         std::size_t max_bytes) {
   std::error_code ec;
   if (!std::filesystem::is_regular_file(path, ec) || ec) {
-    return fail("文件不存在: " + path.native());
+    return fail("文件不存在: " + pi::fs::to_utf8(path));
   }
   const auto size = std::filesystem::file_size(path, ec);
   if (ec) {
-    return fail("无法读取文件大小: " + path.native());
+    return fail("无法读取文件大小: " + pi::fs::to_utf8(path));
   }
   if (size > max_bytes) {
     return fail("图片过大（" + std::to_string(size) + " 字节，上限 " +
-                std::to_string(max_bytes) + "）: " + path.native());
+                std::to_string(max_bytes) + "）: " + pi::fs::to_utf8(path));
   }
   const auto mime = detect_image_mime(path);
   if (!mime) {
-    return fail("不支持的图片格式: " + path.native());
+    return fail("不支持的图片格式: " + pi::fs::to_utf8(path));
   }
   std::ifstream in(path, std::ios::binary);
   if (!in) {
-    return fail("无法读取图片: " + path.native());
+    return fail("无法读取图片: " + pi::fs::to_utf8(path));
   }
   std::string data{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
   if (!in.good() && !in.eof()) {
-    return fail("读取图片失败: " + path.native());
+    return fail("读取图片失败: " + pi::fs::to_utf8(path));
   }
   ImageAttachment attachment;
   attachment.mime = *mime;

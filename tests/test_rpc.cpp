@@ -1,4 +1,5 @@
 #include "agent/loop.hpp"
+#include "base/fs.hpp"
 #include "tool_api/tool.hpp"
 #include "rpc/server.hpp"
 #include "session/store.hpp"
@@ -107,7 +108,7 @@ const Json* find_event(const std::vector<Json>& records, const std::string& type
 
 void test_rpc_protocol() {
   TempDir dir;
-  auto session = pi::session::Session::create(dir.path / "rpc.jsonl", dir.path.native());
+  auto session = pi::session::Session::create(dir.path / "rpc.jsonl", pi::fs::to_utf8(dir.path));
 
   BlockingProvider provider;
   pi::agent::ToolRegistry tools;
@@ -117,8 +118,8 @@ void test_rpc_protocol() {
   pi::agent::AgentLoop loop(provider, session, tools, options);
 
   pi::rpc::Meta meta;
-  meta.cwd = dir.path.native();
-  meta.session_file = (dir.path / "rpc.jsonl").native();
+  meta.cwd = pi::fs::to_utf8(dir.path);
+  meta.session_file = pi::fs::to_utf8((dir.path / "rpc.jsonl"));
   meta.session_id = session.header().id;
   meta.provider = "fake";
   meta.model = "fake-model";
@@ -525,8 +526,8 @@ void test_system_message_not_counted() {
   pi::agent::AgentLoop loop(provider, session, tools, options);
 
   pi::rpc::Meta meta;
-  meta.cwd = dir.path.native();
-  meta.session_file = session.path().native();
+  meta.cwd = pi::fs::to_utf8(dir.path);
+  meta.session_file = pi::fs::to_utf8(session.path());
   meta.session_id = session.header().id;
   meta.provider = "fake";
   meta.model = "fake-model";
@@ -566,8 +567,8 @@ void test_extension_ui_bridge() {
   pi::agent::AgentLoop loop(provider, session, tools, options);
 
   pi::rpc::Meta meta;
-  meta.cwd = dir.path.native();
-  meta.session_file = session.path().native();
+  meta.cwd = pi::fs::to_utf8(dir.path);
+  meta.session_file = pi::fs::to_utf8(session.path());
   meta.session_id = session.header().id;
   meta.provider = "fake";
   meta.model = "fake";

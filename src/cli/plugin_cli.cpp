@@ -1,4 +1,5 @@
 #include "cli/plugin_cli.hpp"
+#include "base/fs.hpp"
 
 #include "base/base64.hpp"
 #include "base/crypto.hpp"
@@ -94,7 +95,7 @@ int run_add(int argc, char** argv) {
     clone.path = std::filesystem::temp_directory_path() /
                  ("pith-plugin-clone-" + std::to_string(std::rand()));
     const std::string command = "git clone --depth 1 " + shell_quote(raw) + " " +
-                                shell_quote(clone.path.native()) + " >/dev/null 2>&1";
+                                shell_quote(pi::fs::to_utf8(clone.path)) + " >/dev/null 2>&1";
     if (std::system(command.c_str()) != 0) {
       std::fprintf(stderr, "pith: git clone 失败: %s\n", raw.c_str());
       return 1;
@@ -114,7 +115,7 @@ int run_add(int argc, char** argv) {
       }
     }
   } else {
-    source = std::filesystem::path{raw};
+    source = pi::fs::from_utf8(raw);
     manifest_path = manifest_path_for(raw);
   }
 
@@ -128,7 +129,7 @@ int run_add(int argc, char** argv) {
   std::error_code ec;
   if (std::filesystem::exists(destination, ec) && !force) {
     std::fprintf(stderr, "pith: 插件已存在: %s（使用 --force 覆盖）\n",
-                 destination.native().c_str());
+                 pi::fs::to_utf8(destination).c_str());
     return 1;
   }
   std::filesystem::remove_all(destination, ec);
@@ -148,7 +149,7 @@ int run_add(int argc, char** argv) {
     std::fprintf(stderr, "pith: 复制插件失败: %s\n", ec.message().c_str());
     return 1;
   }
-  std::cout << "installed " << manifest->name << " -> " << destination.native() << '\n';
+  std::cout << "installed " << manifest->name << " -> " << pi::fs::to_utf8(destination) << '\n';
   return 0;
 }
 
@@ -231,8 +232,8 @@ int run_keygen(int argc, char** argv) {
   }
   std::cout << "keyId: " << key->key_id << '\n'
             << "publicKey: " << key->public_key << '\n'
-            << "keyFile: " << out.native() << "\n"
-            << "下一步: pith plugin trust " << out.native() << '\n';
+            << "keyFile: " << pi::fs::to_utf8(out) << "\n"
+            << "下一步: pith plugin trust " << pi::fs::to_utf8(out) << '\n';
   return 0;
 }
 
@@ -287,8 +288,8 @@ int run_sign(int argc, char** argv) {
     std::fprintf(stderr, "pith: %s\n", signed_result.error().message.c_str());
     return 1;
   }
-  std::cout << "signed " << manifest_path.native() << " (keyId " << key->key_id << ")\n"
-            << "下一步: pith plugin trust " << key_path.native() << '\n';
+  std::cout << "signed " << pi::fs::to_utf8(manifest_path) << " (keyId " << key->key_id << ")\n"
+            << "下一步: pith plugin trust " << pi::fs::to_utf8(key_path) << '\n';
   return 0;
 }
 
@@ -351,7 +352,7 @@ int run_trust(int argc, char** argv) {
     return 1;
   }
   std::cout << "trusted " << key_id << " -> "
-            << (config::default_agent_dir() / "plugin-keys.json").native() << '\n';
+            << pi::fs::to_utf8((config::default_agent_dir() / "plugin-keys.json")) << '\n';
   return 0;
 }
 
@@ -387,11 +388,11 @@ std::string format_plugin_list(const plugin::PluginDiscovery& discovery, bool js
                  {"version", manifest.version},
                  {"apiVersion", manifest.api_version},
                  {"command", manifest.command},
-                 {"library", manifest.library.native()},
+                 {"library", pi::fs::to_utf8(manifest.library)},
                  {"args", manifest.args},
                  {"capabilities", manifest.capabilities},
                  {"tools", std::move(tools)},
-                 {"source", manifest.source.native()}};
+                 {"source", pi::fs::to_utf8(manifest.source)}};
       if (trust != nullptr) {
         const auto check = plugin::check_signature(manifest, *trust);
         entry["signature"] = Json{{"state", plugin::to_string(check.state)},
@@ -414,7 +415,7 @@ std::string format_plugin_list(const plugin::PluginDiscovery& discovery, bool js
     for (const auto& manifest : discovery.plugins) {
       out += manifest.name + " " + manifest.version + "  api=" +
              std::to_string(manifest.api_version) + "\n";
-      out += "  source: " + manifest.source.native() + "\n";
+      out += "  source: " + pi::fs::to_utf8(manifest.source) + "\n";
       if (trust != nullptr) {
         const auto check = plugin::check_signature(manifest, *trust);
         out += "  signature: ";
@@ -428,7 +429,7 @@ std::string format_plugin_list(const plugin::PluginDiscovery& discovery, bool js
         out += "  command: " + manifest.command + "\n";
       }
       if (!manifest.library.empty()) {
-        out += "  library: " + manifest.library.native() + "\n";
+        out += "  library: " + pi::fs::to_utf8(manifest.library) + "\n";
       }
       for (const auto& capability : manifest.capabilities) {
         out += "  capability: " + capability + "\n";
@@ -525,8 +526,8 @@ std::string format_plugin_doctor(const plugin::PluginDiscovery& discovery,
           {"name", manifest.name},
           {"version", manifest.version},
           {"native", !manifest.library.empty()},
-          {"source", manifest.source.native()},
-          {"library", manifest.library.native()},
+          {"source", pi::fs::to_utf8(manifest.source)},
+          {"library", pi::fs::to_utf8(manifest.library)},
           {"command", manifest.command},
           {"sha256", manifest.sha256},
           {"capabilities", manifest.capabilities},
@@ -560,12 +561,12 @@ std::string format_plugin_doctor(const plugin::PluginDiscovery& discovery,
     const auto check = plugin::check_signature(manifest, trust);
     out += "\n" + manifest.name + " " + manifest.version +
            (manifest.library.empty() ? " [process]" : " [native]") + "\n";
-    out += "  source: " + manifest.source.native() + "\n";
+    out += "  source: " + pi::fs::to_utf8(manifest.source) + "\n";
     if (!manifest.command.empty()) {
       out += "  command: " + manifest.command + "\n";
     }
     if (!manifest.library.empty()) {
-      out += "  library: " + manifest.library.native() + "\n";
+      out += "  library: " + pi::fs::to_utf8(manifest.library) + "\n";
     }
     if (!manifest.sha256.empty()) {
       out += "  sha256: " + manifest.sha256 + "\n";

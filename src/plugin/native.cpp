@@ -1,12 +1,9 @@
 #include "plugin/native.hpp"
+#include "base/fs.hpp"
 #include "base/json.hpp"
 
 #include "base/crypto.hpp"
-
-#include <dlfcn.h>
-
-#include <fcntl.h>
-#include <unistd.h>
+#include "platform/dynlib.hpp"
 
 #include <cerrno>
 #include <cstdio>
@@ -26,33 +23,14 @@ Result<std::filesystem::path> resolve_library_path(const PluginManifest& manifes
   std::error_code ec;
   const auto base = std::filesystem::weakly_canonical(manifest.source.parent_path(), ec);
   if (ec) {
-    return fail("无法解析插件目录: " + manifest.source.parent_path().native());
+    return fail("无法解析插件目录: " + pi::fs::to_utf8(manifest.source.parent_path()));
   }
   const auto raw = manifest.library.is_absolute() ? manifest.library : base / manifest.library;
   const auto resolved = std::filesystem::weakly_canonical(raw, ec);
   if (ec) {
-    return fail("无法解析插件库路径: " + raw.native());
+    return fail("无法解析插件库路径: " + pi::fs::to_utf8(raw));
   }
   return resolved;
-}
-
-Result<std::string> read_fd_all(int fd) {
-  std::string data;
-  char buffer[64 * 1024];
-  for (;;) {
-    const ssize_t got = ::read(fd, buffer, sizeof(buffer));
-    if (got < 0) {
-      if (errno == EINTR) {
-        continue;
-      }
-      return fail(std::string{"读取插件文件失败: "} + std::strerror(errno));
-    }
-    if (got == 0) {
-      break;
-    }
-    data.append(buffer, static_cast<std::size_t>(got));
-  }
-  return data;
 }
 
 void host_log(int level, const char* message, void* user) {
@@ -181,47 +159,37 @@ NativePlugin::load(const PluginManifest& manifest, std::vector<std::string>& war
     return fail(library_result.error().message);
   }
   const std::filesystem::path library = *library_result;
-  const int library_fd = ::open(library.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
-  if (library_fd < 0) {
-    return fail("无法打开插件文件: " + library.native() + ": " + std::strerror(errno));
-  }
+  std::string library_bytes;
   if (!manifest.sha256.empty()) {
-    const auto bytes = read_fd_all(library_fd);
-    if (!bytes) {
-      ::close(library_fd);
-      return fail(bytes.error().message);
+    std::ifstream in(library, std::ios::binary);
+    if (!in) {
+      return fail("无法读取插件文件: " + pi::fs::to_utf8(library));
     }
-    const std::string actual = crypto::sha256_hex(*bytes);
+    library_bytes.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+    if (!in.good() && !in.eof()) {
+      return fail("读取插件文件失败: " + pi::fs::to_utf8(library));
+    }
+    const std::string actual = crypto::sha256_hex(library_bytes);
     if (actual != manifest.sha256) {
-      ::close(library_fd);
-      return fail("插件文件哈希不匹配: " + library.native());
+      return fail("插件文件哈希不匹配: " + pi::fs::to_utf8(library));
     }
   }
 
-  // Linux 上直接加载已校验的 fd，彻底消除“校验后换文件”的窗口；
-  // macOS 没有 /proc，退回解析后的绝对路径。
-#if defined(__linux__)
-  const std::string load_path = "/proc/self/fd/" + std::to_string(library_fd);
-#else
-  const std::string load_path = library.native();
-#endif
-  void* handle = ::dlopen(load_path.c_str(), RTLD_NOW | RTLD_LOCAL);
-  ::close(library_fd);
-  if (handle == nullptr) {
-    return fail("加载插件失败: " + library.native() + ": " +
-                (::dlerror() == nullptr ? "unknown" : ::dlerror()));
+  auto loaded = library_bytes.empty()
+                    ? platform::DynamicLibrary::load(library)
+                    : platform::DynamicLibrary::load_verified(library, library_bytes);
+  if (!loaded) {
+    return fail(loaded.error().message);
   }
-  auto* entry = reinterpret_cast<pith_plugin_entry_fn>(
-      ::dlsym(handle, PITH_PLUGIN_ENTRY_SYMBOL));
+  auto* entry =
+      reinterpret_cast<pith_plugin_entry_fn>((*loaded)->symbol(PITH_PLUGIN_ENTRY_SYMBOL));
   if (entry == nullptr) {
-    ::dlclose(handle);
     return fail("插件缺少入口 " + std::string{PITH_PLUGIN_ENTRY_SYMBOL} + ": " +
-                library.native());
+                pi::fs::to_utf8(library));
   }
   const pith_plugin_v1* api = entry();
   if (api == nullptr || api->abi_version != PITH_PLUGIN_API_VERSION) {
-    ::dlclose(handle);
-    return fail("插件 ABI 不兼容: " + library.native());
+    return fail("插件 ABI 不兼容: " + pi::fs::to_utf8(library));
   }
   auto plugin = std::shared_ptr<NativePlugin>(new NativePlugin());
   plugin->name_ = manifest.name;
@@ -229,7 +197,7 @@ NativePlugin::load(const PluginManifest& manifest, std::vector<std::string>& war
   plugin->tool_capable_ = has_capability(manifest, "tool");
   plugin->ui_capable_ = has_capability(manifest, "ui");
   plugin->event_capable_ = has_capability(manifest, "event");
-  plugin->handle_ = handle;
+  plugin->library_ = std::move(*loaded);
   plugin->api_ = api;
 
   pith_host_api_v1 host{};
@@ -241,13 +209,13 @@ NativePlugin::load(const PluginManifest& manifest, std::vector<std::string>& war
   plugin->host_ = host;
 
   if (api->create == nullptr) {
-    warnings.push_back("插件 " + library.native() + " 缺少 create");
+    warnings.push_back("插件 " + pi::fs::to_utf8(library) + " 缺少 create");
     return fail("插件缺少 create");
   }
   plugin->instance_ = api->create(&plugin->host_);
   if (plugin->instance_ == nullptr) {
-    ::dlclose(handle);
-    return fail("插件 create 返回空: " + library.native());
+    plugin->library_.reset();
+    return fail("插件 create 返回空: " + pi::fs::to_utf8(library));
   }
   return plugin;
 }
@@ -291,10 +259,7 @@ void NativePlugin::destroy() {
   }
   instance_ = nullptr;
   tools_.clear();
-  if (handle_ != nullptr) {
-    ::dlclose(handle_);
-    handle_ = nullptr;
-  }
+  library_.reset();
 }
 
 } // namespace pi::plugin

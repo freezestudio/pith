@@ -55,6 +55,8 @@ struct PluginManifest {
   // workspace 沙箱根；由 Manager::start 注入，不写入清单。
   std::filesystem::path sandbox_root;
   std::vector<std::string> args;
+  // AppContainer 沙箱额外只读/可执行路径（相对清单目录解析）。
+  std::vector<std::filesystem::path> read_paths;
   std::vector<std::string> capabilities;
   // 事件订阅（支持 * 通配）；空表示全部事件。
   std::vector<std::string> events;

@@ -1,14 +1,11 @@
 #include "tool/bash.hpp"
+#include "base/fs.hpp"
 
+#include "platform/child_process.hpp"
+#include "platform/sandbox.hpp"
 #include "platform/process.hpp"
 #include "tool/fs.hpp"
 #include "tool_api/sandbox.hpp"
-
-#include <fcntl.h>
-#include <poll.h>
-#include <signal.h>
-#include <sys/wait.h>
-#include <unistd.h>
 
 #include <algorithm>
 #include <cerrno>
@@ -78,9 +75,18 @@ std::string append_status(std::string text, const std::string& status) {
 } // namespace
 
 std::string_view BashTool::description() const noexcept {
-  return "Execute a bash command in the current working directory. Returns stdout and stderr. "
-         "Output is truncated to last 2000 lines or 50KB (whichever is hit first). If truncated, "
-         "full output is saved to a temp file. Optionally provide a timeout in seconds.";
+  static const std::string text = [] {
+    const pi::platform::ShellConfig shell = pi::platform::default_shell();
+    const std::string prefix =
+        shell.display_name == "bash"
+            ? "Execute a bash command"
+            : "Execute a " + shell.display_name + " command";
+    return prefix +
+           " in the current working directory. Returns stdout and stderr. "
+           "Output is truncated to last 2000 lines or 50KB (whichever is hit first). If truncated, "
+           "full output is saved to a temp file. Optionally provide a timeout in seconds.";
+  }();
+  return text;
 }
 
 agent::Json BashTool::parameters() const {
@@ -149,57 +155,50 @@ agent::ToolResult BashTool::execute_with_updates(const agent::Json& arguments,
   const std::string profile =
       sandboxed ? tool::sandbox_exec_profile(context.sandbox) : std::string{};
 
-  int pipe_fds[2];
-  if (::pipe(pipe_fds) != 0) {
-    return agent::ToolResult{"创建管道失败", true, agent::Json::object()};
-  }
+  const std::filesystem::path working_dir =
+      context.cwd.empty() ? std::filesystem::current_path() : context.cwd;
 
-  const std::string cwd =
-      context.cwd.empty() ? std::filesystem::current_path().native() : context.cwd.native();
-
-  const pid_t pid = ::fork();
-  if (pid < 0) {
-    ::close(pipe_fds[0]);
-    ::close(pipe_fds[1]);
-    return agent::ToolResult{"fork 失败", true, agent::Json::object()};
-  }
-
-  if (pid == 0) {
-    // 子进程：独立进程组，便于超时整组杀掉。
-    ::setsid();
-    if (::chdir(cwd.c_str()) != 0) {
-      _exit(126);
+  pi::platform::SpawnOptions spawn;
+  if (sandboxed && backend == "sandbox-exec") {
+    // macOS 必须在 exec 前用 sandbox-exec 包装目标进程。
+    spawn.program = "/usr/bin/sandbox-exec";
+    spawn.args = {"-p", profile, "/bin/bash", "-c", command};
+  } else if (sandboxed && backend == "appcontainer") {
+    // Windows AppContainer：使用 System32 的 shell（AppData 下的 pwsh 不可读）。
+    const pi::platform::ShellConfig shell = pi::platform::sandbox_shell();
+    spawn.program = shell.program;
+    spawn.args = shell.args;
+    // AppContainer 会把 TMP/TEMP 重置到它自己的 AC\Temp；该目录同样在
+    // 容器内可写，不会落到用户普通临时目录。TMPDIR 仍指向工作区。
+    spawn.args.push_back(command);
+    spawn.cwd = working_dir;
+    spawn.merge_stderr = true;
+    spawn.sandbox_root = context.sandbox.root;
+    spawn.read_roots = pi::platform::sandbox_read_paths();
+    const std::string sandbox_path = pi::platform::sandbox_path_env(spawn.read_roots);
+    if (!sandbox_path.empty()) {
+      spawn.env.push_back({"PATH", sandbox_path});
     }
-    ::dup2(pipe_fds[1], STDOUT_FILENO);
-    ::dup2(pipe_fds[1], STDERR_FILENO);
-    ::close(pipe_fds[0]);
-    ::close(pipe_fds[1]);
-    pi::platform::close_inherited_fds();
-    if (sandboxed && !sandbox_temp.empty()) {
-      const std::string tmp = sandbox_temp.native();
-      ::setenv("TMPDIR", tmp.c_str(), 1);
-      ::setenv("TMP", tmp.c_str(), 1);
-      ::setenv("TEMP", tmp.c_str(), 1);
-    }
-    if (sandboxed && backend == "sandbox-exec") {
-      ::execl("/usr/bin/sandbox-exec", "sandbox-exec", "-p", profile.c_str(), "/bin/bash", "-c",
-              command.c_str(), static_cast<char*>(nullptr));
-      _exit(126);
-    }
+  } else {
+    spawn = pi::platform::shell_spawn_options(command, working_dir, true);
     if (sandboxed) {
-      auto sandbox_result = tool::apply_bash_sandbox(context.sandbox);
-      if (!sandbox_result) {
-        const std::string message = "sandbox: " + sandbox_result.error().message + "\n";
-        const ssize_t ignored = ::write(STDERR_FILENO, message.data(), message.size());
-        (void)ignored;
-        _exit(126);
-      }
+      const tool::SandboxConfig sandbox_config = context.sandbox;
+      spawn.pre_exec = [sandbox_config] { return tool::apply_bash_sandbox(sandbox_config); };
     }
-    ::execl("/bin/bash", "bash", "-c", command.c_str(), static_cast<char*>(nullptr));
-    _exit(127);
+  }
+  if (sandboxed && !sandbox_temp.empty()) {
+    const std::string tmp = pi::fs::to_utf8(sandbox_temp);
+    spawn.env.push_back({"TMPDIR", tmp});
+    spawn.env.push_back({"TMP", tmp});
+    spawn.env.push_back({"TEMP", tmp});
   }
 
-  ::close(pipe_fds[1]);
+  auto spawned = pi::platform::ChildProcess::spawn(spawn);
+  if (!spawned) {
+    return agent::ToolResult{"无法启动命令: " + spawned.error().message, true,
+                             agent::Json::object()};
+  }
+  std::unique_ptr<pi::platform::ChildProcess> process = std::move(*spawned);
 
   const auto log_path = make_log_path();
   errno = 0;
@@ -207,7 +206,7 @@ agent::ToolResult BashTool::execute_with_updates(const agent::Json& arguments,
   const bool log_ok = static_cast<bool>(log);
   std::string log_error;
   if (!log_ok) {
-    log_error = "无法创建完整输出文件 " + log_path.native();
+    log_error = "无法创建完整输出文件 " + pi::fs::to_utf8(log_path);
     if (errno != 0) {
       log_error += ": ";
       log_error += std::strerror(errno);
@@ -224,57 +223,39 @@ agent::ToolResult BashTool::execute_with_updates(const agent::Json& arguments,
   bool timed_out = false;
   bool aborted = false;
   bool child_exited = false;
-  int status = 0;
   auto last_data = started_at;
 
   char buffer[8192];
   while (true) {
     if (context.abort != nullptr && context.abort->load() && !aborted) {
       aborted = true;
-      ::kill(-pid, SIGKILL);
-      ::kill(pid, SIGKILL);
+      process->kill_tree();
     }
 
     if (!child_exited) {
-      const pid_t waited = ::waitpid(pid, &status, WNOHANG);
-      if (waited == pid) {
-        child_exited = true;
-      }
+      child_exited = process->try_wait().has_value();
     }
 
-    pollfd pfd{pipe_fds[0], POLLIN, 0};
-    const int ready = ::poll(&pfd, 1, 50);
-
-    if (ready > 0 && (pfd.revents & (POLLIN | POLLHUP | POLLERR)) != 0) {
-      const ssize_t n = ::read(pipe_fds[0], buffer, sizeof(buffer));
-      if (n > 0) {
-        captured.append(buffer, static_cast<std::size_t>(n));
-        if (log_ok) {
-          log.write(buffer, n);
-        }
-        if (on_update) {
-          on_update(std::string_view{buffer, static_cast<std::size_t>(n)});
-        }
-        last_data = std::chrono::steady_clock::now();
-        continue;
+    const auto chunk = process->read_some(buffer, sizeof(buffer), 50);
+    if (chunk.has_value() && *chunk > 0) {
+      captured.append(buffer, *chunk);
+      if (log_ok) {
+        log.write(buffer, static_cast<std::streamsize>(*chunk));
       }
-      if (n == 0) {
-        break; // EOF
+      if (on_update) {
+        on_update(std::string_view{buffer, *chunk});
       }
-      if (errno == EINTR) {
-        continue;
-      }
-      break;
+      last_data = std::chrono::steady_clock::now();
+      continue;
     }
-    if (ready < 0 && errno != EINTR) {
-      break;
+    if (chunk.has_value() && *chunk == 0) {
+      break; // EOF
     }
 
     const auto now = std::chrono::steady_clock::now();
     if (deadline && !timed_out && now >= *deadline) {
       timed_out = true;
-      ::kill(-pid, SIGKILL);
-      ::kill(pid, SIGKILL);
+      process->kill_tree();
     }
     // 主进程已退出且一段时间没有新数据：后台子进程可能仍持有管道。
     if (child_exited && now - last_data > std::chrono::milliseconds(200)) {
@@ -285,28 +266,24 @@ agent::ToolResult BashTool::execute_with_updates(const agent::Json& arguments,
     }
   }
 
-  ::close(pipe_fds[0]);
-  if (!child_exited) {
-    ::waitpid(pid, &status, 0);
-  }
-
   if (log_ok) {
     log.flush();
     log.close();
   }
 
-  int exit_code = -1;
-  bool has_exit_code = false;
-  if (WIFEXITED(status)) {
-    exit_code = WEXITSTATUS(status);
-    has_exit_code = true;
-  }
+  const int raw_exit_code = process->wait();
+  const int exit_code = raw_exit_code;
+  const bool has_exit_code = raw_exit_code >= 0;
 
   const auto finished_at = std::chrono::steady_clock::now();
   const double wall_seconds =
       std::chrono::duration_cast<std::chrono::milliseconds>(finished_at - started_at).count() /
       1000.0;
 
+  // Windows shell 输出 CRLF；统一成 LF，保证工具输出与 pi/golden 一致。
+  for (std::size_t pos = 0; (pos = captured.tail.find("\r\n", pos)) != std::string::npos;) {
+    captured.tail.erase(pos, 1);
+  }
   const TruncatedHead truncation = truncate_tail(captured.tail);
   const bool truncated = captured.total > kRollingBytes || truncation.truncated;
 
@@ -326,14 +303,14 @@ agent::ToolResult BashTool::execute_with_updates(const agent::Json& arguments,
                                                 : captured.tail.size() - newline - 1;
         output += "\n\n[Showing last " + format_size(truncation.output_bytes) + " of line " +
                   std::to_string(end_line) + " (line is " + format_size(last_line_bytes) +
-                  "). Full output: " + log_path.native() + "]";
+                  "). Full output: " + pi::fs::to_utf8(log_path) + "]";
       } else {
         output += "\n\n[Showing lines " + std::to_string(start_line) + "-" +
                   std::to_string(end_line) + " of " + std::to_string(total_lines);
         if (truncation.truncated_by == "bytes") {
           output += " (" + format_size(kToolOutputMaxBytes) + " limit)";
         }
-        output += ". Full output: " + log_path.native() + "]";
+        output += ". Full output: " + pi::fs::to_utf8(log_path) + "]";
       }
     } else {
       output += "\n\n[Output truncated. Full output could not be saved: " + log_error + "]";
@@ -358,9 +335,8 @@ agent::ToolResult BashTool::execute_with_updates(const agent::Json& arguments,
     output =
         append_status(std::move(output), "Command exited with code " + std::to_string(exit_code));
     is_error = true;
-  } else if (WIFSIGNALED(status)) {
-    output = append_status(std::move(output),
-                           "Command terminated by signal " + std::to_string(WTERMSIG(status)));
+  } else if (!has_exit_code) {
+    output = append_status(std::move(output), "Command terminated abnormally");
     is_error = true;
   }
 
@@ -381,7 +357,7 @@ agent::ToolResult BashTool::execute_with_updates(const agent::Json& arguments,
     summary["outputBytes"] = truncation.output_bytes;
     details["truncation"] = std::move(summary);
     if (log_ok) {
-      details["fullOutputPath"] = log_path.native();
+      details["fullOutputPath"] = pi::fs::to_utf8(log_path);
     } else {
       details["fullOutputError"] = log_error;
     }

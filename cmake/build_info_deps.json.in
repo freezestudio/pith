@@ -1,4 +1,5 @@
 {
+  "version": "@PROJECT_VERSION@",
   "compiler": "@PITH_DEPS_COMPILER@",
   "compilerVersion": "@PITH_DEPS_COMPILER_VERSION@",
   "cxxStandard": "@PITH_DEPS_CXX_STANDARD@",

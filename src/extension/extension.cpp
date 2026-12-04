@@ -1,5 +1,7 @@
 #include "extension/extension.hpp"
+#include "base/fs.hpp"
 
+#include "platform/child_process.hpp"
 #include "tool/bash.hpp"
 
 #include <algorithm>
@@ -8,6 +10,7 @@
 #include <fstream>
 #include <random>
 #include <system_error>
+#include <vector>
 
 namespace pi::extension {
 
@@ -15,26 +18,13 @@ namespace {
 
 using Json = provider::Json;
 
-std::string shell_quote(std::string_view value) {
-  std::string out = "'";
-  for (char c : value) {
-    if (c == '\'') {
-      out += "'\\''";
-    } else {
-      out.push_back(c);
-    }
-  }
-  out.push_back('\'');
-  return out;
-}
-
 std::string temp_path(std::string_view prefix) {
   static thread_local std::mt19937_64 rng{std::random_device{}()};
   static thread_local std::uniform_int_distribution<std::uint64_t> dist;
   char buffer[32];
   std::snprintf(buffer, sizeof(buffer), "%016llx", static_cast<unsigned long long>(dist(rng)));
-  return (std::filesystem::temp_directory_path() / (std::string{prefix} + buffer + ".json"))
-      .native();
+  return pi::fs::to_utf8(std::filesystem::temp_directory_path() /
+                         (std::string{prefix} + buffer + ".json"));
 }
 
 bool write_json_file(const std::string& path, const Json& value) {
@@ -66,21 +56,21 @@ std::vector<std::string> string_or_array(const Json& value) {
 void load_file(const std::filesystem::path& path, Set& set) {
   std::ifstream in(path, std::ios::binary);
   if (!in) {
-    set.warnings.push_back("扩展无法读取: " + path.native());
+    set.warnings.push_back("扩展无法读取: " + pi::fs::to_utf8(path));
     return;
   }
   Json raw;
   try {
     raw = Json::parse(in);
   } catch (const std::exception& e) {
-    set.warnings.push_back("扩展 JSON 解析失败 " + path.native() + ": " + e.what());
+    set.warnings.push_back("扩展 JSON 解析失败 " + pi::fs::to_utf8(path) + ": " + e.what());
     return;
   }
   if (!raw.is_object()) {
-    set.warnings.push_back("扩展不是 JSON 对象: " + path.native());
+    set.warnings.push_back("扩展不是 JSON 对象: " + pi::fs::to_utf8(path));
     return;
   }
-  const std::string label = raw.value("name", path.stem().native());
+  const std::string label = raw.value("name", pi::fs::to_utf8(path.stem()));
 
   if (const auto tools = raw.find("tools"); tools != raw.end() && tools->is_array()) {
     for (const auto& item : *tools) {
@@ -173,7 +163,7 @@ void load_path(const std::filesystem::path& path, Set& set) {
     load_file(path, set);
     return;
   }
-  set.warnings.push_back("扩展路径不存在: " + path.native());
+  set.warnings.push_back("扩展路径不存在: " + pi::fs::to_utf8(path));
 }
 
 class CommandTool final : public agent::Tool {
@@ -189,9 +179,8 @@ public:
     if (!write_json_file(args_file, arguments)) {
       return agent::ToolResult{"扩展工具无法写入参数文件", true, Json::object()};
     }
-    const std::string command = "env PITH_TOOL_NAME=" + shell_quote(spec_.name) +
-                                " PITH_TOOL_ARGS_FILE=" + shell_quote(args_file) + " bash -c " +
-                                shell_quote(spec_.command);
+    const std::string command = platform::shell_env_command(
+        {{"PITH_TOOL_NAME", spec_.name}, {"PITH_TOOL_ARGS_FILE", args_file}}, spec_.command);
     Json bash_args = Json{{"command", command}};
     if (spec_.timeout_seconds > 0) {
       bash_args["timeout"] = spec_.timeout_seconds;
@@ -215,9 +204,9 @@ agent::ToolResult run_hook(const std::string& command, std::string_view hook,
   if (!write_json_file(args_file, args)) {
     return agent::ToolResult{"hook 无法写入参数文件", true, Json::object()};
   }
-  std::string shell = "env PITH_HOOK=" + shell_quote(hook) +
-                      " PITH_TOOL_NAME=" + shell_quote(tool) +
-                      " PITH_TOOL_ARGS_FILE=" + shell_quote(args_file);
+  std::vector<std::pair<std::string, std::string>> env{{"PITH_HOOK", std::string{hook}},
+                                                       {"PITH_TOOL_NAME", tool},
+                                                       {"PITH_TOOL_ARGS_FILE", args_file}};
   std::string result_file;
   if (result != nullptr) {
     result_file = temp_path("pith-hook-result-");
@@ -226,9 +215,9 @@ agent::ToolResult run_hook(const std::string& command, std::string_view hook,
       std::filesystem::remove(args_file, ec);
       return agent::ToolResult{"hook 无法写入结果文件", true, Json::object()};
     }
-    shell += " PITH_TOOL_RESULT_FILE=" + shell_quote(result_file);
+    env.emplace_back("PITH_TOOL_RESULT_FILE", result_file);
   }
-  shell += " bash -c " + shell_quote(command);
+  const std::string shell = platform::shell_env_command(env, command);
 
   agent::ToolContext context;
   context.cwd = cwd;

@@ -1,4 +1,5 @@
 #include "tool/find.hpp"
+#include "base/fs.hpp"
 
 #include "tool/fs.hpp"
 #include "tool/glob.hpp"
@@ -34,7 +35,7 @@ std::string normalize_pattern(std::string_view pattern) {
 }
 
 std::string_view filename_of(std::string_view path) {
-  const auto slash = path.rfind('/');
+  const auto slash = path.find_last_of("/\\");
   return slash == std::string_view::npos ? path : path.substr(slash + 1);
 }
 
@@ -72,11 +73,11 @@ agent::ToolResult FindTool::execute(const agent::Json& arguments,
 
   std::error_code ec;
   if (!std::filesystem::exists(search_path, ec) || ec) {
-    return agent::ToolResult{"Path not found: " + search_path.native(), true,
+    return agent::ToolResult{"Path not found: " + pi::fs::to_utf8(search_path), true,
                              agent::Json::object()};
   }
   if (!std::filesystem::is_directory(search_path, ec) || ec) {
-    return agent::ToolResult{"Not a directory: " + search_path.native(), true,
+    return agent::ToolResult{"Not a directory: " + pi::fs::to_utf8(search_path), true,
                              agent::Json::object()};
   }
 
@@ -94,7 +95,7 @@ agent::ToolResult FindTool::execute(const agent::Json& arguments,
       search_path,
       [&](const std::filesystem::path& relative, bool is_directory) {
         (void)is_directory;
-        const std::string text = relative.native();
+        const std::string text = pi::fs::to_generic_utf8(relative);
         const bool matched =
             path_pattern ? matcher.matches(text) : matcher.matches(filename_of(text));
         if (!matched) {

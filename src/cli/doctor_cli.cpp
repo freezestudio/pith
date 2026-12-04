@@ -1,4 +1,5 @@
 #include "cli/doctor_cli.hpp"
+#include "base/fs.hpp"
 
 #include "base/version.hpp"
 #include "auth/auth.hpp"
@@ -8,7 +9,9 @@
 #include "mcp/client.hpp"
 #include "plugin/manifest.hpp"
 #include "plugin/signature.hpp"
+#include "platform/child_process.hpp"
 #include "provider/models.hpp"
+#include "tool_api/sandbox.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -54,8 +57,8 @@ public:
   [[nodiscard]] std::string text(const std::filesystem::path& cwd,
                                  const std::filesystem::path& agent_dir) const {
     std::string out = "pith doctor " + version_ + "\n";
-    out += "cwd: " + cwd.native() + "\n";
-    out += "agent: " + agent_dir.native() + "\n";
+    out += "cwd: " + pi::fs::to_utf8(cwd) + "\n";
+    out += "agent: " + pi::fs::to_utf8(agent_dir) + "\n";
     for (const auto& section : sections_) {
       out += "\n[" + section.name + "]\n";
       for (const auto& item : section.items) {
@@ -83,8 +86,8 @@ public:
       sections.push_back(Json{{"name", section.name}, {"items", section.items}});
     }
     return Json{{"version", version_},
-                {"cwd", cwd.native()},
-                {"agentDir", agent_dir.native()},
+                {"cwd", pi::fs::to_utf8(cwd)},
+                {"agentDir", pi::fs::to_utf8(agent_dir)},
                 {"sections", std::move(sections)},
                 {"warnings", warnings_},
                 {"errors", errors_}};
@@ -166,9 +169,9 @@ DoctorReport collect_doctor(const std::filesystem::path& cwd,
 
   report.begin("paths");
   if (std::filesystem::is_directory(agent_dir, ec)) {
-    report.info("agent 目录存在: " + agent_dir.native());
+    report.info("agent 目录存在: " + pi::fs::to_utf8(agent_dir));
   } else {
-    report.warn("agent 目录不存在（首次运行时自动创建）: " + agent_dir.native());
+    report.warn("agent 目录不存在（首次运行时自动创建）: " + pi::fs::to_utf8(agent_dir));
   }
   if (std::filesystem::is_directory(agent_dir / "sessions", ec)) {
     report.info("sessions 目录存在");
@@ -176,7 +179,7 @@ DoctorReport collect_doctor(const std::filesystem::path& cwd,
     report.warn("sessions 目录不存在（首次保存会话时创建）");
   }
   if (std::filesystem::is_directory(project_dir, ec)) {
-    report.info("项目配置目录存在: " + project_dir.native());
+    report.info("项目配置目录存在: " + pi::fs::to_utf8(project_dir));
   } else {
     report.info("项目配置目录不存在（可选）");
   }
@@ -197,6 +200,28 @@ DoctorReport collect_doctor(const std::filesystem::path& cwd,
   if (!settings.default_provider.empty()) {
     report.info("默认 provider: " + settings.default_provider);
   }
+
+  report.begin("sandbox");
+  const std::string sandbox_mode = settings.sandbox.empty() ? "off" : settings.sandbox;
+  if (sandbox_mode == "workspace") {
+    tool::SandboxConfig sandbox;
+    sandbox.workspace_only = true;
+    sandbox.root = cwd;
+    const std::string backend = tool::sandbox_backend_name(sandbox);
+    if (backend == "unavailable") {
+      report.warn("工具沙箱 workspace：当前平台没有 OS 级写沙箱（仅应用层路径约束）");
+    } else if (backend == "appcontainer") {
+      report.info("工具沙箱 workspace（appcontainer；bash 使用 cmd shell）");
+    } else {
+      report.info("工具沙箱 workspace（" + backend + "）");
+    }
+  } else {
+    report.info("工具沙箱 off（不做写入限制）");
+  }
+
+  report.begin("shell");
+  const platform::ShellConfig shell = platform::default_shell();
+  report.info("默认命令 shell: " + shell.display_name + " (" + pi::fs::to_utf8(shell.program) + ")");
 
   const bool trusted =
       context::get_project_trust(agent_dir, cwd) != context::TrustDecision::Untrusted;
@@ -356,14 +381,14 @@ std::vector<std::string> apply_doctor_fixes(const std::filesystem::path&,
       std::filesystem::permissions(agent_dir, std::filesystem::perms::owner_all,
                                    std::filesystem::perm_options::replace, ec);
       ec.clear();
-      fixes.push_back("created agent dir: " + agent_dir.native());
+      fixes.push_back("created agent dir: " + pi::fs::to_utf8(agent_dir));
     }
   }
   const auto sessions = agent_dir / "sessions";
   if (!std::filesystem::is_directory(sessions, ec)) {
     std::filesystem::create_directories(sessions, ec);
     if (!ec) {
-      fixes.push_back("created sessions dir: " + sessions.native());
+      fixes.push_back("created sessions dir: " + pi::fs::to_utf8(sessions));
     }
   }
   if (fix_trust) {
@@ -383,7 +408,7 @@ std::vector<std::string> apply_doctor_fixes(const std::filesystem::path&,
             std::chrono::duration_cast<std::chrono::seconds>(
                 std::chrono::system_clock::now().time_since_epoch())
                 .count());
-        const auto backup = trust_path.native() + ".bak-" + suffix;
+        const auto backup = pi::fs::from_utf8(pi::fs::to_utf8(trust_path) + ".bak-" + suffix);
         std::filesystem::rename(trust_path, backup, ec);
         if (!ec) {
           std::ofstream out(trust_path, std::ios::binary | std::ios::trunc);
@@ -392,7 +417,8 @@ std::vector<std::string> apply_doctor_fixes(const std::filesystem::path&,
             out << "\n";
             out.close();
             if (out.good()) {
-              fixes.push_back("rebuilt plugin trust store (backup: " + backup + ")");
+              fixes.push_back("rebuilt plugin trust store (backup: " + pi::fs::to_utf8(backup) +
+                              ")");
             }
           }
         }
@@ -408,7 +434,7 @@ std::vector<std::string> apply_doctor_fixes(const std::filesystem::path&,
       out << default_settings().dump(2) << "\n";
       out.close();
       if (out.good()) {
-        fixes.push_back("created settings template: " + settings_path.native());
+        fixes.push_back("created settings template: " + pi::fs::to_utf8(settings_path));
       }
     }
   };
@@ -417,10 +443,10 @@ std::vector<std::string> apply_doctor_fixes(const std::filesystem::path&,
         std::chrono::duration_cast<std::chrono::seconds>(
             std::chrono::system_clock::now().time_since_epoch())
             .count());
-    const auto backup = settings_path.native() + ".bak-" + suffix;
+    const auto backup = pi::fs::from_utf8(pi::fs::to_utf8(settings_path) + ".bak-" + suffix);
     std::filesystem::rename(settings_path, backup, ec);
     if (!ec) {
-      fixes.push_back("backed up invalid settings.json: " + backup);
+      fixes.push_back("backed up invalid settings.json: " + pi::fs::to_utf8(backup));
       write_default_settings();
     }
   } else if (init_settings && !settings_exists) {

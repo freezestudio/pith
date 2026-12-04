@@ -10,8 +10,6 @@
 #include "tool_api/tool.hpp"
 #include "plugin/manifest.hpp"
 
-#include <sys/types.h>
-
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -25,6 +23,10 @@
 #include <thread>
 #include <unordered_map>
 #include <vector>
+
+namespace pi::platform {
+class ChildProcess;
+}
 
 namespace pi::plugin {
 
@@ -92,9 +94,7 @@ private:
   bool write_line(const std::string& line);
 
   PluginManifest manifest_;
-  int to_child_ = -1;
-  int from_child_ = -1;
-  pid_t pid_ = -1;
+  std::unique_ptr<platform::ChildProcess> process_;
   std::thread reader_;
   std::mutex write_mutex_;
   std::mutex pending_mutex_;

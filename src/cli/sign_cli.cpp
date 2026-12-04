@@ -1,4 +1,5 @@
 #include "cli/sign_cli.hpp"
+#include "base/fs.hpp"
 
 #include "base/base64.hpp"
 #include "base/crypto.hpp"
@@ -24,7 +25,7 @@ namespace {
 Result<std::string> read_file(const std::filesystem::path& path) {
   std::ifstream in(path, std::ios::binary);
   if (!in) {
-    return fail("无法读取文件: " + path.native());
+    return fail("无法读取文件: " + pi::fs::to_utf8(path));
   }
   return std::string{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
 }
@@ -193,10 +194,10 @@ int run_sign(int argc, char** argv) {
     output += ".sig.json";
   }
   if (!write_file(output, sidecar.dump(2) + "\n")) {
-    std::fprintf(stderr, "pith: 无法写入 %s\n", output.native().c_str());
+    std::fprintf(stderr, "pith: 无法写入 %s\n", pi::fs::to_utf8(output).c_str());
     return 1;
   }
-  std::printf("signed %s -> %s (keyId %s)\n", input.native().c_str(), output.native().c_str(),
+  std::printf("signed %s -> %s (keyId %s)\n", pi::fs::to_utf8(input).c_str(), pi::fs::to_utf8(output).c_str(),
               key_id.c_str());
   return 0;
 }
@@ -390,7 +391,7 @@ int run_verify(int argc, char** argv) {
     std::fprintf(stderr, "pith: 签名校验失败\n");
     return 1;
   }
-  std::printf("verified %s (keyId %s)\n", input.native().c_str(), sig_key_id.c_str());
+  std::printf("verified %s (keyId %s)\n", pi::fs::to_utf8(input).c_str(), sig_key_id.c_str());
   return 0;
 }
 

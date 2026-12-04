@@ -1,4 +1,5 @@
 #include "context/prompt.hpp"
+#include "base/fs.hpp"
 
 #include "config/paths.hpp"
 
@@ -151,7 +152,7 @@ std::string render_project_context(const std::vector<ContextFile>& files) {
   }
   std::string body = "Project-specific instructions and guidelines:";
   for (const auto& file : files) {
-    body += "\n\n<project_instructions path=\"" + file.path.native() + "\">\n";
+    body += "\n\n<project_instructions path=\"" + pi::fs::to_utf8(file.path) + "\">\n";
     body += file.content;
     if (!file.content.empty() && file.content.back() != '\n') {
       body.push_back('\n');
@@ -173,7 +174,7 @@ std::vector<ContextFile> load_context_files(const std::filesystem::path& cwd,
     if (!file) {
       return;
     }
-    const std::string key = file->path.native();
+    const std::string key = pi::fs::to_utf8(file->path);
     if (seen.contains(key)) {
       return;
     }
@@ -283,10 +284,10 @@ Prompt build_prompt(const PromptOptions& options) {
     prompt.sections.emplace_back("skills", std::move(skills));
   }
 
-  std::string cwd = options.cwd.native();
+  std::string cwd = pi::fs::to_utf8(options.cwd);
   if (cwd.empty()) {
     std::error_code ec;
-    cwd = std::filesystem::current_path(ec).native();
+    cwd = pi::fs::to_utf8(std::filesystem::current_path(ec));
   }
   prompt.sections.emplace_back("cwd", tagged("cwd", cwd));
 

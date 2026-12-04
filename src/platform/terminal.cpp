@@ -33,8 +33,8 @@ RawMode::~RawMode() { restore(); }
 RawMode::RawMode(RawMode&&) noexcept = default;
 RawMode& RawMode::operator=(RawMode&&) noexcept = default;
 
-bool stdin_is_tty() { return ::_isatty(::_fileno(stdin)) == 1; }
-bool stdout_is_tty() { return ::_isatty(::_fileno(stdout)) == 1; }
+bool stdin_is_tty() { return ::_isatty(::_fileno(stdin)) != 0; }
+bool stdout_is_tty() { return ::_isatty(::_fileno(stdout)) != 0; }
 
 TerminalSize terminal_size() {
   TerminalSize size;

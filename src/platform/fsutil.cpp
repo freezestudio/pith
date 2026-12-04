@@ -1,5 +1,9 @@
 #include "platform/fsutil.hpp"
 
+#if defined(_MSC_VER)
+#pragma warning(disable : 4996) // _wgetenv 的只读使用
+#endif
+
 #include "base/fs.hpp"
 
 #include <algorithm>
@@ -15,6 +19,7 @@
 #include <random>
 #else
 #include <fcntl.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include <cerrno>
@@ -148,6 +153,57 @@ Result<void> atomic_write(const std::filesystem::path& target, std::string_view 
   return fail("替换目标文件失败: " + std::to_string(last_error));
 }
 
+Result<void> write_confined(const std::filesystem::path& target, std::string_view bytes,
+                            const std::filesystem::path& root) {
+  std::error_code ec;
+  std::filesystem::path root_abs = std::filesystem::weakly_canonical(root, ec);
+  if (ec) {
+    root_abs = std::filesystem::absolute(root, ec);
+    if (ec) {
+      return fail("无法解析工作区路径: " + pi::fs::to_utf8(root));
+    }
+  }
+  std::filesystem::path target_abs = std::filesystem::weakly_canonical(target, ec);
+  if (ec) {
+    target_abs = std::filesystem::absolute(target, ec);
+    if (ec) {
+      return fail("无法解析写入路径: " + pi::fs::to_utf8(target));
+    }
+  }
+
+  std::string root_text = pi::fs::to_utf8(root_abs);
+  std::string target_text = pi::fs::to_utf8(target_abs);
+  std::replace(root_text.begin(), root_text.end(), '\\', '/');
+  std::replace(target_text.begin(), target_text.end(), '\\', '/');
+  std::transform(root_text.begin(), root_text.end(), root_text.begin(), [](unsigned char c) {
+    return static_cast<char>(std::tolower(c));
+  });
+  std::transform(target_text.begin(), target_text.end(), target_text.begin(), [](unsigned char c) {
+    return static_cast<char>(std::tolower(c));
+  });
+  const bool inside =
+      target_text.size() > root_text.size() && target_text.starts_with(root_text) &&
+      (target_text[root_text.size()] == '/' || root_text.ends_with('/'));
+  if (!inside) {
+    return fail("sandbox: 路径不在工作区内: " + pi::fs::to_utf8(target));
+  }
+
+  if (target_abs.has_parent_path()) {
+    std::filesystem::create_directories(target_abs.parent_path(), ec);
+    if (ec) {
+      return fail("无法创建目录 " + pi::fs::to_utf8(target_abs.parent_path()) + ": " +
+                  ec.message());
+    }
+  }
+  return atomic_write(target_abs, bytes, 0644);
+}
+
+Result<void> restrict_permissions(const std::filesystem::path& /*target*/, unsigned /*mode*/) {
+  // Windows 没有 chmod 语义；同机其他用户是否可读由父目录 ACL 决定，P2 用 DPAPI 或
+  // 显式 ACL 收紧。
+  return {};
+}
+
 #else
 
 std::filesystem::path home_dir() {
@@ -222,6 +278,137 @@ Result<void> atomic_write(const std::filesystem::path& target, std::string_view 
   return {};
 }
 
+Result<void> write_confined(const std::filesystem::path& target, std::string_view bytes,
+                            const std::filesystem::path& root) {
+  std::error_code ec;
+  std::filesystem::path root_abs = std::filesystem::weakly_canonical(root, ec);
+  if (ec) {
+    root_abs = std::filesystem::absolute(root, ec);
+    if (ec) {
+      return fail("无法解析工作区路径: " + pi::fs::to_utf8(root));
+    }
+  }
+  std::filesystem::path target_abs = std::filesystem::weakly_canonical(target, ec);
+  if (ec) {
+    target_abs = std::filesystem::absolute(target);
+  }
+  const std::filesystem::path relative = target_abs.lexically_relative(root_abs);
+  if (relative.empty() || relative == "." || relative.is_absolute() ||
+      *relative.begin() == "..") {
+    return fail("sandbox: 路径不在工作区内: " + pi::fs::to_utf8(target));
+  }
+
+  int dir_fd = ::open(root_abs.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+  if (dir_fd < 0) {
+    return fail("无法打开工作区目录: " + pi::fs::to_utf8(root_abs) + ": " +
+                std::strerror(errno));
+  }
+
+  Result<void> outcome;
+  auto close_dir = [&] {
+    if (dir_fd >= 0) {
+      ::close(dir_fd);
+      dir_fd = -1;
+    }
+  };
+  for (auto it = relative.begin(); it != relative.end(); ++it) {
+    const std::string name = pi::fs::to_string(*it);
+    if (name.empty() || name == ".") {
+      continue;
+    }
+    if (name == "..") {
+      outcome = fail("sandbox: 路径包含 ..: " + pi::fs::to_utf8(target));
+      break;
+    }
+    const bool last = std::next(it) == relative.end();
+    if (!last) {
+      int next_fd = ::openat(dir_fd, name.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+      if (next_fd < 0 && errno == ENOENT) {
+        if (::mkdirat(dir_fd, name.c_str(), 0755) != 0 && errno != EEXIST) {
+          outcome = fail("无法创建目录 " + name + ": " + std::strerror(errno));
+          break;
+        }
+        next_fd =
+            ::openat(dir_fd, name.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+      }
+      if (next_fd < 0) {
+        outcome = fail("sandbox: 拒绝进入非目录/符号链接 " + name + ": " + std::strerror(errno));
+        break;
+      }
+      ::close(dir_fd);
+      dir_fd = next_fd;
+      continue;
+    }
+
+    int file_fd =
+        ::openat(dir_fd, name.c_str(), O_WRONLY | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0644);
+    if (file_fd < 0) {
+      outcome = fail("无法写入文件 " + pi::fs::to_utf8(target) + ": " + std::strerror(errno));
+      break;
+    }
+    if (::ftruncate(file_fd, 0) != 0) {
+      outcome = fail("无法截断文件 " + pi::fs::to_utf8(target) + ": " + std::strerror(errno));
+    } else {
+      std::size_t offset = 0;
+      while (offset < bytes.size()) {
+        const ssize_t written = ::write(file_fd, bytes.data() + offset, bytes.size() - offset);
+        if (written < 0) {
+          if (errno == EINTR) {
+            continue;
+          }
+          outcome = fail(std::string{"写入失败: "} + std::strerror(errno));
+          break;
+        }
+        offset += static_cast<std::size_t>(written);
+      }
+    }
+    if (::close(file_fd) != 0 && outcome) {
+      outcome = fail("关闭文件失败: " + pi::fs::to_utf8(target) + ": " + std::strerror(errno));
+    }
+    break;
+  }
+  close_dir();
+  return outcome;
+}
+
+Result<void> restrict_permissions(const std::filesystem::path& target, unsigned mode) {
+  if (::chmod(target.c_str(), static_cast<mode_t>(mode)) != 0) {
+    return fail("无法设置文件权限 " + pi::fs::to_utf8(target) + ": " + std::strerror(errno));
+  }
+  return {};
+}
+
 #endif
+
+bool path_is_within(const std::filesystem::path& root, const std::filesystem::path& path) {
+  if (root.empty()) {
+    return false;
+  }
+#if defined(_WIN32) || defined(__APPLE__)
+  std::string root_text = pi::fs::to_generic_utf8(root);
+  std::string path_text = pi::fs::to_generic_utf8(path);
+  std::transform(root_text.begin(), root_text.end(), root_text.begin(),
+                 [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+  std::transform(path_text.begin(), path_text.end(), path_text.begin(),
+                 [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+  while (root_text.size() > 1 && root_text.back() == '/') {
+    root_text.pop_back();
+  }
+  if (path_text == root_text) {
+    return true;
+  }
+  return path_text.size() > root_text.size() && path_text.starts_with(root_text) &&
+         path_text[root_text.size()] == '/';
+#else
+  auto root_it = root.begin();
+  auto path_it = path.begin();
+  for (; root_it != root.end(); ++root_it, ++path_it) {
+    if (path_it == path.end() || *root_it != *path_it) {
+      return false;
+    }
+  }
+  return true;
+#endif
+}
 
 } // namespace pi::platform

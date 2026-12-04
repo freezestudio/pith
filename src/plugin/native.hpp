@@ -14,6 +14,10 @@
 #include <string>
 #include <vector>
 
+namespace pi::platform {
+class DynamicLibrary;
+}
+
 namespace pi::plugin {
 
 class NativePlugin : public std::enable_shared_from_this<NativePlugin> {
@@ -46,7 +50,7 @@ private:
   NativePlugin() = default;
   struct Impl;
 
-  void* handle_ = nullptr;
+  std::unique_ptr<platform::DynamicLibrary> library_;
   const pith_plugin_v1* api_ = nullptr;
   void* instance_ = nullptr;
   pith_host_api_v1 host_{};

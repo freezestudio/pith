@@ -1,4 +1,5 @@
 #include "context/settings.hpp"
+#include "base/fs.hpp"
 
 #include "provider/types.hpp"
 
@@ -182,11 +183,11 @@ Result<void> save_setting(const std::filesystem::path& agent_dir, std::string_vi
   }
   (*current)[parts.back()] = value;
 
-  const std::filesystem::path temp = path.native() + ".tmp";
+  const std::filesystem::path temp = pi::fs::from_utf8(pi::fs::to_utf8(path) + ".tmp");
   {
     std::ofstream out(temp, std::ios::binary | std::ios::trunc);
     if (!out) {
-      return fail("无法写入 " + temp.native());
+      return fail("无法写入 " + pi::fs::to_utf8(temp));
     }
     out << root.dump(2) << '\n';
     if (!out) {
@@ -213,7 +214,7 @@ TrustDecision get_project_trust(const std::filesystem::path& agent_dir,
 
   std::filesystem::path dir = normalize_path(cwd);
   while (!dir.empty()) {
-    const std::string key = dir.native();
+    const std::string key = pi::fs::to_utf8(dir);
     const auto it = raw.find(key);
     if (it != raw.end() && it->is_boolean()) {
       return it->get<bool>() ? TrustDecision::Trusted : TrustDecision::Untrusted;
@@ -238,7 +239,7 @@ Result<void> save_project_trust(const std::filesystem::path& agent_dir,
   if (read_json_file(path, existing)) {
     raw = std::move(existing);
   }
-  raw[normalize_path(cwd).native()] = trusted;
+  raw[pi::fs::to_utf8(normalize_path(cwd))] = trusted;
 
   std::error_code ec;
   std::filesystem::create_directories(agent_dir, ec);

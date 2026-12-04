@@ -1,4 +1,5 @@
 #include "runtime/runtime.hpp"
+#include "base/fs.hpp"
 
 #include "agent/event_json.hpp"
 #include "auth/auth.hpp"
@@ -445,7 +446,7 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
       std::fprintf(stderr,
                    "pith: 检测到 pi 配置 %s；pith 默认使用 %s。"
                    "可运行 pith migrate --from-pi --apply 迁移，或使用 --compat-pi\n",
-                   pi_home.native().c_str(), runtime.agent_dir.native().c_str());
+                   pi::fs::to_utf8(pi_home).c_str(), pi::fs::to_utf8(runtime.agent_dir).c_str());
     }
   }
   const std::filesystem::path session_dir =
@@ -490,7 +491,7 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
       runtime.session_path = direct;
     } else {
       const auto resolved =
-          resolve_session_reference(session_dir, runtime.cwd, options.session_path.native());
+          resolve_session_reference(session_dir, runtime.cwd, pi::fs::to_utf8(options.session_path));
       if (!resolved) {
         std::fprintf(stderr, "pith: %s\n", resolved.error().message.c_str());
         exit_code = 1;
@@ -516,7 +517,7 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
           std::make_unique<session::Session>(session::Session::load(runtime.session_path));
     } else {
       runtime.session = std::make_unique<session::Session>(
-          session::Session::create(runtime.session_path, runtime.cwd.native(), create_session_id));
+          session::Session::create(runtime.session_path, pi::fs::to_utf8(runtime.cwd), create_session_id));
     }
   } catch (const std::exception& e) {
     std::fprintf(stderr, "pith: 打开会话失败: %s\n", e.what());
@@ -526,16 +527,20 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
 
   // 与 pi 一致：resume/打开旧会话时采用 header 里的 cwd，而不是当前目录。
   // 目录已被移动/删除时退回当前目录，避免工具路径全部失效。
-  if (const std::string session_cwd = runtime.session->header().cwd;
-      !session_cwd.empty() && std::filesystem::path{session_cwd} != runtime.cwd) {
-    std::error_code cwd_ec;
-    if (std::filesystem::is_directory(session_cwd, cwd_ec)) {
-      runtime.cwd = std::filesystem::path{session_cwd};
-      runtime.project_dir = runtime.cwd / (options.compat_pi ? ".pi" : ".pith");
-      std::fprintf(stderr, "pith: 已切换到会话目录 %s\n", runtime.cwd.c_str());
-    } else {
-      std::fprintf(stderr, "pith: 会话目录不存在（%s），继续使用当前目录 %s\n",
-                   session_cwd.c_str(), runtime.cwd.c_str());
+  if (const std::string session_cwd = runtime.session->header().cwd; !session_cwd.empty()) {
+    const std::filesystem::path session_cwd_path = pi::fs::from_utf8(session_cwd);
+    if (session_cwd_path != runtime.cwd) {
+      std::error_code cwd_ec;
+      if (std::filesystem::is_directory(session_cwd_path, cwd_ec)) {
+        runtime.cwd = session_cwd_path;
+        runtime.project_dir = runtime.cwd / (options.compat_pi ? ".pi" : ".pith");
+        const std::string cwd_text = pi::fs::to_utf8(runtime.cwd);
+        std::fprintf(stderr, "pith: 已切换到会话目录 %s\n", cwd_text.c_str());
+      } else {
+        const std::string cwd_text = pi::fs::to_utf8(runtime.cwd);
+        std::fprintf(stderr, "pith: 会话目录不存在（%s），继续使用当前目录 %s\n",
+                     session_cwd.c_str(), cwd_text.c_str());
+      }
     }
   }
 
@@ -888,11 +893,11 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
   // 插件资源发现必须早于 system prompt 构建，否则新 skills 不会进入 prompt。
   if (runtime.plugins) {
     runtime.plugins->notify(
-        "session_start", provider::Json{{"session", runtime.session_path.native()},
-                                        {"cwd", runtime.cwd.native()}});
+        "session_start", provider::Json{{"session", pi::fs::to_utf8(runtime.session_path)},
+                                        {"cwd", pi::fs::to_utf8(runtime.cwd)}});
     if (runtime.plugins->has_event_subscribers("resources_discover")) {
       const provider::Json discovered = runtime.plugins->discover_resources(
-          provider::Json{{"cwd", runtime.cwd.native()}, {"reason", "startup"}});
+          provider::Json{{"cwd", pi::fs::to_utf8(runtime.cwd)}, {"reason", "startup"}});
       const auto collect = [](const provider::Json& value, std::vector<std::string>& out) {
         if (!value.is_array()) {
           return;
@@ -932,7 +937,7 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
   prompt_options.tools = context::tool_infos(tool_specs);
   for (const auto& skill : runtime.resources.skills) {
     prompt_options.skills.push_back(
-        context::SkillPromptInfo{skill.name, skill.description, skill.file_path.native()});
+        context::SkillPromptInfo{skill.name, skill.description, pi::fs::to_utf8(skill.file_path)});
   }
 
   const context::Prompt prompt = context::build_prompt(prompt_options);
@@ -1288,8 +1293,8 @@ Runtime::~Runtime() {
       std::fprintf(stderr, "pith: 插件事件丢弃 %llu 条（慢插件或流事件预算）\n",
                    static_cast<unsigned long long>(dropped));
     }
-    plugins->notify("session_shutdown", provider::Json{{"session", session_path.native()},
-                                                       {"cwd", cwd.native()}});
+    plugins->notify("session_shutdown", provider::Json{{"session", pi::fs::to_utf8(session_path)},
+                                                       {"cwd", pi::fs::to_utf8(cwd)}});
   }
   if (cleanup_session) {
     session.reset();

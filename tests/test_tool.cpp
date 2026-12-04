@@ -1,4 +1,6 @@
 #include "agent/loop.hpp"
+#include "platform/process.hpp"
+#include "base/fs.hpp"
 #include "tool_api/tool.hpp"
 #include "provider/openai.hpp"
 #include "session/store.hpp"
@@ -25,7 +27,6 @@
 #include <string>
 #include <string_view>
 #include <utility>
-#include <unistd.h>
 
 namespace {
 
@@ -347,7 +348,7 @@ void test_sandbox_policy() {
   result = write.execute(Json{{"path", "nested/deep/file.txt"}, {"content", "nested\n"}}, ctx);
   check(!result.is_error && read_file(root / "nested" / "deep" / "file.txt") == "nested\n",
         "sandbox: 沙箱内嵌套目录写入");
-  result = write.execute(Json{{"path", outside.native()}, {"content", "bad\n"}}, ctx);
+  result = write.execute(Json{{"path", pi::fs::to_utf8(outside)}, {"content", "bad\n"}}, ctx);
   check(result.is_error && result.text.find("不在工作区沙箱内") != std::string::npos,
         "sandbox: 工作区外写入拒绝");
   check(!std::filesystem::exists(outside), "sandbox: 外部文件未创建");
@@ -373,7 +374,7 @@ void test_sandbox_policy() {
   check(!result.is_error && read_file(root / "edit.txt") == "new\n", "sandbox: 编辑工作区内文件");
 
   pi::tool::ReadTool read;
-  const auto read_outside = read.execute(Json{{"path", outside.native()}}, ctx);
+  const auto read_outside = read.execute(Json{{"path", pi::fs::to_utf8(outside)}}, ctx);
   check(read_outside.is_error, "sandbox: 外部文件不存在");
 
   check(pi::tool::sandbox_backend_name(sandbox) != "none", "sandbox: backend 名称");
@@ -383,7 +384,7 @@ void test_sandbox_policy() {
 }
 
 void test_bash_sandbox() {
-#if defined(__APPLE__)
+#if defined(__APPLE__) || defined(_WIN32)
   TempDir dir;
   const auto root = dir.path / "ws";
   std::filesystem::create_directories(root);
@@ -398,22 +399,35 @@ void test_bash_sandbox() {
   auto ctx = context_for(root);
   ctx.sandbox = sandbox;
   pi::tool::BashTool bash;
-  const std::string command = "echo inside > inside.txt; echo outside > " + outside.native() +
+#if defined(_WIN32)
+  const std::string command =
+      "echo inside>inside.txt & echo outside>" + pi::fs::to_utf8(outside) +
+      " & set TMPDIR & exit /b 1";
+  const auto result = bash.execute(Json{{"command", command}}, ctx);
+  check(result.is_error && !std::filesystem::exists(outside), "bash sandbox: 外部写入被拒绝");
+  check(read_file(root / "inside.txt").find("inside") != std::string::npos,
+        "bash sandbox: 工作区内写入成功");
+  check(result.text.find("TMPDIR=" + pi::fs::to_utf8(std::filesystem::canonical(root / ".pith-tmp"))) !=
+            std::string::npos,
+        "bash sandbox: TMPDIR 指向工作区");
+#else
+  const std::string command = "echo inside > inside.txt; echo outside > " + pi::fs::to_utf8(outside) +
                               "; printf 'TMP=%s' \"$TMPDIR\"";
   const auto result = bash.execute(Json{{"command", command}}, ctx);
   check(result.text.find("Operation not permitted") != std::string::npos,
         "bash sandbox: 外部写入被拒绝");
   check(read_file(root / "inside.txt") == "inside\n", "bash sandbox: 工作区内写入成功");
   check(!std::filesystem::exists(outside), "bash sandbox: 外部文件未创建");
-  check(result.text.find("TMP=" + std::filesystem::canonical(root / ".pith-tmp").native()) !=
+  check(result.text.find("TMP=" + pi::fs::to_utf8(std::filesystem::canonical(root / ".pith-tmp"))) !=
             std::string::npos,
         "bash sandbox: TMPDIR 指向工作区");
+#endif
 
   // off 模式不受影响。
   pi::tool::BashTool plain;
   auto plain_ctx = context_for(root);
   plain_ctx.sandbox = pi::tool::SandboxConfig{};
-  const auto free = plain.execute(Json{{"command", "echo free > " + outside.native()}}, plain_ctx);
+  const auto free = plain.execute(Json{{"command", "echo free > " + pi::fs::to_utf8(outside)}}, plain_ctx);
   check(!free.is_error && std::filesystem::exists(outside), "bash sandbox: off 模式不限制");
 #else
   (void)0;
@@ -481,7 +495,7 @@ void test_bash() {
   check(!result.is_error && result.text == "(no output)", "bash: 空输出");
 
   result = bash.execute(Json::parse(R"({"command":"pwd"})"), ctx);
-  check(result.text == std::filesystem::canonical(dir.path).native() + "\n", "bash: cwd");
+  check(result.text == pi::fs::to_utf8(std::filesystem::canonical(dir.path)) + "\n", "bash: cwd");
 
   result = bash.execute(Json::parse(R"({"command":"echo out; echo err >&2"})"), ctx);
   check(result.text.find("out") != std::string::npos &&
@@ -527,12 +541,12 @@ void test_bash_full_output_error() {
 
   const char* saved_tmp = std::getenv("TMPDIR");
   const std::string saved_tmp_text = saved_tmp != nullptr ? saved_tmp : "";
-  setenv("TMPDIR", blocked.c_str(), 1);
+  pi::platform::set_env("TMPDIR", blocked.c_str());
   const auto result = bash.execute(Json::parse(R"({"command":"seq 1 3000"})"), ctx);
   if (saved_tmp != nullptr) {
-    setenv("TMPDIR", saved_tmp_text.c_str(), 1);
+    pi::platform::set_env("TMPDIR", saved_tmp_text.c_str());
   } else {
-    unsetenv("TMPDIR");
+    pi::platform::unset_env("TMPDIR");
   }
   std::filesystem::permissions(blocked, std::filesystem::perms::owner_all,
                                std::filesystem::perm_options::replace);
@@ -936,7 +950,7 @@ void test_live_agent() {
   TempDir dir;
   write_file(dir.path / "a.txt", "foo\n");
 
-  auto session = pi::session::Session::create(dir.path / "tool-live.jsonl", dir.path.native());
+  auto session = pi::session::Session::create(dir.path / "tool-live.jsonl", pi::fs::to_utf8(dir.path));
   ToolRegistry registry;
   pi::tool::register_builtin_tools(registry);
 
@@ -964,6 +978,48 @@ void test_live_agent() {
 
 } // namespace
 
+#if defined(_WIN32)
+void test_bash_windows() {
+  TempDir dir;
+  pi::tool::BashTool bash;
+  const auto ctx = context_for(dir.path);
+
+  auto result = bash.execute(Json::parse(R"({"command":"Write-Output 'hi'"})"), ctx);
+  check(!result.is_error && result.text == std::string("hi") + char(10), "bash(win): echo");
+
+  result = bash.execute(Json::parse(R"({"command":"Write-Error 'err'; exit 3"})"), ctx);
+  check(result.is_error, "bash(win): 非零退出标记错误");
+  check(result.text.find("err") != std::string::npos, "bash(win): stderr 合并");
+  check(result.details.value("exitCode", -1) == 3, "bash(win): 结构化退出码");
+
+  result = bash.execute(Json::parse(R"({"command":"$PWD.Path"})"), ctx);
+  check(result.text == pi::fs::to_utf8(std::filesystem::canonical(dir.path)) + char(10),
+        "bash(win): cwd");
+
+  const auto start = std::chrono::steady_clock::now();
+  result = bash.execute(Json::parse(R"({"command":"Start-Sleep -Seconds 10","timeout":1})"), ctx);
+  const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
+                           std::chrono::steady_clock::now() - start)
+                           .count();
+  check(result.is_error && result.text.find("timed out") != std::string::npos,
+        "bash(win): 超时");
+  check(elapsed < 5000, "bash(win): 超时及时返回");
+
+  result = bash.execute(Json::parse(R"({"command":"1..3000"})"), ctx);
+  check(!result.is_error, "bash(win): 多行成功");
+  check(result.text.starts_with(std::string("1001") + char(10)), "bash(win): 保留尾部 2000 行");
+  check(result.text.find("of 3000") != std::string::npos, "bash(win): 行数提示");
+
+  std::string streamed;
+  const auto streamed_result = bash.execute_with_updates(
+      Json::parse(R"({"command":"'stream-a'; Start-Sleep -Milliseconds 50; 'stream-b'"})"), ctx,
+      [&](std::string_view chunk) { streamed.append(chunk); });
+  check(!streamed_result.is_error && streamed_result.text.find("stream-a") != std::string::npos &&
+            streamed_result.text.find("stream-b") != std::string::npos,
+        "bash(win): 流式输出");
+}
+#endif
+
 int main() {
   test_registry();
   test_tool_exposure_and_search();
@@ -978,9 +1034,13 @@ int main() {
   test_bash_sandbox();
   test_read_limits();
   test_truncate();
+#if defined(_WIN32)
+  test_bash_windows();
+#else
   test_bash();
   test_bash_full_output_error();
   test_bash_streaming();
+#endif
   test_glob();
   test_find();
   test_find_ancestor_gitignore();

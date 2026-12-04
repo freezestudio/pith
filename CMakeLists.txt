@@ -28,7 +28,15 @@ endif()
 
 # ---- 标准：默认 C++26，可用 -DPICPP_STD=23 回退 ----
 set(PICPP_STD "26" CACHE STRING "C++ 标准（26 或 23）")
-set(CMAKE_CXX_STANDARD ${PICPP_STD})
+# CMake 还没有 CXX26 的 MSVC 方言描述（CMAKE_CXX_STANDARD_LATEST 停在 23），
+# 直接把 CXX_STANDARD 设为 26 会在 FindThreads 的 try_compile 阶段报
+# “compiler does not support CXX26”。MSVC 的 C++23 选项本身就是
+# /std:c++latest，恰好覆盖 26 的能力，因此这里按 23 描述、逻辑标准仍是 26。
+if(MSVC AND PICPP_STD STREQUAL "26")
+  set(CMAKE_CXX_STANDARD 23)
+else()
+  set(CMAKE_CXX_STANDARD ${PICPP_STD})
+endif()
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
@@ -48,6 +56,22 @@ option(PICPP_WERROR "警告视为错误" OFF)
 option(PICPP_STATIC_RUNTIME "静态链接 libstdc++/libgcc（发布产物用）" OFF)
 option(PICPP_BUILD_BENCH "构建性能基准" OFF)
 
+# MSVC 全局编译选项：不止业务模块，测试与插件 DLL 也会读中文源码。
+# /utf-8 缺失时 MSVC 按本地代码页（如 GBK）解析，中文注释可能吞掉后续
+# 代码并报出莫名的 C2059；/Zc:__cplusplus 见 cmake/PithModule.cmake。
+if(MSVC)
+  add_compile_options(/utf-8 /permissive- /Zc:__cplusplus /EHsc /bigobj)
+  # 代码里有大量 POSIX 风格的 strerror/strftime；MSVC 的 C4996 只针对 CRT
+  # “更安全”建议，不代表真实缺陷。缓冲区长度已由调用点自己控制。
+  add_compile_definitions(_CRT_SECURE_NO_WARNINGS)
+endif()
+
+if(WIN32)
+  # windows.h 的 min/max 宏会破坏 std::min/std::max（libcurl 的 schannel
+  # 头会间接拉入 windows.h）；WIN32_LEAN_AND_MEAN 去掉多余子系统头。
+  add_compile_definitions(NOMINMAX WIN32_LEAN_AND_MEAN)
+endif()
+
 # MSVC 的对应物是 /MT（MultiThreaded）；必须对全部 target 一致，否则
 # 链接时报 LNK2038 RuntimeLibrary 不匹配。变量要在创建 target 之前设置。
 if(MSVC AND PICPP_STATIC_RUNTIME)
@@ -66,7 +90,9 @@ file(READ "${CMAKE_CURRENT_SOURCE_DIR}/data/models.json" PITH_MODELS_JSON_TEXT)
 string(LENGTH "${PITH_MODELS_JSON_TEXT}" PITH_MODELS_JSON_LENGTH)
 set(PITH_MODELS_JSON_PARTS "")
 set(_models_offset 0)
-set(_models_chunk 60000)
+# MSVC 的单个字符串字面量上限是 65535 字节；JSON 转义后长度会膨胀，
+# 60000 原始字符会触发 C2026。16000 留足余量，仍远在编译器上限内。
+set(_models_chunk 16000)
 while(_models_offset LESS PITH_MODELS_JSON_LENGTH)
   string(SUBSTRING "${PITH_MODELS_JSON_TEXT}" ${_models_offset} ${_models_chunk} _models_part)
   string(REPLACE "\\" "\\\\" _models_part "${_models_part}")
@@ -121,14 +147,31 @@ target_compile_definitions(pith_base PUBLIC PITH_VERSION="${PROJECT_VERSION}")
 
 # 平台抽象层：Windows 移植时唯一允许出现系统 API 差异的模块。
 # 只依赖 pith_base（Result/Error），被下列业务模块以 PUBLIC 依赖引入。
+if(WIN32)
+  # Winsock：OAuth 回环回调；POSIX 无需额外库。
+  set(PITH_PLATFORM_SYSTEM_LIBS ws2_32 windowscodecs ole32 crypt32 userenv advapi32)
+endif()
+
 pith_add_module(pith_platform STATIC
   SOURCES
+    src/platform/appcontainer.cpp
+    src/platform/child_process.cpp
+    src/platform/clipboard.cpp
+    src/platform/dpapi.cpp
+    src/platform/dynlib.cpp
     src/platform/fsutil.cpp
+    src/platform/input.cpp
+    src/platform/net.cpp
     src/platform/process.cpp
+    src/platform/sandbox.cpp
     src/platform/terminal.cpp
   DEPS
     pith_base
   STD_PCH)
+
+if(PITH_PLATFORM_SYSTEM_LIBS)
+  target_link_libraries(pith_platform PUBLIC ${PITH_PLATFORM_SYSTEM_LIBS})
+endif()
 
 # 图片缩放（inputLimits.images.resize）：libpng + libjpeg 可选。
 # 缺失时 resize_image 返回 nullopt，构建与运行不受影响。
@@ -214,6 +257,7 @@ pith_add_module(pith_provider STATIC
     src/provider/stream_event_json.cpp
   DEPS
     pith_base
+    pith_platform
     pith_protocol
   STD_PCH)
 target_include_directories(pith_provider PRIVATE
@@ -312,6 +356,7 @@ pith_add_module(pith_extension STATIC
     src/extension/extension.cpp
   DEPS
     pith_base
+    pith_platform
     pith_protocol
     pith_tool_api
     pith_tools
@@ -416,6 +461,7 @@ pith_add_module(pith_cli STATIC
     src/cli/migrate.cpp
     src/cli/plugin_cli.cpp
     src/cli/run.cpp
+    src/cli/sandbox_cli.cpp
     src/cli/selftest.cpp
     src/cli/sign_cli.cpp
   DEPS

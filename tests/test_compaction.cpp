@@ -1,4 +1,5 @@
 #include "agent/event_json.hpp"
+#include "base/fs.hpp"
 #include "agent/loop.hpp"
 #include "context/compaction.hpp"
 #include "context/tokens.hpp"
@@ -125,7 +126,7 @@ void test_estimate() {
 
 void test_single_turn_split_compaction() {
   TempDir dir;
-  auto session = pi::session::Session::create(dir.path / "single-turn.jsonl", dir.path.native());
+  auto session = pi::session::Session::create(dir.path / "single-turn.jsonl", pi::fs::to_utf8(dir.path));
   session.append_message(user_message("一个很长的单轮任务"));
   const std::string assistant_id = session.append_message(assistant_message("已经完成一半"));
 
@@ -154,7 +155,7 @@ void test_single_turn_split_compaction() {
 
 void test_compact_session() {
   TempDir dir;
-  auto session = pi::session::Session::create(dir.path / "s.jsonl", dir.path.native());
+  auto session = pi::session::Session::create(dir.path / "s.jsonl", pi::fs::to_utf8(dir.path));
 
   std::vector<std::string> user_ids;
   for (int i = 0; i < 6; ++i) {
@@ -192,7 +193,7 @@ void test_compact_session() {
 
 void test_recompaction_with_previous_summary() {
   TempDir dir;
-  auto session = pi::session::Session::create(dir.path / "recompact.jsonl", dir.path.native());
+  auto session = pi::session::Session::create(dir.path / "recompact.jsonl", pi::fs::to_utf8(dir.path));
   for (int i = 0; i < 6; ++i) {
     session.append_message(user_message("user message " + std::to_string(i)));
     session.append_message(assistant_message("assistant reply " + std::to_string(i)));
@@ -268,7 +269,7 @@ void test_compaction_event_will_retry() {
 
 void test_auto_compaction_and_projection() {
   TempDir dir;
-  auto session = pi::session::Session::create(dir.path / "s.jsonl", dir.path.native());
+  auto session = pi::session::Session::create(dir.path / "s.jsonl", pi::fs::to_utf8(dir.path));
   for (int i = 0; i < 8; ++i) {
     session.append_message(
         user_message("前文用户消息 " + std::to_string(i) + " " + std::string(80, 'x')));
@@ -328,7 +329,7 @@ void test_auto_compaction_and_projection() {
 
 void test_length_recovery() {
   TempDir dir;
-  auto session = pi::session::Session::create(dir.path / "s.jsonl", dir.path.native());
+  auto session = pi::session::Session::create(dir.path / "s.jsonl", pi::fs::to_utf8(dir.path));
   for (int i = 0; i < 4; ++i) {
     session.append_message(
         user_message("旧消息 " + std::to_string(i) + " " + std::string(60, 'a')));
@@ -371,7 +372,7 @@ void test_length_recovery() {
 
 void test_overflow_recovery() {
   TempDir dir;
-  auto session = pi::session::Session::create(dir.path / "s.jsonl", dir.path.native());
+  auto session = pi::session::Session::create(dir.path / "s.jsonl", pi::fs::to_utf8(dir.path));
   for (int i = 0; i < 4; ++i) {
     session.append_message(
         user_message("旧消息 " + std::to_string(i) + " " + std::string(60, 'a')));
@@ -412,7 +413,7 @@ void test_overflow_recovery() {
 
 void test_fallback_compaction_guard() {
   TempDir dir;
-  auto session = pi::session::Session::create(dir.path / "fallback.jsonl", dir.path.native());
+  auto session = pi::session::Session::create(dir.path / "fallback.jsonl", pi::fs::to_utf8(dir.path));
   session.append_message(user_message("single turn"));
   session.append_message(assistant_message(std::string(40000, 'x')));
 
@@ -438,7 +439,7 @@ void test_fallback_compaction_guard() {
 
 void test_summary_request_hooks_and_tokens_after() {
   TempDir dir;
-  auto session = pi::session::Session::create(dir.path / "hooks.jsonl", dir.path.native());
+  auto session = pi::session::Session::create(dir.path / "hooks.jsonl", pi::fs::to_utf8(dir.path));
   for (int i = 0; i < 8; ++i) {
     session.append_message(user_message("用户消息 " + std::to_string(i)));
     session.append_message(assistant_message("助手回复 " + std::to_string(i)));

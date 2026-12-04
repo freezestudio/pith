@@ -1,4 +1,5 @@
 #include "tui/pickers.hpp"
+#include "base/fs.hpp"
 
 #include "tui/app_helpers.hpp"
 
@@ -33,7 +34,7 @@ void update_session_filter(SessionPicker& picker) {
       continue;
     }
     const std::string name = lower_copy(item.name);
-    const std::string path = lower_copy(item.path.native());
+    const std::string path = lower_copy(pi::fs::to_utf8(item.path));
     if (name.find(query) != std::string::npos || path.find(query) != std::string::npos) {
       picker.items.push_back(item);
     }
@@ -42,9 +43,9 @@ void update_session_filter(SessionPicker& picker) {
     std::stable_sort(picker.items.begin(), picker.items.end(),
                      [](const SessionPickerItem& a, const SessionPickerItem& b) {
                        const std::string left =
-                           lower_copy(a.name.empty() ? a.path.filename().native() : a.name);
+                           lower_copy(a.name.empty() ? pi::fs::to_utf8(a.path.filename()) : a.name);
                        const std::string right =
-                           lower_copy(b.name.empty() ? b.path.filename().native() : b.name);
+                           lower_copy(b.name.empty() ? pi::fs::to_utf8(b.path.filename()) : b.name);
                        return left < right;
                      });
   }
@@ -301,8 +302,8 @@ PickerManager::delete_selected_session(const std::filesystem::path& current_path
   if (path == current_path) {
     return fail("不能删除当前会话");
   }
-  if (session.pending_delete != path.native()) {
-    session.pending_delete = path.native();
+  if (session.pending_delete != pi::fs::to_utf8(path)) {
+    session.pending_delete = pi::fs::to_utf8(path);
     return DeleteSessionResult::NeedsConfirm;
   }
   std::error_code ec;

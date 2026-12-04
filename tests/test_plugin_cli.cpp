@@ -1,4 +1,6 @@
 #include "cli/plugin_cli.hpp"
+#include "platform/process.hpp"
+#include "base/fs.hpp"
 
 #include <cstdio>
 #include <cstdlib>
@@ -7,7 +9,6 @@
 #include <string>
 #include <vector>
 
-#include <unistd.h>
 
 namespace {
 
@@ -46,7 +47,7 @@ int main() {
         "plugin cli: 空列表");
 
   const auto root = std::filesystem::temp_directory_path() /
-                    ("pith-plugin-cli-" + std::to_string(::getpid()) + "-" +
+                    ("pith-plugin-cli-" + std::to_string(pi::platform::process_id()) + "-" +
                      std::to_string(std::rand()));
   const auto source = root / "source";
   const auto agent = root / "agent";
@@ -55,7 +56,7 @@ int main() {
     std::ofstream out(source / "pith-plugin.json", std::ios::binary);
     out << R"json({"name":"demo","version":"1.0.0","apiVersion":1,"command":"demo"})json";
   }
-  setenv("PITH_AGENT_DIR", agent.native().c_str(), 1);
+  pi::platform::set_env("PITH_AGENT_DIR", pi::fs::to_utf8(agent).c_str());
   auto run = [](std::vector<std::string> args) {
     std::vector<char*> argv;
     for (auto& arg : args) {
@@ -63,7 +64,7 @@ int main() {
     }
     return pi::cli::run_plugin_command(static_cast<int>(argv.size()), argv.data());
   };
-  check(run({"plugin", "add", source.native()}) == 0, "plugin cli: add");
+  check(run({"plugin", "add", pi::fs::to_utf8(source)}) == 0, "plugin cli: add");
   check(std::filesystem::exists(agent / "plugins" / "demo" / "pith-plugin.json"),
         "plugin cli: add 落盘");
   check(run({"plugin", "remove", "demo"}) == 0, "plugin cli: remove");
@@ -84,12 +85,12 @@ int main() {
         "plugin cli: 未签名状态");
 
   const auto key_file = root / "key.json";
-  check(run({"plugin", "keygen", "--out", key_file.native(), "--key-id", "cli-test"}) == 0,
+  check(run({"plugin", "keygen", "--out", pi::fs::to_utf8(key_file), "--key-id", "cli-test"}) == 0,
         "plugin cli: keygen");
   check(std::filesystem::exists(key_file), "plugin cli: keygen 落盘");
-  check(run({"plugin", "trust", key_file.native()}) == 0, "plugin cli: trust");
+  check(run({"plugin", "trust", pi::fs::to_utf8(key_file)}) == 0, "plugin cli: trust");
   check(std::filesystem::exists(agent / "plugin-keys.json"), "plugin cli: trust 落盘");
-  check(run({"plugin", "sign", source.native(), "--key", key_file.native()}) == 0,
+  check(run({"plugin", "sign", pi::fs::to_utf8(source), "--key", pi::fs::to_utf8(key_file)}) == 0,
         "plugin cli: sign");
 
   auto signed_manifest = pi::plugin::load_manifest(source / "pith-plugin.json");
@@ -141,17 +142,17 @@ int main() {
       out << R"json({"name":"git-demo","version":"1.0.0","apiVersion":1,"command":"demo"})json";
     }
     const std::string init =
-        "git -C " + repo.native() + " init -q && git -C " + repo.native() +
-        " config user.email t@example.com && git -C " + repo.native() +
-        " config user.name test && git -C " + repo.native() + " add . && git -C " +
-        repo.native() + " commit -qm init";
+        "git -C " + pi::fs::to_utf8(repo) + " init -q && git -C " + pi::fs::to_utf8(repo) +
+        " config user.email t@example.com && git -C " + pi::fs::to_utf8(repo) +
+        " config user.name test && git -C " + pi::fs::to_utf8(repo) + " add . && git -C " +
+        pi::fs::to_utf8(repo) + " commit -qm init";
     if (std::system(init.c_str()) == 0) {
-      check(run({"plugin", "add", "file://" + repo.native()}) == 0, "plugin cli: git add");
+      check(run({"plugin", "add", "file://" + pi::fs::to_utf8(repo)}) == 0, "plugin cli: git add");
       check(std::filesystem::exists(agent / "plugins" / "git-demo" / "pith-plugin.json"),
             "plugin cli: git add 落盘");
     }
   }
-  unsetenv("PITH_AGENT_DIR");
+  pi::platform::unset_env("PITH_AGENT_DIR");
   std::error_code ec;
   std::filesystem::remove_all(root, ec);
 

@@ -1,4 +1,6 @@
 #include "frontend/tui/app.hpp"
+#include "base/fs.hpp"
+#include "platform/process.hpp"
 #include "frontend/tui/plugin_panel.hpp"
 #include "plugin/manifest.hpp"
 #include "plugin/signature.hpp"
@@ -18,11 +20,6 @@
 #include "base/image.hpp"
 #include "base/utf8.hpp"
 
-#include <fcntl.h>
-#include <poll.h>
-#include <signal.h>
-#include <sys/wait.h>
-#include <unistd.h>
 
 #include <algorithm>
 #include <cctype>
@@ -352,7 +349,7 @@ void App::suspend() {
   terminal_.restore();
 
   // raw 模式禁用了 ISIG，Ctrl-Z 不会自动产生信号；主动停止自己。
-  ::raise(SIGTSTP);
+  pi::platform::suspend_self();
 
   auto enabled = terminal_.enable();
   if (!enabled) {
@@ -410,7 +407,7 @@ void App::delete_selected_session() {
     emit_line(paint("\u2717 " + deleted.error().message, c_error()));
   } else if (*deleted == PickerManager::DeleteSessionResult::NeedsConfirm) {
     const std::filesystem::path path{pickers_.session.pending_delete};
-    emit_line(paint("\u00b7 再按一次 Ctrl-D 删除 " + path.filename().native(), c_warning()));
+    emit_line(paint("\u00b7 再按一次 Ctrl-D 删除 " + pi::fs::to_utf8(path.filename()), c_warning()));
   } else {
     emit_line(paint("\u2713 会话已删除", c_success()));
   }
@@ -425,12 +422,12 @@ void App::apply_session_picker() {
     return;
   }
   auto allowed =
-      intercept_plugin_event("session_before_switch", provider::Json{{"path", item->path.native()}});
+      intercept_plugin_event("session_before_switch", provider::Json{{"path", pi::fs::to_utf8(item->path)}});
   if (!allowed) {
     return;
   }
   notify_plugins("session_before_switch", *allowed);
-  const std::string target_path = allowed->value("path", item->path.native());
+  const std::string target_path = allowed->value("path", pi::fs::to_utf8(item->path));
   resume_path_ = target_path;
   session_action_ = SessionAction::Resume;
   pickers_.session.active = false;

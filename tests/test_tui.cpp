@@ -1,4 +1,6 @@
 #include "tui/plugin_ui.hpp"
+#include "platform/process.hpp"
+#include "base/fs.hpp"
 #include "session/store.hpp"
 #include "tui/tool_view.hpp"
 #include "tui/transcript_model.hpp"
@@ -192,13 +194,13 @@ void test_editor_multiline() {
 
 void test_terminal_image() {
   using pi::tui::ImageProtocol;
-  setenv("TERM", "xterm-kitty", 1);
-  unsetenv("TERM_PROGRAM");
-  unsetenv("LC_TERMINAL");
-  unsetenv("PITH_INLINE_IMAGES");
+  pi::platform::set_env("TERM", "xterm-kitty");
+  pi::platform::unset_env("TERM_PROGRAM");
+  pi::platform::unset_env("LC_TERMINAL");
+  pi::platform::unset_env("PITH_INLINE_IMAGES");
   // kitty 集成会设置这些变量；不清理会让下面的 iTerm2 断言在 kitty 终端里失败。
-  unsetenv("KITTY_WINDOW_ID");
-  unsetenv("KITTY_PID");
+  pi::platform::unset_env("KITTY_WINDOW_ID");
+  pi::platform::unset_env("KITTY_PID");
   check(pi::tui::detect_image_protocol() == ImageProtocol::Kitty, "image: 检测 kitty");
   const std::string base64(5000, 'A');
   const std::string sequence =
@@ -212,18 +214,18 @@ void test_terminal_image() {
   check(place.find("a=p,i=7,p=7,c=40,r=10") != std::string::npos, "image: kitty 放置");
   check(pi::tui::kitty_delete_all_sequence() == "\x1b_Ga=d,d=A\x1b\\", "image: kitty 删除");
 
-  setenv("TERM", "xterm", 1);
-  setenv("TERM_PROGRAM", "iTerm.app", 1);
+  pi::platform::set_env("TERM", "xterm");
+  pi::platform::set_env("TERM_PROGRAM", "iTerm.app");
   check(pi::tui::detect_image_protocol() == ImageProtocol::Iterm2, "image: 检测 iTerm2");
   const std::string iterm =
       pi::tui::inline_image_sequence(ImageProtocol::Iterm2, "image/jpeg", "AAAA", 30);
   check(iterm.starts_with("\x1b]1337;File=inline=1;"), "image: iTerm2 序列");
 
-  setenv("PITH_INLINE_IMAGES", "0", 1);
+  pi::platform::set_env("PITH_INLINE_IMAGES", "0");
   check(pi::tui::detect_image_protocol() == ImageProtocol::None, "image: 可禁用");
-  unsetenv("PITH_INLINE_IMAGES");
-  unsetenv("TERM_PROGRAM");
-  setenv("TERM", "xterm", 1);
+  pi::platform::unset_env("PITH_INLINE_IMAGES");
+  pi::platform::unset_env("TERM_PROGRAM");
+  pi::platform::set_env("TERM", "xterm");
 }
 
 void test_editor_paste_markers() {
@@ -535,23 +537,23 @@ void test_clipboard() {
                     std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
   std::filesystem::create_directories(dir);
   const auto target = dir / "clip.txt";
-  const std::string command = "cat > '" + target.native() + "'";
-  setenv("PITH_CLIPBOARD_CMD", command.c_str(), 1);
+  const std::string command = "cat > '" + pi::fs::to_utf8(target) + "'";
+  pi::platform::set_env("PITH_CLIPBOARD_CMD", command.c_str());
 
   check(pi::tui::copy_to_clipboard("clip-text").has_value(), "clipboard: 写入成功");
   std::ifstream in(target, std::ios::binary);
   const std::string content{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
   check(content == "clip-text", "clipboard: 内容一致");
 
-  setenv("PITH_CLIPBOARD_CMD", "false", 1);
+  pi::platform::set_env("PITH_CLIPBOARD_CMD", "false");
   const auto copy_failed = pi::tui::copy_to_clipboard("x");
   check(!copy_failed && !copy_failed.error().message.empty(), "clipboard: 失败报错");
-  unsetenv("PITH_CLIPBOARD_CMD");
+  pi::platform::unset_env("PITH_CLIPBOARD_CMD");
 
-  setenv("PITH_CLIPBOARD_TEXT_CMD", "printf hi", 1);
+  pi::platform::set_env("PITH_CLIPBOARD_TEXT_CMD", "printf hi");
   const auto text = pi::tui::read_clipboard_text();
   check(text.has_value() && *text == "hi", "clipboard: 读取文本");
-  unsetenv("PITH_CLIPBOARD_TEXT_CMD");
+  pi::platform::unset_env("PITH_CLIPBOARD_TEXT_CMD");
 
   const auto png = dir / "one.png";
   {
@@ -559,11 +561,11 @@ void test_clipboard() {
     const char signature[] = "\x89PNG\r\n\x1a\n";
     out.write(signature, 8);
   }
-  setenv("PITH_CLIPBOARD_IMAGE_CMD", ("cat '" + png.native() + "'").c_str(), 1);
+  pi::platform::set_env("PITH_CLIPBOARD_IMAGE_CMD", ("cat '" + pi::fs::to_utf8(png) + "'").c_str());
   const auto image = pi::tui::read_clipboard_image();
   check(image.has_value() && image->mime == "image/png" && image->bytes.size() == 8,
         "clipboard: 读取图片");
-  unsetenv("PITH_CLIPBOARD_IMAGE_CMD");
+  pi::platform::unset_env("PITH_CLIPBOARD_IMAGE_CMD");
 
   std::error_code ec;
   std::filesystem::remove_all(dir, ec);
@@ -585,8 +587,8 @@ void test_external_editor() {
                                    std::filesystem::perms::owner_write,
                                std::filesystem::perm_options::add);
 
-  setenv("EDITOR", script.c_str(), 1);
-  unsetenv("VISUAL");
+  pi::platform::set_env("EDITOR", pi::fs::to_utf8(script));
+  pi::platform::unset_env("VISUAL");
   const auto text = pi::tui::edit_externally("BASE");
   check(text && *text == "line1\nline2", "editor: 读取并保留换行");
 
@@ -598,8 +600,8 @@ void test_external_editor() {
   check(!editor_failed && editor_failed.error().message.find("3") != std::string::npos,
         "editor: 非零退出码");
 
-  unsetenv("EDITOR");
-  unsetenv("VISUAL");
+  pi::platform::unset_env("EDITOR");
+  pi::platform::unset_env("VISUAL");
   const auto editor_missing = pi::tui::edit_externally("BASE");
   check(!editor_missing &&
             editor_missing.error().message.find("VISUAL") != std::string::npos,
@@ -770,22 +772,22 @@ void test_file_index() {
   fs::create_directories(dir / "src" / "agent");
   fs::create_directories(dir / ".git");
   fs::create_directories(dir / "build");
-  std::FILE* file = std::fopen((dir / "README.md").native().c_str(), "w");
+  std::FILE* file = std::fopen(pi::fs::to_utf8((dir / "README.md")).c_str(), "w");
   if (file != nullptr) {
     std::fputs("hi", file);
     std::fclose(file);
   }
-  file = std::fopen((dir / "src" / "main.cpp").native().c_str(), "w");
+  file = std::fopen(pi::fs::to_utf8((dir / "src" / "main.cpp")).c_str(), "w");
   if (file != nullptr) {
     std::fputs("int main(){}", file);
     std::fclose(file);
   }
-  file = std::fopen((dir / ".git" / "config").native().c_str(), "w");
+  file = std::fopen(pi::fs::to_utf8((dir / ".git" / "config")).c_str(), "w");
   if (file != nullptr) {
     std::fputs("x", file);
     std::fclose(file);
   }
-  file = std::fopen((dir / "build" / "out.o").native().c_str(), "w");
+  file = std::fopen(pi::fs::to_utf8((dir / "build" / "out.o")).c_str(), "w");
   if (file != nullptr) {
     std::fputs("x", file);
     std::fclose(file);
@@ -1137,10 +1139,13 @@ void test_picker_manager() {
   std::filesystem::create_directories(dir);
   const auto current = dir / "current.jsonl";
   const auto target = dir / "target.jsonl";
-  auto current_session = pi::session::Session::create(current, "/tmp");
-  auto target_session = pi::session::Session::create(target, "/tmp");
-  (void)current_session;
-  (void)target_session;
+  {
+    // Windows 上仍被 Session 打开的文件无法删除；先让其析构。
+    auto current_session = pi::session::Session::create(current, "/tmp");
+    auto target_session = pi::session::Session::create(target, "/tmp");
+    (void)current_session;
+    (void)target_session;
+  }
   manager.open_session({{current, "current"}, {target, "target"}}, current);
   manager.session.selected = 1;
   const auto first_delete = manager.delete_selected_session(current);
@@ -1278,8 +1283,10 @@ int main() {
   test_markdown();
   test_theme();
   test_keybindings();
+#if !defined(_WIN32)
   test_external_editor();
   test_clipboard();
+#endif
   test_output_format();
   test_completion();
   test_file_index();

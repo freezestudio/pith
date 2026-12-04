@@ -1,4 +1,5 @@
 #include "cli/mcp_cli.hpp"
+#include "base/fs.hpp"
 
 #include "config/paths.hpp"
 #include "mcp/client.hpp"
@@ -68,15 +69,15 @@ Result<Json> read_root(const std::filesystem::path& path) {
   }
   std::ifstream in(path, std::ios::binary);
   if (!in) {
-    return fail("无法读取 " + path.native());
+    return fail("无法读取 " + pi::fs::to_utf8(path));
   }
   try {
     out = Json::parse(in);
   } catch (const std::exception& e) {
-    return fail(path.native() + ": JSON 解析失败: " + e.what());
+    return fail(pi::fs::to_utf8(path) + ": JSON 解析失败: " + e.what());
   }
   if (!out.is_object()) {
-    return fail(path.native() + ": 根节点必须是对象");
+    return fail(pi::fs::to_utf8(path) + ": 根节点必须是对象");
   }
   if (!out.contains("mcpServers") || !out["mcpServers"].is_object()) {
     out["mcpServers"] = Json::object();
@@ -88,16 +89,16 @@ Result<void> write_root(const std::filesystem::path& path, const Json& root) {
   std::error_code ec;
   std::filesystem::create_directories(path.parent_path(), ec);
   if (ec) {
-    return fail("无法创建目录 " + path.parent_path().native() + ": " + ec.message());
+    return fail("无法创建目录 " + pi::fs::to_utf8(path.parent_path()) + ": " + ec.message());
   }
   std::ofstream out(path, std::ios::binary | std::ios::trunc);
   if (!out) {
-    return fail("无法写入 " + path.native());
+    return fail("无法写入 " + pi::fs::to_utf8(path));
   }
   out << root.dump(2) << '\n';
   out.flush();
   if (!out) {
-    return fail("写入失败: " + path.native());
+    return fail("写入失败: " + pi::fs::to_utf8(path));
   }
   std::filesystem::permissions(
       path, std::filesystem::perms::owner_read | std::filesystem::perms::owner_write,
@@ -472,7 +473,7 @@ int run_add(int argc, char** argv) {
     std::cerr << "pith: " << written.error().message << '\n';
     return 1;
   }
-  std::cout << "saved " << name << " to " << path.native() << '\n';
+  std::cout << "saved " << name << " to " << pi::fs::to_utf8(path) << '\n';
   return 0;
 }
 

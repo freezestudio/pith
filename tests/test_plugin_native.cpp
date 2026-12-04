@@ -1,4 +1,5 @@
 #include "plugin/host.hpp"
+#include "platform/process.hpp"
 
 #include "base/base64.hpp"
 #include "base/crypto.hpp"
@@ -12,7 +13,6 @@
 #include <string>
 #include <vector>
 
-#include <unistd.h>
 
 namespace {
 
@@ -29,7 +29,7 @@ struct TempDir {
   std::filesystem::path path;
   TempDir() {
     path = std::filesystem::temp_directory_path() /
-           ("pith-native-plugin-test-" + std::to_string(::getpid()) + "-" +
+           ("pith-native-plugin-test-" + std::to_string(pi::platform::process_id()) + "-" +
             std::to_string(std::rand()));
     std::filesystem::create_directories(path);
   }

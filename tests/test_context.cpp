@@ -1,4 +1,6 @@
 #include "agent/loop.hpp"
+#include "platform/process.hpp"
+#include "base/fs.hpp"
 #include "context/prompt.hpp"
 #include "context/settings.hpp"
 #include "context/transcript.hpp"
@@ -113,7 +115,7 @@ void test_prompt_build() {
   check(rendered.find("<project_context>") != std::string::npos, "prompt: 项目上下文");
   check(rendered.find("global instruction") != std::string::npos, "prompt: 全局指令");
   check(rendered.find("<cwd>") != std::string::npos, "prompt: cwd section");
-  check(rendered.find(cwd.native()) != std::string::npos, "prompt: cwd 内容");
+  check(rendered.find(pi::fs::to_utf8(cwd)) != std::string::npos, "prompt: cwd 内容");
   check(prompt.find("addendum") == nullptr, "prompt: 默认无 addendum");
 
   PromptOptions custom = options;
@@ -145,7 +147,7 @@ void test_prompt_build() {
 void test_session_entries() {
   TempDir dir;
   const auto path = dir.path / "s.jsonl";
-  auto session = pi::session::Session::create(path, dir.path.native());
+  auto session = pi::session::Session::create(path, pi::fs::to_utf8(dir.path));
 
   PromptOptions options;
   options.cwd = dir.path;
@@ -211,7 +213,7 @@ void test_session_entries() {
 
 void test_session_tool_names() {
   TempDir dir;
-  auto session = pi::session::Session::create(dir.path / "tools.jsonl", dir.path.native());
+  auto session = pi::session::Session::create(dir.path / "tools.jsonl", pi::fs::to_utf8(dir.path));
 
   PromptOptions options;
   options.cwd = dir.path;
@@ -260,7 +262,7 @@ public:
 void test_loop_skips_system_messages() {
   TempDir dir;
   const auto path = dir.path / "s.jsonl";
-  auto session = pi::session::Session::create(path, dir.path.native());
+  auto session = pi::session::Session::create(path, pi::fs::to_utf8(dir.path));
 
   Json system_message = Json::object();
   system_message["role"] = "system";
@@ -391,7 +393,8 @@ void test_settings_and_trust() {
   std::filesystem::create_directories(fake_home.path / ".agents" / "skills" / "global");
   const auto repo = fake_home.path / "repo";
   std::filesystem::create_directories(repo / ".git");
-  setenv("HOME", fake_home.path.c_str(), 1);
+  pi::platform::set_env("HOME", pi::fs::to_utf8(fake_home.path));
+  pi::platform::set_env("USERPROFILE", pi::fs::to_utf8(fake_home.path));
   check(!pi::context::project_has_local_resources(repo, repo / ".pith"),
         "trust: HOME/.agents/skills 不算项目资源");
   std::filesystem::create_directories(repo / "pkg" / ".agents" / "skills" / "local");
@@ -410,14 +413,17 @@ void test_settings_and_trust() {
   if (!symlink_ec) {
     const auto linked_repo = real_home / "repo";
     std::filesystem::create_directories(linked_repo);
-    setenv("HOME", link_home.c_str(), 1);
+    pi::platform::set_env("HOME", pi::fs::to_utf8(link_home));
+    pi::platform::set_env("USERPROFILE", pi::fs::to_utf8(link_home));
     check(!pi::context::project_has_local_resources(linked_repo, linked_repo / ".pith"),
           "trust: 符号链接 HOME 下 .agents/skills 不算项目资源");
   }
   if (saved_home != nullptr) {
-    setenv("HOME", saved_home_text.c_str(), 1);
+    pi::platform::set_env("HOME", saved_home_text.c_str());
+    pi::platform::set_env("USERPROFILE", saved_home_text.c_str());
   } else {
-    unsetenv("HOME");
+    pi::platform::unset_env("HOME");
+    pi::platform::unset_env("USERPROFILE");
   }
 }
 

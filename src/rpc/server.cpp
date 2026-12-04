@@ -1,4 +1,5 @@
 #include "rpc/server.hpp"
+#include "base/fs.hpp"
 #include "base/json.hpp"
 
 #include "agent/event_json.hpp"
@@ -750,19 +751,19 @@ void Server::cmd_export_html(const Json& command, const std::string& id) {
   if (it != command.end() && it->is_string() && !it->get<std::string>().empty()) {
     output = it->get<std::string>();
     if (output.is_relative()) {
-      output = std::filesystem::path{meta_.cwd} / output;
+      output = pi::fs::from_utf8(meta_.cwd) / output;
     }
   }
   try {
     const auto written = session::export_html(session_, output);
-    respond(id, "export_html", Json{{"path", written.native()}});
+    respond(id, "export_html", Json{{"path", pi::fs::to_utf8(written)}});
   } catch (const std::exception& e) {
     respond_error(id, "export_html", e.what());
   }
 }
 
 void Server::refresh_meta_session() {
-  meta_.session_file = session_.path().native();
+  meta_.session_file = pi::fs::to_utf8(session_.path());
   meta_.session_id = session_.header().id;
   meta_.cwd = session_.header().cwd;
 }
@@ -788,7 +789,7 @@ void Server::cmd_new_session(const std::string& id) {
   }
   const auto path = new_session_file();
   std::string blocked;
-  auto allowed = intercept_session("session_before_new", Json{{"path", path.native()}}, blocked);
+  auto allowed = intercept_session("session_before_new", Json{{"path", pi::fs::to_utf8(path)}}, blocked);
   if (!allowed) {
     respond_error(id, "new_session", blocked.empty() ? "cancelled by plugin" : blocked);
     return;
@@ -806,7 +807,7 @@ void Server::cmd_new_session(const std::string& id) {
   (void)loop_.clear_queue();
   loop_.clear_abort();
   refresh_meta_session();
-  notify_session("session_new", Json{{"path", path.native()}});
+  notify_session("session_new", Json{{"path", pi::fs::to_utf8(path)}});
   respond(id, "new_session", Json{{"cancelled", false}});
 }
 
@@ -818,8 +819,8 @@ void Server::cmd_clone(const std::string& id) {
   const auto path = new_session_file();
   std::string blocked;
   auto allowed = intercept_session("session_before_clone",
-                                   Json{{"source", session_.path().native()},
-                                        {"path", path.native()}},
+                                   Json{{"source", pi::fs::to_utf8(session_.path())},
+                                        {"path", pi::fs::to_utf8(path)}},
                                    blocked);
   if (!allowed) {
     respond_error(id, "clone", blocked.empty() ? "cancelled by plugin" : blocked);
@@ -836,7 +837,7 @@ void Server::cmd_clone(const std::string& id) {
   (void)loop_.clear_queue();
   loop_.clear_abort();
   refresh_meta_session();
-  notify_session("session_clone", Json{{"path", path.native()}});
+  notify_session("session_clone", Json{{"path", pi::fs::to_utf8(path)}});
   respond(id, "clone", Json{{"cancelled", false}});
 }
 
@@ -849,8 +850,8 @@ void Server::cmd_fork(const Json& command, const std::string& id) {
   const auto path = new_session_file();
   std::string blocked;
   auto allowed = intercept_session("session_before_fork",
-                                   Json{{"source", session_.path().native()},
-                                        {"path", path.native()},
+                                   Json{{"source", pi::fs::to_utf8(session_.path())},
+                                        {"path", pi::fs::to_utf8(path)},
                                         {"entryId", entry_id}},
                                    blocked);
   if (!allowed) {
@@ -872,7 +873,7 @@ void Server::cmd_fork(const Json& command, const std::string& id) {
   (void)loop_.clear_queue();
   loop_.clear_abort();
   refresh_meta_session();
-  notify_session("session_fork", Json{{"path", path.native()}, {"entryId", entry_id}});
+  notify_session("session_fork", Json{{"path", pi::fs::to_utf8(path)}, {"entryId", entry_id}});
   respond(id, "fork", Json{{"text", ""}, {"cancelled", false}});
 }
 
@@ -896,11 +897,11 @@ void Server::cmd_switch_session(const Json& command, const std::string& id) {
   value = allowed->value("path", value);
   std::filesystem::path path = value;
   if (path.is_relative()) {
-    path = std::filesystem::path{meta_.cwd} / path;
+    path = pi::fs::from_utf8(meta_.cwd) / path;
   }
   std::error_code ec;
   if (!std::filesystem::is_regular_file(path, ec)) {
-    respond_error(id, "switch_session", "会话文件不存在: " + path.native());
+    respond_error(id, "switch_session", "会话文件不存在: " + pi::fs::to_utf8(path));
     return;
   }
   try {
@@ -908,13 +909,13 @@ void Server::cmd_switch_session(const Json& command, const std::string& id) {
     if (const std::string target_cwd = probe.header().cwd;
         !target_cwd.empty() && target_cwd != meta_.cwd) {
       std::error_code cwd_ec;
-      if (!std::filesystem::is_directory(target_cwd, cwd_ec)) {
+      if (!std::filesystem::is_directory(pi::fs::from_utf8(target_cwd), cwd_ec)) {
         respond_error(id, "switch_session", "会话目录不存在: " + target_cwd);
         return;
       }
       // 与 pi 一致：切换会话同时切换工作目录。
       meta_.cwd = target_cwd;
-      loop_.options().cwd = std::filesystem::path{target_cwd};
+      loop_.options().cwd = pi::fs::from_utf8(target_cwd);
       if (loop_.options().sandbox.workspace_only) {
         std::error_code canonical_ec;
         loop_.options().sandbox.root =
@@ -929,7 +930,7 @@ void Server::cmd_switch_session(const Json& command, const std::string& id) {
   (void)loop_.clear_queue();
   loop_.clear_abort();
   refresh_meta_session();
-  notify_session("session_switch", Json{{"path", path.native()}});
+  notify_session("session_switch", Json{{"path", pi::fs::to_utf8(path)}});
   respond(id, "switch_session", Json{{"cancelled", false}});
 }
 
@@ -1143,7 +1144,7 @@ void Server::cmd_get_commands(const std::string& id) {
     commands.push_back(Json{{"name", template_.name},
                             {"description", template_.description},
                             {"source", "prompt"},
-                            {"sourceInfo", Json{{"path", template_.file_path.native()},
+                            {"sourceInfo", Json{{"path", pi::fs::to_utf8(template_.file_path)},
                                                 {"source", "local"},
                                                 {"scope", "user"},
                                                 {"origin", "top-level"}}}});
@@ -1152,7 +1153,7 @@ void Server::cmd_get_commands(const std::string& id) {
     commands.push_back(Json{{"name", "skill:" + skill.name},
                             {"description", skill.description},
                             {"source", "skill"},
-                            {"sourceInfo", Json{{"path", skill.file_path.native()},
+                            {"sourceInfo", Json{{"path", pi::fs::to_utf8(skill.file_path)},
                                                 {"source", "local"},
                                                 {"scope", "user"},
                                                 {"origin", "top-level"}}}});

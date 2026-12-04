@@ -1,4 +1,5 @@
 #include "tool/read.hpp"
+#include "base/fs.hpp"
 
 #include "tool/fs.hpp"
 #include "base/image.hpp"
@@ -66,7 +67,7 @@ agent::ToolResult ReadTool::execute(const agent::Json& arguments,
   }
   const std::string data = std::move(*data_result);
   if (data.find('\0') != std::string::npos) {
-    return agent::ToolResult{"文件包含二进制内容，无法以文本读取: " + path.native(), true,
+    return agent::ToolResult{"文件包含二进制内容，无法以文本读取: " + pi::fs::to_utf8(path), true,
                              agent::Json::object()};
   }
 

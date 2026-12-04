@@ -15,11 +15,6 @@
 #include "base/image.hpp"
 #include "base/utf8.hpp"
 
-#include <fcntl.h>
-#include <poll.h>
-#include <signal.h>
-#include <sys/wait.h>
-#include <unistd.h>
 
 #include <algorithm>
 #include <cctype>

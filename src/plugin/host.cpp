@@ -1,6 +1,9 @@
 #include "plugin/host.hpp"
+#include "base/fs.hpp"
 #include "base/json.hpp"
 
+#include "platform/child_process.hpp"
+#include "platform/sandbox.hpp"
 #include "platform/process.hpp"
 #include "plugin/signature.hpp"
 
@@ -13,10 +16,7 @@
 #include <csignal>
 #include <cstdio>
 #include <cstring>
-#include <fcntl.h>
-#include <poll.h>
-#include <sys/wait.h>
-#include <unistd.h>
+#include <optional>
 
 namespace pi::plugin {
 
@@ -130,89 +130,66 @@ Result<std::shared_ptr<PluginProcess>> PluginProcess::start(const PluginManifest
     }
     sandbox_temp = *temp;
   }
-  int in_pipe[2] = {-1, -1};
-  int out_pipe[2] = {-1, -1};
-  if (::pipe(in_pipe) != 0 || ::pipe(out_pipe) != 0) {
-    return fail("创建插件管道失败: " + std::string{std::strerror(errno)});
+  pi::platform::SpawnOptions options;
+  options.program = pi::fs::from_utf8(manifest.command);
+  options.args = manifest.args;
+  options.cwd = std::filesystem::current_path();
+  options.new_process_group = true;
+  options.scrub_sensitive_env = true;
+  if (!sandbox_temp.empty()) {
+    const std::string tmp = pi::fs::to_utf8(sandbox_temp);
+    options.env.push_back({"TMPDIR", tmp});
+    options.env.push_back({"TMP", tmp});
+    options.env.push_back({"TEMP", tmp});
   }
-  const pid_t pid = ::fork();
-  if (pid < 0) {
-    ::close(in_pipe[0]);
-    ::close(in_pipe[1]);
-    ::close(out_pipe[0]);
-    ::close(out_pipe[1]);
-    return fail("fork 插件失败: " + std::string{std::strerror(errno)});
-  }
-  if (pid == 0) {
-    ::dup2(in_pipe[0], STDIN_FILENO);
-    ::dup2(out_pipe[1], STDOUT_FILENO);
-    ::close(in_pipe[0]);
-    ::close(in_pipe[1]);
-    ::close(out_pipe[0]);
-    ::close(out_pipe[1]);
-    pi::platform::close_inherited_fds();
-    pi::platform::scrub_sensitive_env();
-    if (!sandbox_temp.empty()) {
-      const std::string tmp = sandbox_temp.native();
-      ::setenv("TMPDIR", tmp.c_str(), 1);
-      ::setenv("TMP", tmp.c_str(), 1);
-      ::setenv("TEMP", tmp.c_str(), 1);
-    }
-#if defined(__linux__)
-    if (sandbox.workspace_only) {
-      auto applied = tool::apply_bash_sandbox(sandbox);
-      if (!applied) {
-        const std::string message = "plugin sandbox: " + applied.error().message + "\n";
-        const ssize_t ignored = ::write(STDERR_FILENO, message.data(), message.size());
-        (void)ignored;
-        _exit(126);
+  if (sandbox.workspace_only) {
+    const std::string backend = tool::sandbox_backend_name(sandbox);
+    if (backend == "sandbox-exec") {
+      // macOS：用 sandbox-exec 包装目标命令。
+      std::vector<std::string> wrapped{"/usr/bin/sandbox-exec", "-p",
+                                       tool::sandbox_exec_profile(sandbox), manifest.command};
+      wrapped.insert(wrapped.end(), options.args.begin(), options.args.end());
+      options.args = std::move(wrapped);
+      options.program = "/usr/bin/sandbox-exec";
+    } else if (backend == "landlock") {
+      const tool::SandboxConfig sandbox_config = sandbox;
+      options.pre_exec = [sandbox_config] { return tool::apply_bash_sandbox(sandbox_config); };
+    } else if (backend == "appcontainer") {
+      options.sandbox_root = sandbox.root;
+      options.read_roots = pi::platform::sandbox_read_paths();
+      options.read_roots.push_back(manifest.source.parent_path());
+      for (const auto& read_path : manifest.read_paths) {
+        options.read_roots.push_back(read_path);
       }
-    }
-#endif
-    std::vector<std::string> args_storage;
-#if defined(__APPLE__)
-    // macOS 的 sandbox-exec 必须在 exec 前包装目标进程；apply_bash_sandbox
-    // 只适用于 Linux 的 fork 后 landlock。
-    const bool wrap_sandbox = sandbox.workspace_only;
-    if (wrap_sandbox) {
-      if (::access("/usr/bin/sandbox-exec", X_OK) != 0) {
-        const char message[] = "plugin sandbox: /usr/bin/sandbox-exec 不可用\n";
-        const ssize_t ignored = ::write(STDERR_FILENO, message, sizeof(message) - 1);
-        (void)ignored;
-        _exit(126);
+      const std::string sandbox_path = pi::platform::sandbox_path_env(options.read_roots);
+      if (!sandbox_path.empty()) {
+        options.env.push_back({"PATH", sandbox_path});
       }
-      args_storage.push_back("/usr/bin/sandbox-exec");
-      args_storage.push_back("-p");
-      args_storage.push_back(tool::sandbox_exec_profile(sandbox));
+      const std::filesystem::path command_path = pi::fs::from_utf8(manifest.command);
+      if (command_path.is_absolute() && command_path.has_parent_path()) {
+        options.read_roots.push_back(command_path);
+        options.read_roots.push_back(command_path.parent_path());
+      }
+      for (const auto& arg : manifest.args) {
+        const std::filesystem::path arg_path = pi::fs::from_utf8(arg);
+        std::error_code arg_ec;
+        if (arg_path.is_absolute() && std::filesystem::is_regular_file(arg_path, arg_ec)) {
+          options.read_roots.push_back(arg_path);
+        }
+      }
+    } else {
+      return fail("插件 " + manifest.name + " 的 workspace 沙箱在当前平台不可用");
     }
-#else
-    constexpr bool wrap_sandbox = false;
-#endif
-    args_storage.push_back(manifest.command);
-    for (const auto& arg : manifest.args) {
-      args_storage.push_back(arg);
-    }
-    std::vector<char*> argv;
-    argv.reserve(args_storage.size() + 1);
-    for (auto& arg : args_storage) {
-      argv.push_back(arg.data());
-    }
-    argv.push_back(nullptr);
-    ::execvp(wrap_sandbox ? args_storage.front().c_str() : manifest.command.c_str(), argv.data());
-    _exit(127);
   }
 
-  ::close(in_pipe[0]);
-  ::close(out_pipe[1]);
-  // 写端非阻塞：write_line 用 poll 限时，避免慢插件让 agent 线程卡在 write。
-  if (const int flags = ::fcntl(in_pipe[1], F_GETFL, 0); flags >= 0) {
-    (void)::fcntl(in_pipe[1], F_SETFL, flags | O_NONBLOCK);
+  auto spawned = pi::platform::ChildProcess::spawn(options);
+  if (!spawned) {
+    return fail("启动插件失败: " + spawned.error().message);
   }
+
   auto process = std::shared_ptr<PluginProcess>(new PluginProcess());
   process->manifest_ = manifest;
-  process->pid_ = pid;
-  process->to_child_ = in_pipe[1];
-  process->from_child_ = out_pipe[0];
+  process->process_ = std::move(*spawned);
   process->reader_ = std::thread([ptr = process.get()] { ptr->read_loop(); });
 
   auto initialized = process->request(
@@ -227,28 +204,7 @@ Result<std::shared_ptr<PluginProcess>> PluginProcess::start(const PluginManifest
 
 bool PluginProcess::write_line(const std::string& line) {
   std::lock_guard lock(write_mutex_);
-  const char* data = line.data();
-  std::size_t remaining = line.size();
-  while (remaining > 0) {
-    pollfd pfd{to_child_, POLLOUT, 0};
-    const int ready = ::poll(&pfd, 1, kWriteTimeoutMs);
-    if (ready <= 0) {
-      return false;
-    }
-    const ssize_t written = ::write(to_child_, data, remaining);
-    if (written < 0) {
-      if (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK) {
-        continue;
-      }
-      return false;
-    }
-    if (written == 0) {
-      return false;
-    }
-    data += written;
-    remaining -= static_cast<std::size_t>(written);
-  }
-  return true;
+  return process_ != nullptr && process_->write_all(line, kWriteTimeoutMs);
 }
 
 Result<Json> PluginProcess::request(std::string_view method, const Json& params, int timeout_ms,
@@ -340,15 +296,18 @@ void PluginProcess::read_loop() {
   std::string buffer;
   char chunk[4096];
   while (!stopping_.load(std::memory_order_relaxed)) {
-    const ssize_t n = ::read(from_child_, chunk, sizeof(chunk));
-    if (n <= 0) {
+    const auto n = process_ ? process_->read_some(chunk, sizeof(chunk), 200) : std::nullopt;
+    if (!n.has_value()) {
+      continue;
+    }
+    if (*n == 0) {
       break;
     }
-    buffer.append(chunk, static_cast<std::size_t>(n));
+    buffer.append(chunk, *n);
     if (buffer.size() > kMaxInputLineBytes && buffer.find('\n') == std::string::npos) {
       std::fprintf(stderr, "pith: 插件 %s 单行输出超过 %zu 字节，已终止\n",
                    manifest_.name.c_str(), kMaxInputLineBytes);
-      ::kill(pid_, SIGKILL);
+      process_->kill_tree();
       break;
     }
     std::size_t start = 0;
@@ -437,49 +396,26 @@ void PluginProcess::stop() {
     return;
   }
   notify("shutdown", Json::object());
-  if (to_child_ >= 0) {
-    ::close(to_child_);
-    to_child_ = -1;
-  }
-  if (pid_ > 0) {
-    // 先给插件时间处理 shutdown 与之前的通知（如 session_shutdown），再强制终止。
-    int status = 0;
-    bool exited = false;
-    for (int i = 0; i < 20; ++i) {
-      const pid_t reaped = ::waitpid(pid_, &status, WNOHANG);
-      if (reaped == pid_) {
-        exited = true;
-        break;
-      }
-      if (reaped < 0) {
-        break;
-      }
+  if (process_) {
+    process_->close_stdin();
+    // 先给插件时间处理 shutdown 与之前的通知，再逐级升级。
+    for (int i = 0; i < 20 && !process_->try_wait().has_value(); ++i) {
       std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
-    if (!exited) {
-      ::kill(pid_, SIGTERM);
-      // 给插件 1s 处理 SIGTERM；仍不退出则 SIGKILL，避免 stop() 永久阻塞。
-      for (int i = 0; i < 100; ++i) {
-        const pid_t reaped = ::waitpid(pid_, &status, WNOHANG);
-        if (reaped == pid_) {
-          exited = true;
-          break;
-        }
-        if (reaped < 0) {
-          break;
-        }
+    if (!process_->try_wait().has_value()) {
+      process_->terminate();
+      for (int i = 0; i < 100 && !process_->try_wait().has_value(); ++i) {
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
       }
-      if (!exited) {
-        ::kill(pid_, SIGKILL);
-        ::waitpid(pid_, &status, 0);
-      }
     }
-    pid_ = -1;
-  }
-  if (from_child_ >= 0) {
-    ::close(from_child_);
-    from_child_ = -1;
+    if (!process_->try_wait().has_value()) {
+      process_->kill_tree();
+    }
+    process_->wait();
+    if (reader_.joinable()) {
+      reader_.join();
+    }
+    process_.reset();
   }
   if (reader_.joinable()) {
     reader_.join();

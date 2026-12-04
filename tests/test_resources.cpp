@@ -1,4 +1,6 @@
 #include "context/resources.hpp"
+#include "platform/process.hpp"
+#include "base/fs.hpp"
 #include "session/store.hpp"
 
 #include <cstdio>
@@ -142,7 +144,7 @@ void test_inherit_merge() {
   bool has_fallback = false;
   for (const auto& skill : primary.skills) {
     if (skill.name == "same") {
-      same_primary = skill.file_path.native().find("pith-agent") != std::string::npos;
+      same_primary = pi::fs::to_utf8(skill.file_path).find("pith-agent") != std::string::npos;
     }
     if (skill.name == "only-fallback") {
       has_fallback = true;
@@ -229,7 +231,8 @@ void test_agent_skill_locations() {
   write_file(repo / "other" / ".agents" / "skills" / "other" / "SKILL.md",
              "---\nname: other\ndescription: Other\n---\nBody\n");
   std::filesystem::create_directories(repo / ".git");
-  setenv("HOME", home.path.c_str(), 1);
+  pi::platform::set_env("HOME", pi::fs::to_utf8(home.path));
+  pi::platform::set_env("USERPROFILE", pi::fs::to_utf8(home.path));
 
   pi::context::Resources resources;
   pi::context::load_agent_skills(resources, repo / "pkg", true);
@@ -262,9 +265,11 @@ void test_agent_skill_locations() {
         "agent skills: 未信任时不加载项目级");
 
   if (saved_home != nullptr) {
-    setenv("HOME", saved_home_text.c_str(), 1);
+    pi::platform::set_env("HOME", saved_home_text.c_str());
+    pi::platform::set_env("USERPROFILE", saved_home_text.c_str());
   } else {
-    unsetenv("HOME");
+    pi::platform::unset_env("HOME");
+    pi::platform::unset_env("USERPROFILE");
   }
 }
 
@@ -274,8 +279,8 @@ void test_explicit_paths() {
              "---\nname: extra\ndescription: Extra skill\n---\nBody\n");
   write_file(dir.path / "tpl.md", "---\ndescription: T\n---\nDo ${1:-it}.\n");
 
-  const auto resources = pi::context::load_resources({}, dir.path, {(dir.path / "extra").native()},
-                                                     {(dir.path / "tpl.md").native()}, true, true);
+  const auto resources = pi::context::load_resources({}, dir.path, {pi::fs::to_utf8((dir.path / "extra"))},
+                                                     {pi::fs::to_utf8((dir.path / "tpl.md"))}, true, true);
   check(resources.skills.size() == 1 && resources.skills[0].name == "extra",
         "resources: --skill 目录");
   check(resources.templates.size() == 1 && resources.templates[0].name == "tpl",

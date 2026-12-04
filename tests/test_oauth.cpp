@@ -3,10 +3,7 @@
 
 #include "provider/types.hpp"
 
-#include <arpa/inet.h>
-#include <netinet/in.h>
-#include <sys/socket.h>
-#include <unistd.h>
+#include "support/net.hpp"
 
 #include <atomic>
 #include <chrono>
@@ -39,16 +36,16 @@ struct HttpReply {
   std::string body;
 };
 
-std::string read_request(int client, std::string& method, std::string& path) {
+std::string read_request(pi::platform::Socket& client, std::string& method, std::string& path) {
   std::string data;
   char buffer[4096];
   std::size_t header_end = std::string::npos;
   while (true) {
-    const ssize_t n = ::read(client, buffer, sizeof(buffer));
-    if (n <= 0) {
+    const auto n = client.read_some(buffer, sizeof(buffer), 5000);
+    if (!n.has_value() || *n == 0) {
       break;
     }
-    data.append(buffer, static_cast<std::size_t>(n));
+    data.append(buffer, *n);
     header_end = data.find("\r\n\r\n");
     if (header_end != std::string::npos) {
       break;
@@ -75,11 +72,11 @@ std::string read_request(int client, std::string& method, std::string& path) {
     content_length = static_cast<std::size_t>(std::strtoul(lower.c_str() + key + 15, nullptr, 10));
   }
   while (data.size() < header_end + 4 + content_length) {
-    const ssize_t n = ::read(client, buffer, sizeof(buffer));
-    if (n <= 0) {
+    const auto n = client.read_some(buffer, sizeof(buffer), 5000);
+    if (!n.has_value() || *n == 0) {
       break;
     }
-    data.append(buffer, static_cast<std::size_t>(n));
+    data.append(buffer, *n);
   }
   return data;
 }
@@ -87,34 +84,20 @@ std::string read_request(int client, std::string& method, std::string& path) {
 class LocalHttpServer {
 public:
   explicit LocalHttpServer(std::vector<HttpReply> replies) : replies_(std::move(replies)) {
-    fd_ = ::socket(AF_INET, SOCK_STREAM, 0);
-    int one = 1;
-    ::setsockopt(fd_, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
-    sockaddr_in address{};
-    address.sin_family = AF_INET;
-    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    address.sin_port = 0;
-    if (::bind(fd_, reinterpret_cast<sockaddr*>(&address), sizeof(address)) != 0 ||
-        ::listen(fd_, 8) != 0) {
+    if (!server_.ok()) {
       return;
     }
-    socklen_t length = sizeof(address);
-    ::getsockname(fd_, reinterpret_cast<sockaddr*>(&address), &length);
-    port_ = ntohs(address.sin_port);
     thread_ = std::thread([this] { run(); });
   }
 
   ~LocalHttpServer() {
-    if (fd_ >= 0) {
-      ::shutdown(fd_, SHUT_RDWR);
-      ::close(fd_);
-    }
+    server_.close();
     if (thread_.joinable()) {
       thread_.join();
     }
   }
 
-  [[nodiscard]] int port() const { return port_; }
+  [[nodiscard]] int port() const { return server_.port(); }
 
   [[nodiscard]] std::vector<std::string> requests() const {
     std::lock_guard lock(mutex_);
@@ -124,39 +107,25 @@ public:
 private:
   void run() {
     for (const auto& reply : replies_) {
-      const int client = ::accept(fd_, nullptr, nullptr);
-      if (client < 0) {
+      auto client = server_.accept();
+      if (!client) {
         return;
       }
       std::string method;
       std::string path;
-      const std::string request = read_request(client, method, path);
+      const std::string request = read_request(*client, method, path);
       {
         std::lock_guard lock(mutex_);
-        requests_.push_back(method + " " + path + "\n" + request);
+        requests_.push_back(method + " " + path + char(10) + request);
       }
-      std::string response = "HTTP/1.1 " + std::to_string(reply.status) + " X\r\n";
-      response += "Content-Type: application/json\r\n";
-      response += "Content-Length: " + std::to_string(reply.body.size()) + "\r\n";
-      response += "Connection: close\r\n\r\n";
-      response += reply.body;
-      std::size_t sent = 0;
-      while (sent < response.size()) {
-        const ssize_t n = ::write(client, response.data() + sent, response.size() - sent);
-        if (n <= 0) {
-          break;
-        }
-        sent += static_cast<std::size_t>(n);
-      }
-      ::close(client);
+      (void)pi::test::write_http_response(*client, reply.status, reply.body, "application/json");
     }
   }
 
+  pi::test::TcpServer server_;
   std::vector<HttpReply> replies_;
   mutable std::mutex mutex_;
   std::vector<std::string> requests_;
-  int fd_ = -1;
-  int port_ = 0;
   std::thread thread_;
 };
 

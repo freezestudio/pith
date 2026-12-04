@@ -1,4 +1,5 @@
 #include "tui/completion.hpp"
+#include "base/fs.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -233,7 +234,7 @@ std::vector<std::string> build_file_index(const std::filesystem::path& cwd,
       continue;
     }
     const auto& entry = *it;
-    const std::string name = entry.path().filename().native();
+    const std::string name = pi::fs::to_utf8(entry.path().filename());
     if (skip_component(name)) {
       if (entry.is_directory(ec)) {
         it.disable_recursion_pending();
@@ -247,7 +248,7 @@ std::vector<std::string> build_file_index(const std::filesystem::path& cwd,
       std::error_code rel_ec;
       std::filesystem::path relative = std::filesystem::relative(entry.path(), cwd, rel_ec);
       if (!rel_ec) {
-        std::string path = relative.native();
+        std::string path = pi::fs::to_generic_utf8(relative);
         if (!path.empty()) {
           if (is_dir) {
             path.push_back('/');

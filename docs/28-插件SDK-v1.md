@@ -58,6 +58,7 @@ struct pith_plugin_v1 {
   "apiVersion": 1,
   "command": "demo-plugin",
   "args": ["--stdio"],
+  "readPaths": ["libs", "C:/tools/shared-runtime"],
   "capabilities": ["tool", "event", "ui"],
   "events": ["tool_call", "session_before_*", "provider_stream_event"],
   "tools": [
@@ -173,7 +174,9 @@ pith plugin list                                       # 显示 signature: valid
 - C ABI 插件加载前校验版本/ABI；声明 `sha256` 时校验库文件哈希；
 - Ed25519 签名 + 用户信任库；native 插件默认拒绝未签名；
 - `sandbox: workspace` 为进程外插件启用写路径限制（Linux landlock，
-  macOS sandbox-exec）；
+  macOS sandbox-exec，Windows AppContainer + cmd）；
+- Windows AppContainer 下 `readPaths` 用于给插件目录/命令/脚本之外的
+  native 依赖追加只读+执行授权（相对清单目录解析）；
 - workspace 模式下进程内 native 插件默认跳过（宿主无法约束），
   需要显式 `--allow-unsandboxed-native-plugins`；
 - 后续：证书链/发布者身份、WASM/WASI 沙箱。

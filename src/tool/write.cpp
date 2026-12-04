@@ -1,4 +1,5 @@
 #include "tool/write.hpp"
+#include "base/fs.hpp"
 
 #include "tool/fs.hpp"
 #include "tool_api/sandbox.hpp"
@@ -41,7 +42,7 @@ agent::ToolResult WriteTool::execute(const agent::Json& arguments,
     return agent::ToolResult{written.error().message, true, agent::Json::object()};
   }
 
-  return agent::ToolResult{"Successfully wrote to " + path.native(), false, agent::Json::object()};
+  return agent::ToolResult{"Successfully wrote to " + pi::fs::to_utf8(path), false, agent::Json::object()};
 }
 
 } // namespace pi::tool

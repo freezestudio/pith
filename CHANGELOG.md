@@ -2,6 +2,85 @@
 
 ## 未发布
 
+### Windows（MSVC）支持：S0/P0
+
+- 新增 `pith_platform` 子系统：`ChildProcess`（POSIX fork/exec/poll 与
+  Windows `CreateProcessW` + 匿名管道 + Job Object）、`DynamicLibrary`
+  （dlopen / LoadLibraryExW + 受限搜索路径）、`LoopbackListener`（Winsock /
+  BSD socket）、`WakeupPipe`/`InputWait`（TUI 事件等待）、剪贴板后端。
+- bash 工具、MCP stdio、插件宿主改为 `ChildProcess`；Windows 使用
+  `pwsh`/`powershell`/`cmd`，超时与中止走 Job Object 杀整棵进程树；
+  `SpawnOptions.env` 支持注入父进程原本不存在的变量（MCP/插件配置）。
+- extension 工具与 hooks 不再硬编码 `env ... bash -c`，改用
+  `platform::shell_env_prefix` 适配默认 shell。
+- `tool/fs` 的受限写入迁到 `platform::write_confined`；Windows 使用
+  `weakly_canonical` + 前缀校验（应用层约束，P2 再补受限令牌）。
+- 全部 338 处 `path::native()` 迁移到 `pi::fs::to_utf8/to_generic_utf8`；
+  工具输出的相对路径统一为 `/`；会话 header 的 cwd 改存 generic 路径。
+- Windows 入口改为 `wmain` + `CommandLineToArgvW`，中文用户名、中文参数与
+  中文路径已验证；`platform::set_env` 同步 Win32 与 UCRT 环境块。
+- 修正 `_isatty` 返回值判断（Windows 返回非零而非固定 1），默认 TUI 现在能
+  在 ConPTY 下正确进入；新增 `scripts/smoke_tui_windows.py`，已实测首屏渲染
+  与 Ctrl-D 退出。
+- Win32 剪贴板图片：优先读注册格式 `PNG`，否则把 `CF_DIB/CF_DIBV5` 补 BMP
+  文件头后经 WIC 解码并编码为 PNG；`test_platform` 覆盖 DIB→PNG。
+- Windows 无 SIGWINCH：TUI 改为每 250ms 比较终端尺寸并重绘；ConPTY 冒烟
+  扩展为键入、bracketed paste、缩放重绘、Ctrl-C 清空与 Ctrl-D 退出。
+- 新增 `scripts/smoke_rpc.py`：本地假 OpenAI SSE server + 真实 `pith --mode rpc`
+  进程，验证 JSONL 事件与 `get_last_assistant_text`。
+- `pith doctor` 新增 `[sandbox]`：Windows `workspace` 模式报告
+  `appcontainer`；插件 workspace 暂不支持时明确拒绝。
+- 新增 `install.ps1`：把 `pith.exe` 与运行库 DLL 安装到
+  `%LOCALAPPDATA%\pith\bin`，支持 `-Uninstall`，不擅自修改 PATH。
+- 新增 `scripts/release_windows.ps1`：打包
+  `dist/pith-<ver>-windows-x86_64.zip`（exe、DLL、PDB、README/NOTICE）
+  并生成 `.sha256`，签名可由 `pith sign` 后续完成。
+- 新增 GitHub Actions `windows-ci.yml` / `release-windows.yml` 与本地入口
+  `scripts/ci_windows.ps1`：配置、构建、CTest、selftest、RPC/TUI 冒烟全链路。
+- 原生插件加载硬化：`DynamicLibrary::load_verified` 把已校验字节写到插件
+  同目录随机临时副本（0600）后加载，卸载时删除，消除校验后替换窗口。
+- Linux 回归验证：WSL Ubuntu 26.04 + GCC 15 全量构建 30/30 CTest 通过；
+  修复 `platform/net.cpp`、`child_process.cpp` 的 `std::nullopt` 条件类型、
+  `fsutil.cpp` 缺 `sys/stat.h`、extension 环境变量在 shell 展开时机等问题。
+- 新增 `scripts/sbom_windows.ps1`：生成 CycloneDX 1.5 SBOM（含 stdexec、
+  nlohmann/json、libcurl、MSVC runtime 与 vcpkg 的 libpng/libjpeg-turbo/zlib）；
+  release zip 内含 `pith.cdx.json`，并同步输出 `dist/<name>.cdx.json`。
+- `release_windows.ps1` 支持可选 Authenticode 签名
+  （`-SignPfx/-SignPassword` 或 `-SignThumbprint`，默认 SHA256 时间戳）；
+  发布 workflow 可用 `WINDOWS_CERT_*` secrets 自动签名。
+- 新增可选 DPAPI 凭据加密：`PITH_AUTH_DPAPI=1` 时 `auth.json` 写为
+  `PITH-DPAPI-1` + base64(CryptProtectData)，读取自动解密；
+  默认仍是 pi 兼容明文。
+- 插件临时副本清理：`load_verified` 会删除 10 分钟前的
+  `.pith-load-*` 残留，异常退出不会永久堆积。
+- `pith doctor` 新增 `[shell]`，显示默认命令 shell（Windows 下为
+  pwsh/powershell/cmd）。
+- 新增 `pith sandbox status|cleanup|revoke`：查看沙箱后端、删除当前用户的
+  AppContainer profile、从路径 ACL 移除授权；`install.ps1 -Uninstall` 会自动清理。
+- 沙箱支持 `PITH_SANDBOX_READ_PATHS`（`;` 分隔）为用户目录下的
+  node/python/pwsh 等工具追加只读/执行授权，并自动加入沙箱 PATH；
+  拒绝指向家目录/祖先目录，避免 ACL 传播卡死。
+- 新增 `pith sandbox exec <command>`：在当前工作区的沙箱内执行命令，
+  便于排查工具兼容性；CLI 冒烟会验证工作区内/外写入。
+- 插件清单新增 `readPaths`：为 AppContainer 插件追加只读/执行路径
+  （相对清单目录解析）。
+- 新增 `scripts/smoke_cli.py`（print + json + `doctor --json`）与 TUI
+  regular 模式冒烟；`ci_windows.ps1` 覆盖 CLI/RPC、fullscreen/regular TUI；
+  RPC 冒烟同时验证 `bash` 命令，fullscreen TUI 验证 `!shell`；
+  冒烟使用中文+空格 `--agent-dir` 验证 UTF-8 路径。
+- 新增 `windows-msvc-arm64` CMake preset（仅编译校验，不发布）。
+- 新增 `docs/37-Windows沙箱评估.md`；AppContainer spike 通过并落地为
+  Windows bash 的 workspace 沙箱后端：工作区 ACL 授权 + AppContainer 启动，
+  工作区外写入由 OS 拒绝；PowerShell 在容器内 cwd 受限，因此沙箱 shell 使用 cmd。
+  AppContainer profile 名带当前用户 SID 哈希，避免跨用户 SID 共享；
+  插件宿主也支持 AppContainer（插件目录/命令/脚本仅授予只读执行）。
+- MSVC 构建修复：C++26 映射到 `/std:c++latest`、`/utf-8`、
+  `NOMINMAX`、`_CRT_SECURE_NO_WARNINGS`、models 内嵌字符串分片降到 16K
+  规避 C2026、原生插件入口加 `PITH_PLUGIN_EXPORT`。
+- 新增 `CMakePresets.json`（`windows-msvc` / `linux`）与
+  `test_platform`；Windows 实机 **30/30 CTest 通过**（本地 socket server 统一走
+  `platform::LoopbackListener`，不再有平台 skip）。
+
 ### 安全加固
 
 - 沙箱 `write`/`edit` 改为从工作区根 `openat` + `O_NOFOLLOW` 逐级打开并

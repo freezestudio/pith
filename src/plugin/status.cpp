@@ -1,4 +1,5 @@
 #include "plugin/status.hpp"
+#include "base/fs.hpp"
 
 namespace pi::plugin {
 
@@ -25,8 +26,8 @@ Json plugin_status_json(const PluginDiscovery& discovery, const TrustStore& trus
         {"name", manifest.name},
         {"version", manifest.version},
         {"native", !manifest.library.empty()},
-        {"source", manifest.source.native()},
-        {"library", manifest.library.native()},
+        {"source", pi::fs::to_utf8(manifest.source)},
+        {"library", pi::fs::to_utf8(manifest.library)},
         {"command", manifest.command},
         {"capabilities", manifest.capabilities},
         {"tools", std::move(tools)},

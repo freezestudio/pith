@@ -1,4 +1,6 @@
 #include "plugin/host.hpp"
+#include "platform/process.hpp"
+#include "base/fs.hpp"
 
 #include "runtime/runtime.hpp"
 
@@ -10,7 +12,6 @@
 #include <string>
 #include <vector>
 
-#include <unistd.h>
 
 namespace {
 
@@ -27,7 +28,7 @@ struct TempDir {
   std::filesystem::path path;
   TempDir() {
     path = std::filesystem::temp_directory_path() /
-           ("pith-plugin-host-test-" + std::to_string(::getpid()) + "-" +
+           ("pith-plugin-host-test-" + std::to_string(pi::platform::process_id()) + "-" +
             std::to_string(std::rand()));
     std::filesystem::create_directories(path);
   }
@@ -87,13 +88,13 @@ void test_plugin_workspace_sandbox() {
   context.cwd = workspace;
   const auto outside = dir.path / "outside.txt";
   const auto denied = tool->execute(
-      pi::agent::Json{{"path", outside.native()}, {"text", "x"}}, context);
+      pi::agent::Json{{"path", pi::fs::to_utf8(outside)}, {"text", "x"}}, context);
   check(denied.is_error, "plugin sandbox: 工作区外写入被拒绝");
   check(!std::filesystem::exists(outside), "plugin sandbox: 外部文件未创建");
 
   const auto inside = workspace / "inside.txt";
   const auto allowed = tool->execute(
-      pi::agent::Json{{"path", inside.native()}, {"text", "ok"}}, context);
+      pi::agent::Json{{"path", pi::fs::to_utf8(inside)}, {"text", "ok"}}, context);
   check(!allowed.is_error, "plugin sandbox: 工作区内写入成功");
   check(std::filesystem::exists(inside), "plugin sandbox: 内部文件已创建");
   manager->stop();
@@ -104,7 +105,7 @@ void test_plugin_workspace_sandbox() {
 int main() {
   // 插件进程可能在握手前退出；测试进程与 pith 主程序一样忽略 SIGPIPE，
   // 让 write_line 返回 EPIPE 而不是终止宿主。
-  std::signal(SIGPIPE, SIG_IGN);
+  pi::platform::ignore_broken_pipe();
   test_plugin_workspace_sandbox();
   TempDir dir;
   const auto manifest = dir.path / "plugins" / "demo" / "pith-plugin.json";
@@ -219,7 +220,7 @@ int main() {
   write_file(dir.path / "resources" / "prompts" / "demo.md", "demo prompt\n");
   write_file(dir.path / "resources" / "themes" / "demo.json", "{}\n");
   const pi::Json discovered = manager->discover_resources(
-      pi::agent::Json{{"cwd", dir.path.native()}, {"reason", "startup"}});
+      pi::agent::Json{{"cwd", pi::fs::to_utf8(dir.path)}, {"reason", "startup"}});
   check(discovered["skillPaths"].size() == 1 &&
             discovered["skillPaths"][0].get<std::string>().find("/skills") != std::string::npos,
         "plugin host: resources_discover skill 路径");
@@ -308,7 +309,7 @@ int main() {
   // Runtime 析构应发送 session_shutdown。
   {
     const auto log = dir.path / "lifecycle.log";
-    ::setenv("PITH_FAKE_EVENT_LOG", log.native().c_str(), 1);
+    pi::platform::set_env("PITH_FAKE_EVENT_LOG", pi::fs::to_utf8(log).c_str());
     {
       pi::runtime::Runtime runtime;
       runtime.cwd = dir.path;
@@ -320,7 +321,7 @@ int main() {
       check(runtime.plugins != nullptr && !runtime.plugins->tools().empty(),
             "plugin host: runtime 加载插件");
     }
-    ::unsetenv("PITH_FAKE_EVENT_LOG");
+    pi::platform::unset_env("PITH_FAKE_EVENT_LOG");
     std::ifstream in(log);
     const std::string events{std::istreambuf_iterator<char>(in),
                              std::istreambuf_iterator<char>()};

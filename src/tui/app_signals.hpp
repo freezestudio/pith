@@ -4,9 +4,13 @@
 //
 // 只暴露最小查询接口，避免 App 依赖全局变量。
 
+namespace pi::platform {
+class WakeupPipe;
+}
+
 namespace pi::tui::detail {
 
-void install_signal_handlers(int wake_fd);
+void install_signal_handlers(pi::platform::WakeupPipe* wakeup);
 void restore_signal_handlers();
 [[nodiscard]] bool consume_resize_pending();
 [[nodiscard]] bool terminate_requested();

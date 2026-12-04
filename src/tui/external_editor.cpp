@@ -1,9 +1,8 @@
 #include "tui/external_editor.hpp"
 
 #include "base/fs.hpp"
+#include "platform/child_process.hpp"
 #include "platform/fsutil.hpp"
-
-#include <sys/wait.h>
 
 #include <cstdlib>
 #include <filesystem>
@@ -13,19 +12,6 @@
 namespace pi::tui {
 
 namespace {
-
-std::string shell_quote(const std::string& text) {
-  std::string out = "'";
-  for (char c : text) {
-    if (c == '\'') {
-      out += "'\\''";
-    } else {
-      out.push_back(c);
-    }
-  }
-  out.push_back('\'');
-  return out;
-}
 
 std::string trim_trailing(std::string text) {
   // 统一 CRLF/CR 为 '\n'，再去掉末尾换行；保留内部换行（多行编辑器）。
@@ -71,8 +57,8 @@ Result<std::string> edit_externally(std::string_view initial) {
   }
 
   const std::string shell_command =
-      std::string{command} + " " + shell_quote(fs::to_utf8(path));
-  const int status = std::system(shell_command.c_str());
+      std::string{command} + " " + platform::shell_quote(fs::to_utf8(path));
+  const auto status = platform::run_shell_command(shell_command, true);
 
   std::ifstream in(path, std::ios::binary);
   std::string text;
@@ -82,9 +68,8 @@ Result<std::string> edit_externally(std::string_view initial) {
   std::error_code ec;
   std::filesystem::remove(path, ec);
 
-  if (status != 0) {
-    return fail("编辑器退出码 " +
-                std::to_string(WIFEXITED(status) ? WEXITSTATUS(status) : status));
+  if (!status || *status != 0) {
+    return fail("编辑器退出码 " + std::to_string(status ? *status : -1));
   }
   return trim_trailing(std::move(text));
 }

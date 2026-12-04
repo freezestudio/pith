@@ -1,4 +1,5 @@
 #include "tool/ls.hpp"
+#include "base/fs.hpp"
 
 #include "tool/fs.hpp"
 
@@ -51,10 +52,10 @@ agent::ToolResult LsTool::execute(const agent::Json& arguments, const agent::Too
 
   std::error_code ec;
   if (!std::filesystem::exists(dir, ec) || ec) {
-    return agent::ToolResult{"Path not found: " + dir.native(), true, agent::Json::object()};
+    return agent::ToolResult{"Path not found: " + pi::fs::to_utf8(dir), true, agent::Json::object()};
   }
   if (!std::filesystem::is_directory(dir, ec) || ec) {
-    return agent::ToolResult{"Not a directory: " + dir.native(), true, agent::Json::object()};
+    return agent::ToolResult{"Not a directory: " + pi::fs::to_utf8(dir), true, agent::Json::object()};
   }
 
   const std::size_t limit = raw_limit < 1 ? 1 : static_cast<std::size_t>(raw_limit);
@@ -70,7 +71,7 @@ agent::ToolResult LsTool::execute(const agent::Json& arguments, const agent::Too
     if (context.abort != nullptr && context.abort->load()) {
       return agent::ToolResult{"Operation aborted", true, agent::Json::object()};
     }
-    names.push_back(it->path().filename().native());
+    names.push_back(pi::fs::to_utf8(it->path().filename()));
     it.increment(ec);
     if (ec) {
       return agent::ToolResult{"Cannot read directory: " + ec.message(), true,

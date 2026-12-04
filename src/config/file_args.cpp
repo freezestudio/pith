@@ -1,4 +1,5 @@
 #include "config/file_args.hpp"
+#include "base/fs.hpp"
 
 #include <cstdlib>
 #include <fstream>
@@ -11,16 +12,16 @@ namespace {
 
 std::filesystem::path expand_home(std::string_view value) {
   if (value.empty() || value.front() != '~') {
-    return std::filesystem::path{std::string{value}};
+    return pi::fs::from_utf8(value);
   }
   if (value.size() > 1 && value[1] != '/') {
-    return std::filesystem::path{std::string{value}};
+    return pi::fs::from_utf8(value);
   }
   const char* home = std::getenv("HOME");
   if (home == nullptr) {
-    return std::filesystem::path{std::string{value}};
+    return pi::fs::from_utf8(value);
   }
-  return std::filesystem::path{home} / std::string{value.substr(value.size() > 1 ? 2 : 1)};
+  return pi::fs::from_utf8(home) / std::string{value.substr(value.size() > 1 ? 2 : 1)};
 }
 
 } // namespace
@@ -39,11 +40,11 @@ Result<FileArgsResult> expand_file_args(const std::vector<std::string>& files,
       return fail("无法解析文件路径: " + raw);
     }
     if (!std::filesystem::is_regular_file(absolute, ec) || ec) {
-      return fail("文件不存在: " + absolute.native());
+      return fail("文件不存在: " + pi::fs::to_utf8(absolute));
     }
     const auto size = std::filesystem::file_size(absolute, ec);
     if (ec) {
-      return fail("无法读取文件大小: " + absolute.native());
+      return fail("无法读取文件大小: " + pi::fs::to_utf8(absolute));
     }
     if (size == 0) {
       continue;
@@ -62,11 +63,11 @@ Result<FileArgsResult> expand_file_args(const std::vector<std::string>& files,
 
     std::ifstream in(absolute, std::ios::binary);
     if (!in) {
-      return fail("无法读取文件: " + absolute.native());
+      return fail("无法读取文件: " + pi::fs::to_utf8(absolute));
     }
     std::string content{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
     if (content.find('\0') != std::string::npos) {
-      return fail("不支持二进制文件（图片请使用 png/jpeg/gif/webp）: " + absolute.native());
+      return fail("不支持二进制文件（图片请使用 png/jpeg/gif/webp）: " + pi::fs::to_utf8(absolute));
     }
     // 去掉 UTF-8 BOM。
     if (content.size() >= 3 && static_cast<unsigned char>(content[0]) == 0xEF &&
@@ -75,7 +76,7 @@ Result<FileArgsResult> expand_file_args(const std::vector<std::string>& files,
       content.erase(0, 3);
     }
 
-    out.text += "<file name=\"" + absolute.native() + "\">\n";
+    out.text += "<file name=\"" + pi::fs::to_utf8(absolute) + "\">\n";
     out.text += content;
     out.text += "\n</file>\n";
   }

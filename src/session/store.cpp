@@ -1,4 +1,5 @@
 #include "session/store.hpp"
+#include "base/fs.hpp"
 
 #include "base/json.hpp"
 
@@ -17,7 +18,7 @@ namespace pi::session {
 namespace {
 
 std::string describe(const std::filesystem::path& path, std::size_t line, std::string_view msg) {
-  std::string out = path.native();
+  std::string out = pi::fs::to_utf8(path);
   if (line != 0) {
     out += ':';
     out += std::to_string(line);
@@ -101,7 +102,8 @@ void migrate_v2_to_v3(std::vector<std::pair<Json, std::string>>& entries) {
 }
 
 void warn_skipped(const std::filesystem::path& path, std::size_t line, std::string_view message) {
-  std::fprintf(stderr, "pith: %s:%zu: %s，已跳过\n", path.c_str(), line,
+  const std::string path_text = pi::fs::to_utf8(path);
+  std::fprintf(stderr, "pith: %s:%zu: %s，已跳过\n", path_text.c_str(), line,
                std::string{message}.c_str());
 }
 
@@ -334,8 +336,9 @@ void Session::open_existing(const std::filesystem::path& path) {
       const std::string parent = parent_it->get<std::string>();
       if (!index_.contains(parent)) {
         // pi 容忍孤儿：保留 entry，分支回溯到它时自然停止。
+        const std::string path_text = pi::fs::to_utf8(path);
         std::fprintf(stderr, "pith: %s: parentId 指向不存在的 entry: %s（保留为孤立分支）\n",
-                     path.c_str(), parent.c_str());
+                     path_text.c_str(), parent.c_str());
       }
     }
 
@@ -393,7 +396,7 @@ void Session::create_at(const std::filesystem::path& path, std::string cwd, std:
   header["version"] = kSessionVersion;
   header["id"] = id.empty() ? generate_session_id() : std::move(id);
   header["timestamp"] = utc_timestamp_now();
-  header["cwd"] = std::move(cwd);
+  header["cwd"] = pi::fs::to_generic_utf8(pi::fs::from_utf8(cwd));
 
   header_ = parse_header(header, path);
 
@@ -448,7 +451,7 @@ void Session::create_branched_session(const std::filesystem::path& destination,
   header["version"] = kSessionVersion;
   header["id"] = generate_session_id();
   header["timestamp"] = utc_timestamp_now();
-  header["cwd"] = cwd.native();
+  header["cwd"] = pi::fs::to_generic_utf8(cwd);
 
   std::ofstream out(destination, std::ios::binary | std::ios::trunc);
   if (!out) {

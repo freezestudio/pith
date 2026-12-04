@@ -1,4 +1,5 @@
 #include "plugin/manifest.hpp"
+#include "base/fs.hpp"
 
 #include "plugin/signature.hpp"
 
@@ -13,12 +14,12 @@ namespace {
 Result<Json> read_json(const std::filesystem::path& path) {
   std::ifstream in(path, std::ios::binary);
   if (!in) {
-    return fail("无法读取插件清单: " + path.native());
+    return fail("无法读取插件清单: " + pi::fs::to_utf8(path));
   }
   try {
     return Json::parse(in);
   } catch (const std::exception& e) {
-    return fail(path.native() + ": 插件清单 JSON 解析失败: " + e.what());
+    return fail(pi::fs::to_utf8(path) + ": 插件清单 JSON 解析失败: " + e.what());
   }
 }
 
@@ -30,7 +31,7 @@ Result<PluginManifest> load_manifest(const std::filesystem::path& path) {
     return fail(root.error().message);
   }
   if (!root->is_object()) {
-    return fail(path.native() + ": 插件清单根节点必须是对象");
+    return fail(pi::fs::to_utf8(path) + ": 插件清单根节点必须是对象");
   }
   PluginManifest manifest;
   manifest.source = path;
@@ -55,6 +56,19 @@ Result<PluginManifest> load_manifest(const std::filesystem::path& path) {
       if (arg.is_string()) {
         manifest.args.push_back(arg.get<std::string>());
       }
+    }
+  }
+  if (const auto read_paths = root->find("readPaths");
+      read_paths != root->end() && read_paths->is_array()) {
+    for (const auto& item : *read_paths) {
+      if (!item.is_string()) {
+        continue;
+      }
+      std::filesystem::path value = pi::fs::from_utf8(item.get<std::string>());
+      if (value.is_relative()) {
+        value = manifest.source.parent_path() / value;
+      }
+      manifest.read_paths.push_back(std::move(value));
     }
   }
   if (root->contains("capabilities") && (*root)["capabilities"].is_array()) {
@@ -122,24 +136,24 @@ Result<PluginManifest> load_manifest(const std::filesystem::path& path) {
   }
 
   if (manifest.name.empty()) {
-    return fail(path.native() + ": 插件缺少 name");
+    return fail(pi::fs::to_utf8(path) + ": 插件缺少 name");
   }
   if (manifest.api_version != 1) {
-    return fail(path.native() + ": 不支持的插件 apiVersion " +
+    return fail(pi::fs::to_utf8(path) + ": 不支持的插件 apiVersion " +
                 std::to_string(manifest.api_version));
   }
   if (manifest.command.empty() && manifest.library.empty() && manifest.tools.empty() &&
       manifest.commands.empty()) {
-    return fail(path.native() + ": 插件必须提供 command、library、tools 或 commands");
+    return fail(pi::fs::to_utf8(path) + ": 插件必须提供 command、library、tools 或 commands");
   }
   for (const auto& tool : manifest.tools) {
     if (tool.name.empty()) {
-      return fail(path.native() + ": 插件工具缺少 name");
+      return fail(pi::fs::to_utf8(path) + ": 插件工具缺少 name");
     }
   }
   for (const auto& command : manifest.commands) {
     if (command.name.empty()) {
-      return fail(path.native() + ": 插件命令缺少 name");
+      return fail(pi::fs::to_utf8(path) + ": 插件命令缺少 name");
     }
   }
   for (const auto& binding : manifest.keybindings) {
@@ -147,7 +161,7 @@ Result<PluginManifest> load_manifest(const std::filesystem::path& path) {
         manifest.commands.begin(), manifest.commands.end(),
         [&](const PluginCommandSpec& command) { return command.name == binding.command; });
     if (!known) {
-      return fail(path.native() + ": 快捷键 " + binding.key + " 指向未知命令 " + binding.command);
+      return fail(pi::fs::to_utf8(path) + ": 快捷键 " + binding.key + " 指向未知命令 " + binding.command);
     }
   }
   return manifest;

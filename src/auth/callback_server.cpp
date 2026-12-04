@@ -1,13 +1,7 @@
 #include "auth/callback_server.hpp"
 
-#include <arpa/inet.h>
-#include <netinet/in.h>
-#include <poll.h>
-#include <sys/socket.h>
-#include <sys/time.h>
-#include <unistd.h>
+#include "platform/net.hpp"
 
-#include <cerrno>
 #include <chrono>
 #include <cstdio>
 #include <unordered_map>
@@ -28,32 +22,26 @@ constexpr const char* kErrorPage =
     "<h1>Authentication failed</h1>"
     "<p>Return to the terminal for details.</p></body></html>";
 
-void respond(int client, int status, std::string_view reason, std::string_view page) {
+void respond(platform::Socket& client, int status, std::string_view reason,
+             std::string_view page) {
   std::string response = "HTTP/1.1 " + std::to_string(status) + " " + std::string{reason} + "\r\n";
   response += "Content-Type: text/html; charset=utf-8\r\n";
   response += "Cache-Control: no-store\r\n";
   response += "Content-Length: " + std::to_string(page.size()) + "\r\n";
   response += "Connection: close\r\n\r\n";
   response += page;
-  std::size_t sent = 0;
-  while (sent < response.size()) {
-    const ssize_t n = ::write(client, response.data() + sent, response.size() - sent);
-    if (n <= 0) {
-      break;
-    }
-    sent += static_cast<std::size_t>(n);
-  }
+  (void)client.write_all(response);
 }
 
-[[nodiscard]] std::string read_request(int client) {
+[[nodiscard]] std::string read_request(platform::Socket& client) {
   std::string data;
   char buffer[2048];
   while (data.size() < 64 * 1024) {
-    const ssize_t n = ::read(client, buffer, sizeof(buffer));
-    if (n <= 0) {
+    const auto n = client.read_some(buffer, sizeof(buffer), 5000);
+    if (!n.has_value() || *n == 0) {
       break;
     }
-    data.append(buffer, static_cast<std::size_t>(n));
+    data.append(buffer, *n);
     if (data.find("\r\n\r\n") != std::string::npos || data.find("\n\n") != std::string::npos) {
       break;
     }
@@ -148,29 +136,12 @@ Result<std::unique_ptr<OAuthCallbackServer>> OAuthCallbackServer::start(std::str
   }
   server->path_ = std::move(path);
 
-  const int fd = ::socket(AF_INET, SOCK_STREAM, 0);
-  if (fd < 0) {
-    return fail("无法创建 OAuth 回调 socket");
+  auto listener = platform::LoopbackListener::bind(port);
+  if (!listener) {
+    return fail(listener.error().message);
   }
-  int one = 1;
-  ::setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
-
-  sockaddr_in address{};
-  address.sin_family = AF_INET;
-  address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-  address.sin_port = htons(static_cast<std::uint16_t>(port));
-  if (::bind(fd, reinterpret_cast<sockaddr*>(&address), sizeof(address)) != 0 ||
-      ::listen(fd, 4) != 0) {
-    ::close(fd);
-    return fail("无法绑定 OAuth 回调端口 " + std::to_string(port));
-  }
-  socklen_t length = sizeof(address);
-  if (::getsockname(fd, reinterpret_cast<sockaddr*>(&address), &length) != 0) {
-    ::close(fd);
-    return fail("无法读取 OAuth 回调端口");
-  }
-  server->fd_ = fd;
-  server->port_ = ntohs(address.sin_port);
+  server->listener_ = std::move(*listener);
+  server->port_ = server->listener_->port();
   return server;
 }
 
@@ -182,7 +153,7 @@ std::string OAuthCallbackServer::redirect_uri(std::string_view host) const {
 }
 
 Result<OAuthCallback> OAuthCallbackServer::wait(std::int64_t timeout_ms) {
-  if (fd_ < 0) {
+  if (!listener_) {
     return fail("OAuth 回调服务器未启动");
   }
   const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
@@ -193,34 +164,23 @@ Result<OAuthCallback> OAuthCallbackServer::wait(std::int64_t timeout_ms) {
     }
     const auto remaining =
         std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now).count();
-    pollfd descriptor{fd_, POLLIN, 0};
-    const int ready = ::poll(&descriptor, 1, static_cast<int>(remaining));
+    const int ready = listener_->wait_readable(static_cast<int>(remaining));
     if (ready < 0) {
-      if (errno == EINTR) {
-        continue;
-      }
       return fail("OAuth 回调 poll 失败");
     }
     if (ready == 0) {
       return fail("OAuth 回调超时");
     }
-    if ((descriptor.revents & POLLIN) == 0) {
-      return fail("OAuth 回调监听失败");
-    }
-    const int client = ::accept(fd_, nullptr, nullptr);
-    if (client < 0) {
+    auto client = listener_->accept();
+    if (!client) {
       continue;
     }
-    // 浏览器或探测连接可能只发一半请求；避免单连接卡死整个流程。
-    timeval timeout{5, 0};
-    ::setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
-    const std::string request = read_request(client);
+    const std::string request = read_request(**client);
     const std::string target = request_target(request);
     const std::size_t mark = target.find('?');
     const std::string path = target.substr(0, mark);
     if (!request.starts_with("GET ") || path != path_) {
-      respond(client, 404, "Not Found", kErrorPage);
-      ::close(client);
+      respond(**client, 404, "Not Found", kErrorPage);
       continue;
     }
     const auto params = parse_query(target);
@@ -231,8 +191,7 @@ Result<OAuthCallback> OAuthCallbackServer::wait(std::int64_t timeout_ms) {
       if (const auto message = params.find("error_description"); message != params.end()) {
         callback.error_description = message->second;
       }
-      respond(client, 400, "Bad Request", kErrorPage);
-      ::close(client);
+      respond(**client, 400, "Bad Request", kErrorPage);
       return callback;
     }
     if (const auto it = params.find("code"); it != params.end()) {
@@ -242,22 +201,16 @@ Result<OAuthCallback> OAuthCallbackServer::wait(std::int64_t timeout_ms) {
       callback.state = it->second;
     }
     if (callback.code.empty()) {
-      respond(client, 400, "Bad Request", kErrorPage);
-      ::close(client);
+      respond(**client, 400, "Bad Request", kErrorPage);
       continue;
     }
-    respond(client, 200, "OK", kSuccessPage);
-    ::close(client);
+    respond(**client, 200, "OK", kSuccessPage);
     return callback;
   }
 }
 
 void OAuthCallbackServer::close() {
-  if (fd_ >= 0) {
-    ::shutdown(fd_, SHUT_RDWR);
-    ::close(fd_);
-    fd_ = -1;
-  }
+  listener_.reset();
 }
 
 } // namespace pi::auth

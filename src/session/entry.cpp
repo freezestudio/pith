@@ -1,5 +1,7 @@
 #include "session/entry.hpp"
 
+#include "base/time.hpp"
+
 #include <chrono>
 #include <cstdio>
 #include <ctime>
@@ -187,8 +189,7 @@ std::string utc_timestamp_now() {
   const auto millis = std::chrono::duration_cast<std::chrono::milliseconds>(now - secs).count();
 
   const std::time_t tt = std::chrono::system_clock::to_time_t(secs);
-  std::tm tm{};
-  gmtime_r(&tt, &tm);
+  const std::tm tm = pi::base::gmtime_copy(tt);
 
   return std::format("{:04}-{:02}-{:02}T{:02}:{:02}:{:02}.{:03}Z", tm.tm_year + 1900, tm.tm_mon + 1,
                      tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec, static_cast<int>(millis));

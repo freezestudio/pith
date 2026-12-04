@@ -12,6 +12,10 @@
 #include <string>
 #include <string_view>
 
+namespace pi::platform {
+class LoopbackListener;
+}
+
 namespace pi::auth {
 
 struct OAuthCallback {
@@ -48,7 +52,7 @@ public:
 private:
   OAuthCallbackServer() = default;
 
-  int fd_ = -1;
+  std::unique_ptr<platform::LoopbackListener> listener_;
   int port_ = 0;
   std::string path_;
 };

@@ -1,15 +1,12 @@
 #include "mcp/client.hpp"
+#include "base/fs.hpp"
 #include "base/json.hpp"
 
+#include "platform/child_process.hpp"
 #include "platform/process.hpp"
 #include "provider/http.hpp"
 #include "provider/retry.hpp"
 #include "base/sse.hpp"
-
-#include <fcntl.h>
-#include <signal.h>
-#include <sys/wait.h>
-#include <unistd.h>
 
 #include <algorithm>
 #include <cerrno>
@@ -273,7 +270,7 @@ std::vector<ServerConfig> load_file(const std::filesystem::path& path,
   try {
     root = Json::parse(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
   } catch (const std::exception& e) {
-    warnings.push_back(path.native() + ": JSON 解析失败: " + e.what());
+    warnings.push_back(pi::fs::to_utf8(path) + ": JSON 解析失败: " + e.what());
     return out;
   }
   const auto servers = root.find("mcpServers");
@@ -397,11 +394,11 @@ CallResult convert_call_result(const Json& result) {
   if (truncated) {
     const auto path = write_full_output(full_text);
     call.details["truncated"] = true;
-    call.details["fullOutputPath"] = path.native();
+    call.details["fullOutputPath"] = pi::fs::to_utf8(path);
     if (!visible.empty()) {
       visible += "\n\n";
     }
-    visible += "完整输出已写入: " + path.native();
+    visible += "完整输出已写入: " + pi::fs::to_utf8(path);
   }
 
   if (const auto structured = result.find("structuredContent");
@@ -432,7 +429,7 @@ std::vector<ServerConfig> load_all_configs(const std::filesystem::path& agent_di
     auto configs = load_file(path, local_warnings);
     warnings.insert(warnings.end(), local_warnings.begin(), local_warnings.end());
     for (auto& config : configs) {
-      config.source = path.native();
+      config.source = pi::fs::to_utf8(path);
       if (config.command.empty() && config.url.empty()) {
         // 项目条目可以只覆盖 enabled。
         if (project) {
@@ -489,32 +486,27 @@ Client::~Client() {
 
 void Client::write_line(const std::string& line) {
   std::lock_guard lock(write_mutex_);
-  if (to_child_ < 0) {
+  if (!process_) {
     throw std::runtime_error("MCP server 未运行: " + name_);
   }
   std::string data = line + "\n";
-  std::size_t sent = 0;
-  while (sent < data.size()) {
-    const ssize_t n = ::write(to_child_, data.data() + sent, data.size() - sent);
-    if (n < 0) {
-      if (errno == EINTR) {
-        continue;
-      }
-      throw std::runtime_error("写入 MCP server 失败: " + std::string{std::strerror(errno)});
-    }
-    sent += static_cast<std::size_t>(n);
+  if (!process_->write_all(data, 5000)) {
+    throw std::runtime_error("写入 MCP server 失败: " + name_);
   }
 }
 
 void Client::reader_loop() {
   std::string buffer;
   char chunk[8192];
-  while (true) {
-    const ssize_t n = ::read(from_child_, chunk, sizeof(chunk));
-    if (n <= 0) {
+  while (!closed_.load()) {
+    const auto n = process_ ? process_->read_some(chunk, sizeof(chunk), 200) : std::nullopt;
+    if (!n.has_value()) {
+      continue; // 超时或暂无数据
+    }
+    if (*n == 0) {
       break;
     }
-    buffer.append(chunk, static_cast<std::size_t>(n));
+    buffer.append(chunk, *n);
     // 恶意/故障 server 不换行会无限增长；超过上限直接断开（fail-closed）。
     if (buffer.size() > kMaxBufferedLineBytes &&
         buffer.find('\n') == std::string::npos) {
@@ -851,54 +843,22 @@ std::shared_ptr<Client> Client::start(const ServerConfig& config,
     }
   }
 
-  int input_pipe[2];
-  int output_pipe[2];
-  if (::pipe(input_pipe) != 0 || ::pipe(output_pipe) != 0) {
-    warnings.push_back("mcp: 创建管道失败: " + config.name);
+  pi::platform::SpawnOptions options;
+  options.program = pi::fs::from_utf8(config.command);
+  options.args = config.args;
+  options.cwd = std::filesystem::current_path();
+  options.scrub_sensitive_env = true;
+  options.new_process_group = true;
+  options.env = config.env;
+  auto spawned = pi::platform::ChildProcess::spawn(options);
+  if (!spawned) {
+    warnings.push_back("mcp: 启动失败 " + config.name + ": " + spawned.error().message);
     return nullptr;
   }
-
-  const pid_t pid = ::fork();
-  if (pid < 0) {
-    ::close(input_pipe[0]);
-    ::close(input_pipe[1]);
-    ::close(output_pipe[0]);
-    ::close(output_pipe[1]);
-    warnings.push_back("mcp: fork 失败: " + config.name);
-    return nullptr;
-  }
-
-  if (pid == 0) {
-    ::setsid();
-    ::dup2(input_pipe[0], STDIN_FILENO);
-    ::dup2(output_pipe[1], STDOUT_FILENO);
-    ::close(input_pipe[0]);
-    ::close(input_pipe[1]);
-    ::close(output_pipe[0]);
-    ::close(output_pipe[1]);
-    pi::platform::close_inherited_fds();
-    pi::platform::scrub_sensitive_env();
-    for (const auto& [key, value] : config.env) {
-      ::setenv(key.c_str(), value.c_str(), 1);
-    }
-    std::vector<char*> argv;
-    argv.push_back(const_cast<char*>(config.command.c_str()));
-    for (const auto& arg : config.args) {
-      argv.push_back(const_cast<char*>(arg.c_str()));
-    }
-    argv.push_back(nullptr);
-    ::execvp(config.command.c_str(), argv.data());
-    _exit(127);
-  }
-
-  ::close(input_pipe[0]);
-  ::close(output_pipe[1]);
 
   auto client = std::shared_ptr<Client>(new Client());
   client->name_ = config.name;
-  client->pid_ = pid;
-  client->to_child_ = input_pipe[1];
-  client->from_child_ = output_pipe[0];
+  client->process_ = std::move(*spawned);
   client->reader_ = std::thread([weak = std::weak_ptr<Client>(client)] {
     if (auto self = weak.lock()) {
       self->reader_loop();
@@ -999,32 +959,19 @@ Json Client::read_resource(const std::string& uri, const std::atomic_bool* abort
 
 void Client::stop() {
   closed_.store(true);
-  if (to_child_ >= 0) {
-    ::close(to_child_);
-    to_child_ = -1;
-  }
-  if (pid_ > 0) {
-    bool exited = false;
-    for (int i = 0; i < 100; ++i) {
-      int status = 0;
-      const pid_t waited = ::waitpid(pid_, &status, WNOHANG);
-      if (waited == pid_ || (waited < 0 && errno == ECHILD)) {
-        exited = true;
-        break;
-      }
+  if (process_) {
+    process_->close_stdin();
+    for (int i = 0; i < 100 && !process_->try_wait().has_value(); ++i) {
       std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
-    if (!exited) {
-      ::kill(-pid_, SIGKILL);
-      ::kill(pid_, SIGKILL);
-      int status = 0;
-      ::waitpid(pid_, &status, 0);
+    if (!process_->try_wait().has_value()) {
+      process_->kill_tree();
     }
-    pid_ = -1;
-  }
-  if (from_child_ >= 0) {
-    ::close(from_child_);
-    from_child_ = -1;
+    process_->wait();
+    if (reader_.joinable()) {
+      reader_.join();
+    }
+    process_.reset();
   }
   if (reader_.joinable()) {
     reader_.join();

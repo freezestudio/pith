@@ -1,4 +1,6 @@
 #include "provider/models.hpp"
+#include "base/fs.hpp"
+#include "platform/process.hpp"
 
 #include "models_builtin.hpp"
 
@@ -43,12 +45,12 @@ bool expand_env_placeholders_impl(std::string& value) {
       break;
     }
     const std::string name = value.substr(start + 1, end - start - 1);
-    const char* env = name.empty() ? nullptr : std::getenv(name.c_str());
-    if (env == nullptr || *env == '\0') {
+    const auto env = name.empty() ? std::nullopt : platform::get_env(name);
+    if (!env.has_value() || env->empty()) {
       return false;
     }
-    value.replace(start, end - start + 1, env);
-    start += std::strlen(env);
+    value.replace(start, end - start + 1, *env);
+    start += env->size();
   }
   return true;
 }
@@ -66,16 +68,11 @@ std::string resolve_secret(std::string value) {
     if (command.empty()) {
       return {};
     }
-    FILE* pipe = popen(command.c_str(), "r");
-    if (pipe == nullptr) {
+    const auto captured = platform::capture_command(command);
+    if (!captured) {
       return {};
     }
-    std::string output;
-    char buffer[256];
-    while (std::fgets(buffer, sizeof(buffer), pipe) != nullptr) {
-      output += buffer;
-    }
-    pclose(pipe);
+    std::string output = *captured;
     while (!output.empty() && (output.back() == '\n' || output.back() == '\r')) {
       output.pop_back();
     }
@@ -83,12 +80,10 @@ std::string resolve_secret(std::string value) {
   }
   if (value.starts_with("${") && value.ends_with("}")) {
     const std::string name = value.substr(2, value.size() - 3);
-    const char* env = std::getenv(name.c_str());
-    return env == nullptr ? std::string{} : std::string{env};
+    return platform::get_env(name).value_or(std::string{});
   }
   if (value.starts_with("$") && value.size() > 1) {
-    const char* env = std::getenv(value.c_str() + 1);
-    return env == nullptr ? std::string{} : std::string{env};
+    return platform::get_env(std::string_view{value}.substr(1)).value_or(std::string{});
   }
   return value;
 }
@@ -609,7 +604,7 @@ void validate_model_field_types(const Json& root, const std::filesystem::path& p
         continue;
       }
       const auto warn_type = [&](std::string_view field, std::string_view expected) {
-        warnings.push_back(path.native() + ": " + provider + "/" + id + "." +
+        warnings.push_back(pi::fs::to_utf8(path) + ": " + provider + "/" + id + "." +
                            std::string{field} + " 应为 " + std::string{expected} +
                            "，已忽略");
       };
@@ -649,7 +644,7 @@ void apply_provider_file(std::vector<ModelInfo>& models,
   try {
     root = Json::parse(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
   } catch (const std::exception& e) {
-    warnings.push_back(path.native() + ": JSON 解析失败: " + e.what());
+    warnings.push_back(pi::fs::to_utf8(path) + ": JSON 解析失败: " + e.what());
     return;
   }
   validate_model_field_types(root, path, warnings);
@@ -695,8 +690,7 @@ void apply_provider_file(std::vector<ModelInfo>& models,
     std::string api = string_or(config, "api", known ? defaults_it->second.api : std::string{});
     std::string api_key = resolve_secret(string_or(config, "apiKey"));
     if (api_key.empty() && known) {
-      const char* env = std::getenv(defaults_it->second.env_key.c_str());
-      api_key = env == nullptr ? std::string{} : std::string{env};
+      api_key = platform::get_env(defaults_it->second.env_key).value_or(std::string{});
     }
     const std::vector<std::string> provider_headers =
         parse_headers(config.value("headers", Json::object()));

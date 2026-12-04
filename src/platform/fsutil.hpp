@@ -30,4 +30,20 @@ namespace pi::platform {
 [[nodiscard]] Result<void> atomic_write(const std::filesystem::path& target,
                                         std::string_view bytes, unsigned mode = 0600);
 
+// 在 root 内创建目录并写入 target，拒绝逃逸出工作区。
+// POSIX：从 root 逐级 openat(O_NOFOLLOW)，避免检查与写入之间的符号链接替换。
+// Windows：路径规范化 + 前缀校验（应用层约束；P2 再接受限令牌）。
+[[nodiscard]] Result<void> write_confined(const std::filesystem::path& target,
+                                          std::string_view bytes,
+                                          const std::filesystem::path& root);
+
+// 收紧文件权限。POSIX chmod；Windows 依赖用户目录 ACL（P2 再补受限 ACL），
+// 这里是无操作。
+[[nodiscard]] Result<void> restrict_permissions(const std::filesystem::path& target,
+                                               unsigned mode = 0600);
+
+// path 是否在 root 内（含 root 本身）。Windows/macOS 大小写不敏感。
+[[nodiscard]] bool path_is_within(const std::filesystem::path& root,
+                                  const std::filesystem::path& path);
+
 } // namespace pi::platform

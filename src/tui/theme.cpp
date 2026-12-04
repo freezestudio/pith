@@ -1,4 +1,5 @@
 #include "tui/theme.hpp"
+#include "base/fs.hpp"
 
 #include "provider/types.hpp"
 
@@ -143,11 +144,11 @@ Theme builtin_theme(std::string_view name) {
 Result<Theme> load_theme_file(const std::filesystem::path& path) {
   Json raw;
   if (!read_theme_file(path, raw)) {
-    return fail("无法读取主题 JSON: " + path.native());
+    return fail("无法读取主题 JSON: " + pi::fs::to_utf8(path));
   }
   const std::string parent = raw.value("extends", "dark");
   Theme theme = builtin_theme(parent);
-  theme.name = raw.value("name", path.stem().native());
+  theme.name = raw.value("name", pi::fs::to_utf8(path.stem()));
 
   if (const auto colors = raw.find("colors"); colors != raw.end() && colors->is_object()) {
     const auto apply = [&](const char* key, std::string& target) {

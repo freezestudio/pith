@@ -29,6 +29,8 @@ fi
 files=$(printf '%s\n' "$files" | grep -v '^src/platform/' || true)
 # 路径↔UTF-8 的唯一转换层，允许在这里出现 native()。
 files=$(printf '%s\n' "$files" | grep -v '^src/base/fs\.hpp$' || true)
+# 公开插件 SDK 头需要按平台定义导出宏，是合法的单一条件编译点。
+files=$(printf '%s\n' "$files" | grep -v '^include/pith/plugin/plugin_v1\.h$' || true)
 
 if [[ -z "$files" ]]; then
   echo "portability: 没有可检查的文件" >&2

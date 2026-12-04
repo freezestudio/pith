@@ -1,4 +1,5 @@
 #include "provider/models.hpp"
+#include "platform/process.hpp"
 
 #include <cstdio>
 #include <cstdlib>
@@ -7,7 +8,6 @@
 #include <string>
 #include <vector>
 
-#include <unistd.h>
 
 namespace {
 
@@ -25,7 +25,7 @@ struct TempDir {
 
   TempDir() {
     path = std::filesystem::temp_directory_path() /
-           ("pi-models-test-" + std::to_string(::getpid()) + "-" +
+           ("pi-models-test-" + std::to_string(pi::platform::process_id()) + "-" +
             std::to_string(std::rand()));
     std::filesystem::create_directories(path);
   }
@@ -136,8 +136,8 @@ void test_models() {
     }
   })json");
 
-  setenv("PI_TEST_MODEL_KEY", "secret-key", 1);
-  setenv("PI_TEST_HEADER", "provider-value", 1);
+  pi::platform::set_env("PI_TEST_MODEL_KEY", "secret-key");
+  pi::platform::set_env("PI_TEST_HEADER", "provider-value");
   std::vector<std::string> warnings;
   const auto registry = pi::provider::ModelRegistry::load(agent, dir.path / ".pi", warnings);
   check(warnings.empty(), "models: 无警告");
@@ -297,7 +297,7 @@ void test_models() {
   check(pi::provider::format_token_count(1'000'000) == "1M", "models: token 格式 M");
   check(pi::provider::format_token_count(131'100) == "131.1K", "models: token 格式 K");
 
-  unsetenv("PI_TEST_MODEL_KEY");
+  pi::platform::unset_env("PI_TEST_MODEL_KEY");
 }
 
 void test_project_override() {
@@ -433,8 +433,8 @@ void test_catalog() {
   const auto agent = dir.path / "agent";
   std::filesystem::create_directories(agent);
 
-  unsetenv("CLOUDFLARE_ACCOUNT_ID");
-  unsetenv("CLOUDFLARE_GATEWAY_ID");
+  pi::platform::unset_env("CLOUDFLARE_ACCOUNT_ID");
+  pi::platform::unset_env("CLOUDFLARE_GATEWAY_ID");
   std::vector<std::string> warnings;
   const auto registry = pi::provider::ModelRegistry::load(agent, {}, warnings);
   check(warnings.empty(), "catalog: 无警告");
@@ -518,12 +518,12 @@ void test_catalog() {
 
   std::string expandable = "https://example.com/{PI_TEST_EXPAND_KEY}";
   check(!pi::provider::expand_env_placeholders(expandable), "catalog: 缺少环境变量");
-  setenv("PI_TEST_EXPAND_KEY", "value", 1);
+  pi::platform::set_env("PI_TEST_EXPAND_KEY", "value");
   expandable = "https://example.com/{PI_TEST_EXPAND_KEY}";
   check(pi::provider::expand_env_placeholders(expandable) &&
             expandable == "https://example.com/value",
         "catalog: baseUrl 环境变量展开");
-  unsetenv("PI_TEST_EXPAND_KEY");
+  pi::platform::unset_env("PI_TEST_EXPAND_KEY");
 
   check(pi::provider::provider_env_key("groq") == "GROQ_API_KEY", "catalog: groq env");
   check(pi::provider::provider_env_key("openrouter") == "OPENROUTER_API_KEY",

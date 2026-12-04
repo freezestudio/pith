@@ -1,8 +1,11 @@
 #include "auth/auth.hpp"
+#include "base/base64.hpp"
+#include "base/fs.hpp"
 
 #include "auth/callback_server.hpp"
 #include "auth/oauth.hpp"
 #include "config/paths.hpp"
+#include "platform/dpapi.hpp"
 #include "platform/fsutil.hpp"
 #include "platform/process.hpp"
 #include "provider/models.hpp"
@@ -52,8 +55,25 @@ bool read_auth(const std::filesystem::path& path, Json& out) {
   if (!in) {
     return false;
   }
+  std::string text{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+  static constexpr std::string_view kDpapiHeader = "PITH-DPAPI-1";
+  if (text.starts_with(kDpapiHeader)) {
+    const std::size_t newline = text.find(static_cast<char>(10));
+    if (newline == std::string::npos) {
+      return false;
+    }
+    const auto decoded = pi::base::base64_decode(std::string_view{text}.substr(newline + 1));
+    if (!decoded) {
+      return false;
+    }
+    const auto plain = pi::platform::dpapi_unprotect(*decoded);
+    if (!plain) {
+      return false;
+    }
+    text = *plain;
+  }
   try {
-    out = Json::parse(in);
+    out = Json::parse(text);
   } catch (const std::exception&) {
     return false;
   }
@@ -107,7 +127,19 @@ bool write_auth(const std::filesystem::path& path, const Json& auth, std::string
     return false;
   }
 
-  const std::string text = dump_json(auth, 2) + "\n";
+  std::string text = dump_json(auth, 2) + "\n";
+  if (platform::get_env("PITH_AUTH_DPAPI").value_or("") == "1") {
+    if (!platform::dpapi_available()) {
+      error = "PITH_AUTH_DPAPI=1 但当前平台不支持 DPAPI";
+      return false;
+    }
+    const auto encrypted = platform::dpapi_protect(text);
+    if (!encrypted) {
+      error = encrypted.error().message;
+      return false;
+    }
+    text = "PITH-DPAPI-1\n" + pi::base::base64_encode(*encrypted) + "\n";
+  }
   // 同目录临时文件 + fsync + 原子替换（POSIX rename / Windows MoveFileEx）。
   if (const auto written = platform::atomic_write(path, text, 0600); !written) {
     error = "写入 auth.json 失败: " + written.error().message;
@@ -261,11 +293,11 @@ int run_auth_command(int argc, char** argv) {
   if (!exists && command != "login") {
     // check 指定了 provider 时仍要继续并检查环境变量；无参数时没有可枚举项。
     if (command == "list") {
-      std::cout << "auth.json 不存在或为空: " << path.native() << '\n';
+      std::cout << "auth.json 不存在或为空: " << pi::fs::to_utf8(path) << '\n';
       return 0;
     }
     if (command == "check" && argc < 3) {
-      std::cout << "auth.json 不存在或为空: " << path.native() << '\n';
+      std::cout << "auth.json 不存在或为空: " << pi::fs::to_utf8(path) << '\n';
       return 1;
     }
   }
@@ -375,7 +407,7 @@ int run_auth_command(int argc, char** argv) {
         std::cerr << "pith: " << error << '\n';
         return 1;
       }
-      std::cout << "saved " << provider << " (oauth) to " << path.native() << '\n';
+      std::cout << "saved " << provider << " (oauth) to " << pi::fs::to_utf8(path) << '\n';
       return 0;
     }
     if (provider == "anthropic" || provider == "claude") {
@@ -453,7 +485,7 @@ int run_auth_command(int argc, char** argv) {
         std::cerr << "pith: " << error << '\n';
         return 1;
       }
-      std::cout << "saved anthropic (oauth) to " << path.native() << '\n';
+      std::cout << "saved anthropic (oauth) to " << pi::fs::to_utf8(path) << '\n';
       return 0;
     }
 
@@ -472,7 +504,7 @@ int run_auth_command(int argc, char** argv) {
       std::cerr << "pith: " << error << '\n';
       return 1;
     }
-    std::cout << "saved " << provider << " to " << path.native() << '\n';
+    std::cout << "saved " << provider << " to " << pi::fs::to_utf8(path) << '\n';
     return 0;
   }
 

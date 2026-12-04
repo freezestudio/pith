@@ -9,8 +9,6 @@
 #include "base/error.hpp"
 #include "tool_api/tool.hpp"
 
-#include <sys/types.h>
-
 #include <atomic>
 #include <condition_variable>
 #include <cstdint>
@@ -23,6 +21,10 @@
 #include <unordered_map>
 #include <utility>
 #include <vector>
+
+namespace pi::platform {
+class ChildProcess;
+}
 
 namespace pi::mcp {
 
@@ -135,9 +137,7 @@ private:
   std::string session_id_;
   bool resources_capable_ = false;
   bool prompts_capable_ = false;
-  pid_t pid_ = -1;
-  int to_child_ = -1;
-  int from_child_ = -1;
+  std::unique_ptr<platform::ChildProcess> process_;
   std::atomic_bool closed_{false};
   std::atomic<std::int64_t> next_id_{1};
   std::mutex session_mutex_;

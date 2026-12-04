@@ -89,6 +89,8 @@ void scrub_sensitive_env() {
 
 void ignore_broken_pipe() { std::signal(SIGPIPE, SIG_IGN); }
 
+void suspend_self() { std::raise(SIGTSTP); }
+
 int process_id() { return static_cast<int>(::getpid()); }
 
 std::optional<std::string> get_env(std::string_view name) {
@@ -148,6 +150,8 @@ void scrub_sensitive_env() {
 
 void ignore_broken_pipe() {}
 
+void suspend_self() {}
+
 int process_id() { return static_cast<int>(::GetCurrentProcessId()); }
 
 std::optional<std::string> get_env(std::string_view name) {
@@ -169,11 +173,19 @@ void set_env(std::string_view name, std::string_view value) {
   const std::wstring key = detail::to_wide(name);
   const std::wstring text = detail::to_wide(value);
   ::SetEnvironmentVariableW(key.c_str(), text.c_str());
+  // SetEnvironmentVariableW 只更新 Win32 环境块；UCRT 的 getenv 读的是
+  // 自己启动时复制的副本，必须同步 _wputenv_s，否则设置后 getenv 看不到。
+#ifdef _MSC_VER
+  ::_wputenv_s(key.c_str(), text.c_str());
+#endif
 }
 
 void unset_env(std::string_view name) {
   const std::wstring key = detail::to_wide(name);
   ::SetEnvironmentVariableW(key.c_str(), nullptr);
+#ifdef _MSC_VER
+  ::_wputenv_s(key.c_str(), L"");
+#endif
 }
 
 std::string read_password(std::string_view prompt) {
@@ -202,5 +214,31 @@ std::string read_password(std::string_view prompt) {
 }
 
 #endif
+
+std::optional<std::string> capture_command(std::string_view command) {
+  if (command.empty()) {
+    return std::nullopt;
+  }
+  const std::string cmd{command};
+#if defined(_WIN32)
+  FILE* pipe = ::_popen(cmd.c_str(), "r");
+#else
+  FILE* pipe = ::popen(cmd.c_str(), "r");
+#endif
+  if (pipe == nullptr) {
+    return std::nullopt;
+  }
+  std::string output;
+  char buffer[512];
+  while (std::fgets(buffer, sizeof(buffer), pipe) != nullptr) {
+    output += buffer;
+  }
+#if defined(_WIN32)
+  ::_pclose(pipe);
+#else
+  ::pclose(pipe);
+#endif
+  return output;
+}
 
 } // namespace pi::platform

@@ -1,4 +1,5 @@
 #include "rpc/run.hpp"
+#include "base/fs.hpp"
 
 #include "runtime/runtime.hpp"
 #include "context/transcript.hpp"
@@ -38,8 +39,8 @@ int run(const config::Options& options) {
   }
 
   Meta meta;
-  meta.cwd = runtime->cwd.native();
-  meta.session_file = runtime->session_path.native();
+  meta.cwd = pi::fs::to_generic_utf8(runtime->cwd);
+  meta.session_file = pi::fs::to_utf8(runtime->session_path);
   meta.session_id = runtime->session->header().id;
   meta.provider = runtime->model.provider;
   meta.model = runtime->model.id;

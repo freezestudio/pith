@@ -13,10 +13,7 @@
 #include "provider/http.hpp"
 #include "provider/retry.hpp"
 
-#include <arpa/inet.h>
-#include <netinet/in.h>
-#include <sys/socket.h>
-#include <unistd.h>
+#include "support/net.hpp"
 
 #include <atomic>
 #include <chrono>
@@ -138,70 +135,23 @@ struct HttpReply {
   std::string headers;
 };
 
-std::string read_http_request(int client) {
-  std::string data;
-  char buffer[4096];
-  while (data.find("\r\n\r\n") == std::string::npos) {
-    const ssize_t n = ::read(client, buffer, sizeof(buffer));
-    if (n <= 0) {
-      return data;
-    }
-    data.append(buffer, static_cast<std::size_t>(n));
-    if (data.size() > 4 * 1024 * 1024) {
-      return data;
-    }
-  }
-  const std::size_t header_end = data.find("\r\n\r\n") + 4;
-  std::size_t content_length = 0;
-  std::string lower = data.substr(0, header_end);
-  for (char& c : lower) {
-    c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-  }
-  const std::size_t key = lower.find("content-length:");
-  if (key != std::string::npos) {
-    content_length = static_cast<std::size_t>(std::strtoul(data.c_str() + key + 15, nullptr, 10));
-  }
-  while (data.size() < header_end + content_length) {
-    const ssize_t n = ::read(client, buffer, sizeof(buffer));
-    if (n <= 0) {
-      break;
-    }
-    data.append(buffer, static_cast<std::size_t>(n));
-  }
-  return data;
-}
-
 class LocalHttpServer {
 public:
   explicit LocalHttpServer(std::vector<HttpReply> replies) : replies_(std::move(replies)) {
-    fd_ = ::socket(AF_INET, SOCK_STREAM, 0);
-    int one = 1;
-    ::setsockopt(fd_, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
-    sockaddr_in address{};
-    address.sin_family = AF_INET;
-    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    address.sin_port = 0;
-    if (::bind(fd_, reinterpret_cast<sockaddr*>(&address), sizeof(address)) != 0 ||
-        ::listen(fd_, 8) != 0) {
+    if (!server_.ok()) {
       return;
     }
-    socklen_t length = sizeof(address);
-    ::getsockname(fd_, reinterpret_cast<sockaddr*>(&address), &length);
-    port_ = ntohs(address.sin_port);
     thread_ = std::thread([this] { run(); });
   }
 
   ~LocalHttpServer() {
-    if (fd_ >= 0) {
-      ::shutdown(fd_, SHUT_RDWR);
-      ::close(fd_);
-    }
+    server_.close();
     if (thread_.joinable()) {
       thread_.join();
     }
   }
 
-  [[nodiscard]] int port() const { return port_; }
+  [[nodiscard]] int port() const { return server_.port(); }
   [[nodiscard]] std::size_t request_count() const { return request_count_; }
   [[nodiscard]] std::string last_request() const {
     std::lock_guard lock(mutex_);
@@ -216,37 +166,22 @@ public:
 private:
   void run() {
     for (const auto& reply : replies_) {
-      const int client = ::accept(fd_, nullptr, nullptr);
-      if (client < 0) {
+      auto client = server_.accept();
+      if (!client) {
         return;
       }
       {
         std::lock_guard lock(mutex_);
-        last_request_ = read_http_request(client);
+        last_request_ = pi::test::read_http_request(*client);
         requests_.push_back(last_request_);
       }
       ++request_count_;
-      std::string response = "HTTP/1.1 " + std::to_string(reply.status) + " X\r\n";
-      response += "Content-Type: text/event-stream\r\n";
-      response += "Content-Length: " + std::to_string(reply.body.size()) + "\r\n";
-      response += "Connection: close\r\n";
-      response += reply.headers;
-      response += "\r\n";
-      response += reply.body;
-      std::size_t sent = 0;
-      while (sent < response.size()) {
-        const ssize_t n = ::write(client, response.data() + sent, response.size() - sent);
-        if (n <= 0) {
-          break;
-        }
-        sent += static_cast<std::size_t>(n);
-      }
-      ::close(client);
+      (void)pi::test::write_http_response(*client, reply.status, reply.body, "text/event-stream",
+                                          reply.headers);
     }
   }
 
-  int fd_ = -1;
-  int port_ = 0;
+  pi::test::TcpServer server_;
   std::vector<HttpReply> replies_;
   std::thread thread_;
   std::atomic_size_t request_count_{0};
@@ -259,60 +194,47 @@ private:
 class SlowStreamServer {
 public:
   SlowStreamServer(std::string body, int delay_ms) : body_(std::move(body)), delay_ms_(delay_ms) {
-    fd_ = ::socket(AF_INET, SOCK_STREAM, 0);
-    int one = 1;
-    ::setsockopt(fd_, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
-    sockaddr_in address{};
-    address.sin_family = AF_INET;
-    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    address.sin_port = 0;
-    if (::bind(fd_, reinterpret_cast<sockaddr*>(&address), sizeof(address)) != 0 ||
-        ::listen(fd_, 4) != 0) {
+    if (!server_.ok()) {
       return;
     }
-    socklen_t length = sizeof(address);
-    ::getsockname(fd_, reinterpret_cast<sockaddr*>(&address), &length);
-    port_ = ntohs(address.sin_port);
     thread_ = std::thread([this] { run(); });
   }
 
   ~SlowStreamServer() {
-    if (fd_ >= 0) {
-      ::shutdown(fd_, SHUT_RDWR);
-      ::close(fd_);
-    }
+    server_.close();
     if (thread_.joinable()) {
       thread_.join();
     }
   }
 
-  [[nodiscard]] int port() const { return port_; }
+  [[nodiscard]] int port() const { return server_.port(); }
 
 private:
   void run() {
-    const int client = ::accept(fd_, nullptr, nullptr);
-    if (client < 0) {
+    auto client = server_.accept();
+    if (!client) {
       return;
     }
     char buffer[4096];
-    const ssize_t ignored = ::read(client, buffer, sizeof(buffer));
-    (void)ignored;
-    std::string head = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n";
+    (void)client->read_some(buffer, sizeof(buffer), 5000);
+    // 故意不写 Content-Length：让客户端在数据停滞时触发 idle 超时。
+    std::string head = "HTTP/1.1 200 OK";
+    const auto crlf = [&head] {
+      head.push_back(static_cast<char>(13));
+      head.push_back(static_cast<char>(10));
+    };
+    crlf();
+    head += "Content-Type: text/event-stream";
+    crlf();
+    head += "Connection: close";
+    crlf();
+    crlf();
     head += body_;
-    std::size_t sent = 0;
-    while (sent < head.size()) {
-      const ssize_t n = ::write(client, head.data() + sent, head.size() - sent);
-      if (n <= 0) {
-        break;
-      }
-      sent += static_cast<std::size_t>(n);
-    }
+    (void)client->write_all(head);
     std::this_thread::sleep_for(std::chrono::milliseconds(delay_ms_));
-    ::close(client);
   }
 
-  int fd_ = -1;
-  int port_ = 0;
+  pi::test::TcpServer server_;
   std::string body_;
   int delay_ms_;
   std::thread thread_;

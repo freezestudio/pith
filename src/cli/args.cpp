@@ -1,5 +1,6 @@
 #include "cli/args.hpp"
 
+#include "base/fs.hpp"
 #include "config/tool_filter.hpp"
 
 #include <charconv>
@@ -165,7 +166,7 @@ ParseResult parse_args(int argc, char** argv) {
           return result;
         }
         options.export_html = true;
-        options.export_input = text;
+        options.export_input = pi::fs::from_utf8(text);
         continue;
       }
     }
@@ -582,7 +583,7 @@ ParseResult parse_args(int argc, char** argv) {
         if (matched < 0) {
           return result;
         }
-        options.session_path = text;
+        options.session_path = pi::fs::from_utf8(text);
         continue;
       }
       if ((matched = take_value("--fork", text)) != 0) {
@@ -596,14 +597,14 @@ ParseResult parse_args(int argc, char** argv) {
         if (matched < 0) {
           return result;
         }
-        options.cwd = text;
+        options.cwd = pi::fs::from_utf8(text);
         continue;
       }
       if ((matched = take_value("--agent-dir", text)) != 0) {
         if (matched < 0) {
           return result;
         }
-        options.agent_dir = text;
+        options.agent_dir = pi::fs::from_utf8(text);
         options.agent_dir_set = true;
         continue;
       }
@@ -611,7 +612,7 @@ ParseResult parse_args(int argc, char** argv) {
         if (matched < 0) {
           return result;
         }
-        options.session_dir = text;
+        options.session_dir = pi::fs::from_utf8(text);
         continue;
       }
       if ((matched = take_value("--max-turns", text)) != 0) {

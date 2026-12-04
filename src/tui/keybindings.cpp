@@ -1,4 +1,5 @@
 #include "tui/keybindings.hpp"
+#include "base/fs.hpp"
 
 #include "provider/types.hpp"
 #include "base/utf8.hpp"
@@ -386,7 +387,7 @@ Result<void> Keybindings::merge_file(const std::filesystem::path& path,
       static_cast<unsigned char>(body[1]) == 0xBB && static_cast<unsigned char>(body[2]) == 0xBF) {
     body.erase(0, 3);
   }
-  return apply_json(body, path.native(), warnings);
+  return apply_json(body, pi::fs::to_utf8(path), warnings);
 }
 
 Result<void> Keybindings::apply_json(const std::string& body, std::string_view source,

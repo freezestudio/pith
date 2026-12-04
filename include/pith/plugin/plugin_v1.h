@@ -21,6 +21,15 @@ extern "C" {
 #define PITH_PLUGIN_API_VERSION 1u
 #define PITH_PLUGIN_ENTRY_SYMBOL "pith_plugin_entry_v1"
 
+/* 插件导出入口必须带这个标记，Windows 上否则 DLL 导出表为空。 */
+#if defined(_WIN32)
+#define PITH_PLUGIN_EXPORT __declspec(dllexport)
+#elif defined(__GNUC__) || defined(__clang__)
+#define PITH_PLUGIN_EXPORT __attribute__((visibility("default")))
+#else
+#define PITH_PLUGIN_EXPORT
+#endif
+
 typedef struct pith_host_api_v1 pith_host_api_v1;
 typedef struct pith_plugin_v1 pith_plugin_v1;
 

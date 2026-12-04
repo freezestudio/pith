@@ -3,10 +3,6 @@
 #include "base/fs.hpp"
 #include "platform/fsutil.hpp"
 
-#include <fcntl.h>
-#include <sys/stat.h>
-#include <unistd.h>
-
 #include <cerrno>
 #include <cstddef>
 #include <cstdio>
@@ -47,160 +43,58 @@ std::filesystem::path resolve_path(std::string_view raw, const std::filesystem::
 Result<std::string> read_text_file(const std::filesystem::path& path) {
   std::error_code ec;
   if (!std::filesystem::exists(path, ec)) {
-    return fail("文件不存在: " + path.native());
+    return fail("文件不存在: " + pi::fs::to_utf8(path));
   }
   if (std::filesystem::is_directory(path, ec)) {
-    return fail("路径是目录: " + path.native());
+    return fail("路径是目录: " + pi::fs::to_utf8(path));
   }
   // /dev/zero、FIFO、socket 等 file_size 为 0 且可能无限读/阻塞，
   // 统一拒绝，避免 read/grep 被合法参数拖死。
   if (!std::filesystem::is_regular_file(path, ec)) {
-    return fail("不是普通文件: " + path.native());
+    return fail("不是普通文件: " + pi::fs::to_utf8(path));
   }
 
   const auto size = std::filesystem::file_size(path, ec);
   if (ec) {
-    return fail("无法读取文件大小: " + path.native());
+    return fail("无法读取文件大小: " + pi::fs::to_utf8(path));
   }
   if (size > kMaxTextFileSize) {
-    return fail("文件过大（" + std::to_string(size) + " 字节）: " + path.native());
+    return fail("文件过大（" + std::to_string(size) + " 字节）: " + pi::fs::to_utf8(path));
   }
 
   std::ifstream in(path, std::ios::binary);
   if (!in) {
-    return fail("无法打开文件: " + path.native());
+    return fail("无法打开文件: " + pi::fs::to_utf8(path));
   }
 
   std::string data{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
   if (!in.good() && !in.eof()) {
-    return fail("读取文件失败: " + path.native());
+    return fail("读取文件失败: " + pi::fs::to_utf8(path));
   }
   return data;
 }
 
-namespace {
-
-Result<void> write_all(int fd, std::string_view content) {
-  std::size_t offset = 0;
-  while (offset < content.size()) {
-    const ssize_t written = ::write(fd, content.data() + offset, content.size() - offset);
-    if (written < 0) {
-      if (errno == EINTR) {
-        continue;
-      }
-      return fail(std::string{"写入失败: "} + std::strerror(errno));
-    }
-    offset += static_cast<std::size_t>(written);
-  }
-  return {};
-}
-
-// workspace 模式：从 root 开始逐级 openat(O_NOFOLLOW)，在同一个 fd 树上
-// 创建目录并写最终文件。即使检查与写入之间目录被换成指向外部的符号链接，
-// 也只会得到 ELOOP/ENOTDIR，不会写到 root 之外。
-Result<void> write_text_confined(const std::filesystem::path& path, std::string_view content,
-                                 const std::filesystem::path& root) {
-  std::error_code ec;
-  std::filesystem::path root_abs = std::filesystem::weakly_canonical(root, ec);
-  if (ec) {
-    root_abs = std::filesystem::absolute(root, ec);
-    if (ec) {
-      return fail("无法解析工作区路径: " + root.native());
-    }
-  }
-  std::filesystem::path target = std::filesystem::weakly_canonical(path, ec);
-  if (ec) {
-    target = std::filesystem::absolute(path);
-  }
-  const std::filesystem::path relative = target.lexically_relative(root_abs);
-  if (relative.empty() || relative == "." || relative.is_absolute() ||
-      *relative.begin() == "..") {
-    return fail("sandbox: 路径不在工作区内: " + path.native());
-  }
-
-  int dir_fd = ::open(root_abs.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
-  if (dir_fd < 0) {
-    return fail("无法打开工作区目录: " + root_abs.native() + ": " + std::strerror(errno));
-  }
-
-  Result<void> outcome;
-  auto it = relative.begin();
-  for (; it != relative.end(); ++it) {
-    const std::string name = pi::fs::to_string(*it);
-    if (name.empty() || name == ".") {
-      continue;
-    }
-    if (name == "..") {
-      outcome = fail("sandbox: 路径包含 ..: " + path.native());
-      break;
-    }
-    const bool last = std::next(it) == relative.end();
-    if (!last) {
-      int next_fd = ::openat(dir_fd, name.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
-      if (next_fd < 0 && errno == ENOENT) {
-        if (::mkdirat(dir_fd, name.c_str(), 0755) != 0 && errno != EEXIST) {
-          outcome = fail("无法创建目录 " + name + ": " + std::strerror(errno));
-          break;
-        }
-        next_fd = ::openat(dir_fd, name.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
-      }
-      if (next_fd < 0) {
-        outcome = fail("sandbox: 拒绝进入非目录/符号链接 " + name + ": " + std::strerror(errno));
-        break;
-      }
-      ::close(dir_fd);
-      dir_fd = next_fd;
-      continue;
-    }
-
-    int file_fd = ::openat(dir_fd, name.c_str(), O_WRONLY | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0644);
-    if (file_fd < 0) {
-      outcome = fail("无法写入文件 " + path.native() + ": " + std::strerror(errno));
-      break;
-    }
-    if (::ftruncate(file_fd, 0) != 0) {
-      outcome = fail("无法截断文件 " + path.native() + ": " + std::strerror(errno));
-    } else {
-      outcome = write_all(file_fd, content);
-    }
-    if (::close(file_fd) != 0 && outcome) {
-      outcome = fail("关闭文件失败: " + path.native() + ": " + std::strerror(errno));
-    }
-    break;
-  }
-
-  if (dir_fd >= 0) {
-    ::close(dir_fd);
-  }
-  if (outcome) {
-    return outcome;
-  }
-  return {};
-}
-
-} // namespace
-
 Result<void> write_text_file(const std::filesystem::path& path, std::string_view content,
                              const SandboxConfig& sandbox) {
   if (sandbox_enabled(sandbox)) {
-    return write_text_confined(path, content, sandbox.root);
+    return platform::write_confined(path, content, sandbox.root);
   }
 
   std::error_code ec;
   if (path.has_parent_path()) {
     std::filesystem::create_directories(path.parent_path(), ec);
     if (ec) {
-      return fail("无法创建目录 " + path.parent_path().native() + ": " + ec.message());
+      return fail("无法创建目录 " + pi::fs::to_utf8(path.parent_path()) + ": " + ec.message());
     }
   }
   std::ofstream out(path, std::ios::binary | std::ios::trunc);
   if (!out) {
-    return fail("无法写入文件: " + path.native());
+    return fail("无法写入文件: " + pi::fs::to_utf8(path));
   }
   out.write(content.data(), static_cast<std::streamsize>(content.size()));
   out.flush();
   if (!out) {
-    return fail("写入文件失败: " + path.native());
+    return fail("写入文件失败: " + pi::fs::to_utf8(path));
   }
   return {};
 }

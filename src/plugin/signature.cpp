@@ -1,16 +1,16 @@
 #include "plugin/signature.hpp"
+#include "base/fs.hpp"
 
 #include "base/base64.hpp"
 #include "base/crypto.hpp"
 #include "base/ed25519.hpp"
+#include "platform/fsutil.hpp"
 
 #include <algorithm>
 #include <cstdio>
 #include <fstream>
 #include <iterator>
 #include <random>
-
-#include <sys/stat.h>
 
 namespace pi::plugin {
 
@@ -73,12 +73,12 @@ void merge_trust_file(std::map<std::string, std::string>& keys,
   try {
     root = Json::parse(in);
   } catch (const std::exception& e) {
-    warnings.push_back(path.native() + ": 插件信任库解析失败: " + e.what());
+    warnings.push_back(pi::fs::to_utf8(path) + ": 插件信任库解析失败: " + e.what());
     return;
   }
   const auto entries = root.find("keys");
   if (entries == root.end() || !entries->is_object()) {
-    warnings.push_back(path.native() + ": 插件信任库缺少 keys 对象");
+    warnings.push_back(pi::fs::to_utf8(path) + ": 插件信任库缺少 keys 对象");
     return;
   }
   for (auto it = entries->begin(); it != entries->end(); ++it) {
@@ -99,12 +99,12 @@ bool write_private_file(const std::filesystem::path& path, std::string_view cont
   std::filesystem::create_directories(path.parent_path(), ec);
   std::ofstream out(path, std::ios::binary | std::ios::trunc);
   if (!out) {
-    error = "无法写入 " + path.native();
+    error = "无法写入 " + pi::fs::to_utf8(path);
     return false;
   }
   out.write(content.data(), static_cast<std::streamsize>(content.size()));
   out.close();
-  ::chmod(path.native().c_str(), 0600);
+  (void)platform::restrict_permissions(path, 0600);
   return true;
 }
 
@@ -114,11 +114,11 @@ Result<PluginKeyFile> parse_key_json(const Json& root, const std::filesystem::pa
   key.public_key = root.value("publicKey", "");
   key.seed = root.value("privateKey", "");
   if (key.seed.empty()) {
-    return fail(path.native() + ": 缺少 privateKey（base64 种子）");
+    return fail(pi::fs::to_utf8(path) + ": 缺少 privateKey（base64 种子）");
   }
   const auto seed_bytes = base::base64_decode(key.seed);
   if (!seed_bytes || seed_bytes->size() != 32) {
-    return fail(path.native() + ": privateKey 必须是 32 字节种子（base64）");
+    return fail(pi::fs::to_utf8(path) + ": privateKey 必须是 32 字节种子（base64）");
   }
   const std::string& seed = *seed_bytes;
   const auto derived = crypto::ed25519_public_key(seed);
@@ -192,10 +192,10 @@ Result<void> TrustStore::add(const std::filesystem::path& agent_dir, std::string
     try {
       root = Json::parse(in);
     } catch (const std::exception& e) {
-      return fail(path.native() + ": 信任库解析失败: " + e.what());
+      return fail(pi::fs::to_utf8(path) + ": 信任库解析失败: " + e.what());
     }
     if (!root.is_object()) {
-      return fail(path.native() + ": 信任库根节点必须是对象");
+      return fail(pi::fs::to_utf8(path) + ": 信任库根节点必须是对象");
     }
   }
   if (!root.contains("keys") || !root["keys"].is_object()) {
@@ -303,16 +303,16 @@ Result<SignatureCheck> sign_manifest_file(const std::filesystem::path& path, std
   }
   std::ifstream in(path, std::ios::binary);
   if (!in) {
-    return fail("无法读取插件清单: " + path.native());
+    return fail("无法读取插件清单: " + pi::fs::to_utf8(path));
   }
   Json root;
   try {
     root = Json::parse(in);
   } catch (const std::exception& e) {
-    return fail(path.native() + ": 清单解析失败: " + e.what());
+    return fail(pi::fs::to_utf8(path) + ": 清单解析失败: " + e.what());
   }
   if (!root.is_object()) {
-    return fail(path.native() + ": 清单根节点必须是对象");
+    return fail(pi::fs::to_utf8(path) + ": 清单根节点必须是对象");
   }
 
   const std::string payload = canonical_payload(root);
@@ -348,13 +348,13 @@ Result<SignatureCheck> sign_manifest_file(const std::filesystem::path& path, std
 Result<PluginKeyFile> read_key_file(const std::filesystem::path& path) {
   std::ifstream in(path, std::ios::binary);
   if (!in) {
-    return fail("无法读取密钥文件: " + path.native());
+    return fail("无法读取密钥文件: " + pi::fs::to_utf8(path));
   }
   Json root;
   try {
     root = Json::parse(in);
   } catch (const std::exception& e) {
-    return fail(path.native() + ": 密钥解析失败: " + e.what());
+    return fail(pi::fs::to_utf8(path) + ": 密钥解析失败: " + e.what());
   }
   return parse_key_json(root, path);
 }
