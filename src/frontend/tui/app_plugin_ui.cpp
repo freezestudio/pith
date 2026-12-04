@@ -57,10 +57,13 @@ Result<provider::Json> App::handle_plugin_ui_request(const provider::Json& reque
   }
   // 串行化：第二个插件 UI 请求会等前一个对话结束，而不是覆盖状态。
   std::lock_guard serial(plugin_ui_serial_mutex_);
+  report_status("blocked", kind == "confirm" ? "permission" : "question",
+                request.value("title", request.value("text", "插件请求")));
   notify_plugins("ui_prompt_start", provider::Json{{"kind", kind}});
   if (kind == "confirm") {
     const std::string text = request.value("text", "插件请求确认");
     const bool allowed = confirm_tool_call("plugin", request, text, &shell_abort_);
+    report_status(running_.load(std::memory_order_relaxed) ? "working" : "idle");
     notify_plugins("ui_prompt_end", provider::Json{{"kind", kind}, {"cancelled", !allowed}});
     return provider::Json{{"value", allowed}};
   }
@@ -84,6 +87,7 @@ Result<provider::Json> App::handle_plugin_ui_request(const provider::Json& reque
       plugin_ui_.items = parse_items(request);
       if (plugin_ui_.items.empty()) {
         plugin_ui_.active = false;
+        report_status(running_.load(std::memory_order_relaxed) ? "working" : "idle");
         notify_plugins("ui_prompt_end",
                        provider::Json{{"kind", kind}, {"cancelled", true}});
         return fail("select 请求缺少 items");
@@ -129,6 +133,7 @@ Result<provider::Json> App::handle_plugin_ui_request(const provider::Json& reque
   // 超时/外部取消也要让主线程擦掉残留对话框。
   prompt_dirty_.store(true, std::memory_order_relaxed);
   wake_main();
+  report_status(running_.load(std::memory_order_relaxed) ? "working" : "idle");
   notify_plugins("ui_prompt_end",
                  provider::Json{{"kind", kind}, {"cancelled", !answer.has_value()}});
   return answer;

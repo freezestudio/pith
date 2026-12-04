@@ -66,6 +66,10 @@ int App::run() {
     std::cout << "\x1b[?1049h\x1b[2J\x1b[H\x1b[?1000h\x1b[?1002h\x1b[?1006h" << std::flush;
   }
 
+  // OSC 7501/7577：终端支持时才发送。新会话无消息时 update 会清理 resume 记录。
+  report_status("idle");
+  update_resume_command();
+
   if (show_startup_) {
     print_startup();
   } else if (!session_note_.empty()) {
@@ -177,6 +181,10 @@ int App::run() {
   }
 
   restore_signal_handlers();
+  if (!terminate_requested()) {
+    // 用户主动退出：终端不需要再恢复这个会话。信号退出则保留记录。
+    clear_terminal_records();
+  }
   terminal_.restore();
 
   return 0;

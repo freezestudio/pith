@@ -142,6 +142,12 @@ private:
   void emit_text(std::string_view text);
   void emit_indented(std::string_view text, const char* color);
   void emit_line(const std::string& text);
+  // 直接写终端的 OSC 序列（7501/7577），不进入 transcript。
+  void write_terminal(std::string_view sequence);
+  void report_status(std::string state, std::string kind = {}, std::string message = {});
+  void update_resume_command();
+  // 用户主动退出：移除终端里的 resume/status 记录。
+  void clear_terminal_records();
   void ensure_newline();
   void ensure_blank_line();
   void notify_abort();
@@ -260,6 +266,10 @@ private:
   ToolView tool_view_;
   // notices.cacheMisses：上一次 assistant 响应的 prompt cache 命中样本。
   std::optional<CacheUsageSample> last_cache_sample_;
+  // OSC 7501/7577 终端协议状态。
+  std::optional<std::string> resume_token_;
+  bool program_status_ = false;
+  std::string last_status_sequence_;
   void apply_tool_expansion(bool expanded);
   // 生成单个工具块在展开/折叠状态下的渲染行。
   [[nodiscard]] std::vector<std::string> tool_block_lines(std::size_t index,

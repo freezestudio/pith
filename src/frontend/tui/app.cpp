@@ -14,6 +14,10 @@
 #include "tui/component.hpp"
 #include "tui/external_editor.hpp"
 #include "tui/terminal_image.hpp"
+#include "tui/terminal_protocol.hpp"
+#include "tui/resume_command.hpp"
+#include "base/fs.hpp"
+#include "platform/process.hpp"
 #include "base/image.hpp"
 #include "base/utf8.hpp"
 #include "base/version.hpp"
@@ -293,6 +297,8 @@ App::App(agent::AgentLoop& loop, session::Session& session, runtime::Runtime& ru
     std::snprintf(text, sizeof(text), "\u00b7 cache warming cost $%.4f", outcome.usage.cost);
     emit_line(paint(text, c_dim()));
   });
+  resume_token_ = tui::resume_token();
+  program_status_ = tui::program_status_enabled();
 }
 
 App::~App() {
@@ -639,6 +645,63 @@ void App::emit_line(const std::string& text) {
   std::cout << text << '\n';
   std::cout.flush();
   at_line_start_ = true;
+}
+
+void App::write_terminal(std::string_view sequence) {
+  if (sequence.empty()) {
+    return;
+  }
+  std::lock_guard lock(io_);
+  std::cout << sequence << std::flush;
+}
+
+void App::report_status(std::string state, std::string kind, std::string message) {
+  if (!program_status_) {
+    return;
+  }
+  if (message.empty()) {
+    message = session_.session_name();
+  }
+  const std::string sequence = tui::osc_status({std::move(state), std::move(kind),
+                                                std::move(message), "pith"});
+  std::lock_guard lock(io_);
+  if (sequence.empty() || sequence == last_status_sequence_) {
+    return;
+  }
+  last_status_sequence_ = sequence;
+  std::cout << sequence << std::flush;
+}
+
+void App::update_resume_command() {
+  if (!resume_token_) {
+    return;
+  }
+  const int pid = pi::platform::process_id();
+  const auto now = static_cast<std::int64_t>(std::time(nullptr));
+  if (session_.message_count() == 0) {
+    write_terminal(tui::osc_resume_clear(*resume_token_, pid, now));
+    return;
+  }
+  const std::vector<std::string> argv =
+      tui::build_resume_argv(runtime_.options, session_.header().id, runtime_.session_path);
+  const std::string cwd = pi::fs::to_utf8(runtime_.cwd);
+  const std::string sequence = tui::osc_resume(*resume_token_, pid, now, argv, cwd);
+  if (sequence.empty() || sequence.size() > 2048) {
+    write_terminal(tui::osc_resume_clear(*resume_token_, pid, now));
+    return;
+  }
+  write_terminal(sequence);
+}
+
+void App::clear_terminal_records() {
+  const int pid = pi::platform::process_id();
+  const auto now = static_cast<std::int64_t>(std::time(nullptr));
+  if (resume_token_) {
+    write_terminal(tui::osc_resume_clear(*resume_token_, pid, now));
+  }
+  if (program_status_) {
+    write_terminal(tui::osc_status_clear());
+  }
 }
 
 void App::ensure_newline() {

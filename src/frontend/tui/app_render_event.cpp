@@ -44,6 +44,34 @@ void App::render_event(const agent::AgentEvent& event) {
   using Kind = agent::AgentEvent::Kind;
 
   switch (event.kind) {
+    case Kind::AgentStart:
+      report_status("working");
+      update_resume_command();
+      break;
+    case Kind::CompactionStart:
+      report_status("working");
+      break;
+    case Kind::CompactionEnd:
+      if (!event.error.empty()) {
+        report_status("error", {}, event.error.substr(0, event.error.find('\n')));
+      } else {
+        report_status("done");
+      }
+      break;
+    case Kind::AgentEnd:
+      if (event.reason == "aborted") {
+        report_status("idle");
+      } else if (event.reason == "error") {
+        report_status("error", {}, event.error.substr(0, event.error.find('\n')));
+      } else {
+        report_status("done");
+      }
+      break;
+    default:
+      break;
+  }
+
+  switch (event.kind) {
   case Kind::MessageStart:
     flush_thinking(true);
     last_delta_channel_.clear();

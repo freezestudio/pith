@@ -1,5 +1,15 @@
 # Changelog
 
+## 未发布
+
+### 终端协议
+
+- TUI 支持 OSC 7501 程序状态（`PITH_PROGRAM_STATUS=1`）：agent 运行/压缩为
+  `working`、插件 UI 为 `blocked`、完成/失败为 `done`/`error`、取消为 `idle`。
+- TUI 支持 OSC 7577 程序恢复：终端设置 `OSC7577_TOKEN` 时报告会话恢复命令，
+  新会话无消息或用户主动退出时清除；信号退出保留记录。命令包含
+  `--session`、非默认目录与限制/资源 flags，超过协议长度上限时改为 clear。
+
 ## 0.1.16 — 2026-12-04
 
 ### 可观测性与 provider 对齐

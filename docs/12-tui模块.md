@@ -470,6 +470,23 @@ Auto compaction→off；settings.json 保留 models 并写入 `showImages=false`
   `/tree` 支持分支切换并生成 branch summary。
 - 暂不支持 Windows ConPTY；目标平台为 Linux/macOS 终端与 tmux。
 
+### 终端状态与恢复（OSC 7501/7577）
+
+- **OSC 7501 状态**：默认关闭；`PITH_PROGRAM_STATUS=1`（兼容
+  `PI_PROGRAM_STATUS`）时向终端报告 `idle`/`working`/`blocked`/`done`/
+  `error`。agent 运行与压缩为 `working`，插件 UI 等待为 `blocked`，
+  取消回到 `idle`。不支持状态协议的终端会忽略这些序列。
+- **OSC 7577 恢复**：仅当终端设置 `OSC7577_TOKEN` 时启用。TUI 启动与每轮
+  agent 开始时报告恢复命令；新会话无消息时发送 `clear`；用户主动退出
+  （Ctrl-D、`/exit`、Ctrl-C 两次）清除记录，SIGHUP/SIGTERM 等信号退出则
+  保留记录供终端重启后恢复。
+- 恢复命令包含 `--session <id|path>`、非默认的 `--agent-dir`/
+  `--session-dir`，以及 `--tools`、`--no-extensions`、`--no-mcp`、
+  `--models`、`--approve` 等限制/资源 flags；模型、thinking 与会话名由
+  会话文件保存，不重复传递。命令超过协议 2048 字节上限时改为发送 `clear`。
+- 子进程启动时经 `scrub_sensitive_env` 移除 `OSC7577_TOKEN`（变量名含
+  `TOKEN`），避免 bash/MCP/插件注册自己的恢复命令。
+
 ### 渲染性能统计
 
 设置 `PITH_TUI_STATS=1` 后：

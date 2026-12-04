@@ -3,6 +3,9 @@
 #include "base/fs.hpp"
 #include "session/store.hpp"
 #include "tui/cache_notice.hpp"
+#include "tui/terminal_protocol.hpp"
+#include "tui/resume_command.hpp"
+#include "config/paths.hpp"
 #include "tui/tool_view.hpp"
 #include "tui/transcript_model.hpp"
 #include "tui/pickers.hpp"
@@ -973,6 +976,100 @@ void test_cache_notice() {
         "cache notice: prompt 规模缩小不提示");
 }
 
+void test_terminal_protocol() {
+  const std::string status =
+      pi::tui::osc_status({"working", "", "Installing updates", "pith"});
+  check(status.starts_with("\x1b]7501;") && status.ends_with("\x1b\\"),
+        "protocol: status OSC 7501");
+  check(status.find("state=working") != std::string::npos &&
+            status.find("app=pith") != std::string::npos &&
+            status.find("msg=SW5zdGFsbGluZyB1cGRhdGVz") != std::string::npos,
+        "protocol: status body");
+  check(pi::tui::osc_status_clear().find("state=clear") != std::string::npos,
+        "protocol: status clear");
+  check(pi::tui::osc_status({"unknown", "", "", "pith"}).empty(),
+        "protocol: 未知状态拒绝");
+
+  const std::string token = "dummy-token-replace-me";
+  const std::vector<std::string> nvim_argv{
+      "nvim", "-S", "/home/user/.local/state/nvim/sessions/8f2c1d.vim"};
+  const std::string resume = pi::tui::osc_resume(token, 74877, 1795543200, nvim_argv);
+  check(resume.starts_with("\x1b]7577;") && resume.ends_with("\x1b\\"),
+        "protocol: resume OSC 7577");
+  check(resume.find(
+            "argv=bnZpbQ==,LVM=,L2hvbWUvdXNlci8ubG9jYWwvc3RhdGUvbnZpbS9zZXNzaW9ucy84ZjJjMWQudmlt") !=
+            std::string::npos,
+        "protocol: resume argv base64");
+  check(resume.find("mac=9dbb99bfb856749a87563839d7ce9062818d78cf25909db93f309e0cd3b1909b") !=
+            std::string::npos,
+        "protocol: resume mac 对拍");
+  const std::string clear = pi::tui::osc_resume_clear(token, 74877, 1795543200);
+  check(clear.find("clear=1") != std::string::npos, "protocol: resume clear body");
+  check(clear.find("mac=c30603369f98fef581a4098be889175b0c74f0641e49f8b25f4326cb38f97c93") !=
+            std::string::npos,
+        "protocol: resume clear mac 对拍");
+
+  check(pi::tui::osc_resume("short", 1, 1, {"pith"}).empty(),
+        "protocol: 非法 token 拒绝");
+  check(pi::tui::osc_resume(token, 1, 1, {"-bad"}).empty(),
+        "protocol: 非法 argv 拒绝");
+  check(pi::tui::osc_resume(token, 1, 1, {"pith"}, "relative/path").empty(),
+        "protocol: 相对 cwd 拒绝");
+
+  pi::platform::set_env("PITH_PROGRAM_STATUS", "1");
+  check(pi::tui::program_status_enabled(), "protocol: 状态开关开启");
+  pi::platform::set_env("PITH_PROGRAM_STATUS", "0");
+  check(!pi::tui::program_status_enabled(), "protocol: 状态开关关闭");
+  pi::platform::unset_env("PITH_PROGRAM_STATUS");
+
+  pi::platform::set_env("OSC7577_TOKEN", token);
+  const auto parsed = pi::tui::resume_token();
+  check(parsed && *parsed == token, "protocol: 读取 OSC7577 token");
+  pi::platform::set_env("OSC7577_TOKEN", "short");
+  check(!pi::tui::resume_token().has_value(), "protocol: 非法 token 忽略");
+  pi::platform::unset_env("OSC7577_TOKEN");
+}
+
+void test_resume_command() {
+  pi::config::Options options;
+  const auto default_agent = pi::config::default_agent_dir();
+  const auto default_sessions = pi::config::default_session_dir();
+  options.agent_dir = default_agent;
+  options.session_dir = default_sessions;
+
+  const auto plain = pi::tui::build_resume_argv(
+      options, "sess-1", default_sessions / "proj" / "2026_sess-1.jsonl");
+  check(!plain.empty() && plain[0] == "pith", "resume argv: 程序名");
+  check(std::find(plain.begin(), plain.end(), "--session") != plain.end() &&
+            std::find(plain.begin(), plain.end(), "sess-1") != plain.end(),
+        "resume argv: 默认目录用 session id");
+  check(std::find(plain.begin(), plain.end(), "--agent-dir") == plain.end(),
+        "resume argv: 默认 agent dir 省略");
+
+  options.tool_allow = {"read", "grep"};
+  options.no_builtin_tools = true;
+  options.load_extensions = false;
+  options.mcp_enabled = false;
+  options.project_trust_set = true;
+  options.project_trusted = false;
+  const auto restricted = pi::tui::build_resume_argv(
+      options, "sess-1", default_sessions / "proj" / "2026_sess-1.jsonl");
+  const auto has = [&](const std::string& flag) {
+    return std::find(restricted.begin(), restricted.end(), flag) != restricted.end();
+  };
+  check(has("--tools") && has("read,grep"), "resume argv: 工具白名单");
+  check(has("--no-builtin-tools"), "resume argv: 关闭内置工具");
+  check(has("--no-extensions"), "resume argv: 关闭扩展");
+  check(has("--no-mcp"), "resume argv: 关闭 MCP");
+  check(has("--no-approve"), "resume argv: 项目不信任");
+
+  const auto external = pi::tui::build_resume_argv(
+      options, "sess-1", std::filesystem::path{"/tmp/external/session.jsonl"});
+  check(std::find(external.begin(), external.end(), "/tmp/external/session.jsonl") !=
+            external.end(),
+        "resume argv: 外部会话用绝对路径");
+}
+
 } // namespace
 
 void test_tool_view() {
@@ -1331,6 +1428,8 @@ int main() {
   test_component_tree();
   test_search();
   test_cache_notice();
+  test_terminal_protocol();
+  test_resume_command();
 
   if (g_failures != 0) {
     std::fprintf(stderr, "%d 项失败\n", g_failures);
