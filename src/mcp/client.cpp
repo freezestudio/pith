@@ -676,16 +676,66 @@ Json Client::http_request(const std::string& method, Json params, std::int64_t t
   for (int attempt = 0;; ++attempt) {
     std::string body;
     bool too_large = false;
-    const provider::HttpResponse response = provider::post_json_stream(
+    bool is_sse = false;
+    std::exception_ptr stream_error;
+    pi::sse::Parser parser;
+    Json result = Json(nullptr);
+    bool found = false;
+
+    const auto handle_event = [&](pi::sse::Event&& event) {
+      if (event.data.empty() || event.data == "[DONE]") {
+        return;
+      }
+      Json incoming;
+      try {
+        incoming = Json::parse(event.data);
+      } catch (const std::exception&) {
+        return;
+      }
+      if (!incoming.is_object() || json_request_id(incoming) != id) {
+        return;
+      }
+      if (incoming.contains("error")) {
+        const auto error = incoming["error"];
+        throw std::runtime_error(error.is_object() ? error.value("message", dump_json(error))
+                                                   : dump_json(error));
+      }
+      if (incoming.contains("result")) {
+        result = incoming["result"];
+        found = true;
+      }
+    };
+    const auto on_response =
+        [&is_sse](long,
+                  const std::vector<std::pair<std::string, std::string>>& headers) {
+          for (const auto& [key, value] : headers) {
+            if (key == "content-type" &&
+                value.find("text/event-stream") != std::string::npos) {
+              is_sse = true;
+            }
+          }
+        };
+    const provider::HttpResponse response = provider::post_json_stream_ex(
         url_, build_headers(), payload,
-        [&body, &too_large](std::string_view bytes) {
+        [&](std::string_view bytes) -> bool {
+          if (is_sse) {
+            // 增量解析：匹配到当前请求的 result 后立即停止读取，不等整个连接结束。
+            try {
+              parser.feed(bytes, handle_event);
+            } catch (...) {
+              stream_error = std::current_exception();
+              return false;
+            }
+            return !found;
+          }
           if (body.size() + bytes.size() > 32 * 1024 * 1024) {
             too_large = true;
-            return;
+            return false;
           }
           body.append(bytes);
+          return true;
         },
-        timeout_ms, abort);
+        timeout_ms, abort, on_response);
 
     if (!response.ok()) {
       if (attempt < 2 && provider::is_retryable_response(response)) {
@@ -705,38 +755,10 @@ Json Client::http_request(const std::string& method, Json params, std::int64_t t
       session_id_ = session;
     }
 
-    const std::string content_type = response.header("content-type");
-    const bool is_sse = content_type.find("text/event-stream") != std::string::npos;
-
-    Json result = Json(nullptr);
-    bool found = false;
-
-    if (is_sse) {
-      pi::sse::Parser parser;
-      parser.feed(body, [&](pi::sse::Event&& event) {
-        if (event.data.empty() || event.data == "[DONE]") {
-          return;
-        }
-        Json incoming;
-        try {
-          incoming = Json::parse(event.data);
-        } catch (const std::exception&) {
-          return;
-        }
-        if (!incoming.is_object() || json_request_id(incoming) != id) {
-          return;
-        }
-        if (incoming.contains("error")) {
-          const auto error = incoming["error"];
-          throw std::runtime_error(error.is_object() ? error.value("message", dump_json(error))
-                                                     : dump_json(error));
-        }
-        if (incoming.contains("result")) {
-          result = incoming["result"];
-          found = true;
-        }
-      });
-    } else if (!body.empty()) {
+    if (stream_error) {
+      std::rethrow_exception(stream_error);
+    }
+    if (!is_sse && !body.empty()) {
       Json incoming;
       try {
         incoming = Json::parse(body);

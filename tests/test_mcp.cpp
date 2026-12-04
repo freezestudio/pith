@@ -5,6 +5,7 @@
 #include "support/net.hpp"
 
 #include <atomic>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -62,6 +63,8 @@ struct HttpReply {
   int status = 200;
   std::string body;
   std::string headers;
+  // 写完响应后保持连接的时间；用于验证客户端在拿到结果后立即返回。
+  int hold_ms = 0;
 };
 
 class LocalHttpServer {
@@ -98,6 +101,9 @@ private:
       }
       (void)pi::test::write_http_response(*client, reply.status, reply.body, content_type,
                                           reply.headers);
+      if (reply.hold_ms > 0) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(reply.hold_ms));
+      }
     }
   }
 
@@ -294,6 +300,47 @@ void test_mcp_http() {
   check(server.request_count() == 4, "mcp http: 请求次数");
 }
 
+void test_mcp_http_sse_early_return() {
+  const std::string initialize =
+      R"({"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2024-11-05","capabilities":{"tools":{}},"serverInfo":{"name":"remote","version":"1"}}})";
+  const std::string tools_list =
+      "event: message\n"
+      R"(data: {"jsonrpc":"2.0","id":2,"result":{"tools":[{"name":"remote_echo","description":"Remote echo","inputSchema":{"type":"object","properties":{"text":{"type":"string"}}}}]}})"
+      "\n\n";
+  const std::string call =
+      "event: message\n"
+      R"(data: {"jsonrpc":"2.0","id":3,"result":{"content":[{"type":"text","text":"remote: hi"}],"isError":false}})"
+      "\n\n";
+
+  LocalHttpServer server({
+      HttpReply{200, initialize, "Content-Type: application/json\r\nMcp-Session-Id: sess-1\r\n", 0},
+      HttpReply{202, "", "", 0},
+      HttpReply{200, tools_list, "Content-Type: text/event-stream\r\n", 0},
+      HttpReply{200, call, "Content-Type: text/event-stream\r\n", 800},
+  });
+
+  TempDir dir;
+  const auto agent = dir.path / "agent";
+  const std::string config =
+      std::string{"{\"mcpServers\":{\"remote\":{\"url\":\"http://127.0.0.1:"} +
+      std::to_string(server.port()) + "/mcp\"}}}";
+  write_file(agent / "mcp.json", config);
+
+  std::vector<std::string> warnings;
+  auto manager = pi::mcp::Manager::start(agent, dir.path / ".pi", true, warnings);
+  auto* tool = find_tool(manager->tools(), "mcp__remote__remote_echo");
+  check(tool != nullptr, "mcp http early: 工具加载");
+  if (tool != nullptr) {
+    const auto start = std::chrono::steady_clock::now();
+    const auto result = tool->execute(Json::parse(R"({"text":"hi"})"), ToolContext{});
+    const auto elapsed = std::chrono::steady_clock::now() - start;
+    check(!result.is_error && result.text == "remote: hi", "mcp http early: 调用结果");
+    check(elapsed < std::chrono::milliseconds(500),
+          "mcp http early: 收到结果后立即返回，不等连接关闭");
+  }
+  manager->stop();
+}
+
 } // namespace
 
 void test_call_result_conversion() {
@@ -375,6 +422,7 @@ int main() {
   test_mcp_string_request_id();
   test_config_merge();
   test_mcp_http();
+  test_mcp_http_sse_early_return();
   test_http_url_policy();
   test_call_result_conversion();
 

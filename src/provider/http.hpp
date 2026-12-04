@@ -19,6 +19,8 @@ namespace pi::provider {
 struct ChatResult;
 
 using StreamSink = std::function<void(std::string_view bytes)>;
+// 返回 false 主动结束读取（例如 SSE 已拿到匹配响应）；响应状态仍为 2xx。
+using StreamSinkEx = std::function<bool(std::string_view bytes)>;
 
 // 响应头到达（状态行 + 全部响应头）时回调；含非 2xx。
 using ResponseCallback =
@@ -47,6 +49,14 @@ struct HttpResponse {
                                             std::int64_t timeout_ms,
                                             const std::atomic_bool* cancel = nullptr,
                                             const ResponseCallback& on_response = {});
+
+// 同 post_json_stream，但 sink 返回 false 时停止读取并按成功返回。
+[[nodiscard]] HttpResponse post_json_stream_ex(const std::string& url,
+                                               const std::vector<std::string>& headers,
+                                               const std::string& body, const StreamSinkEx& sink,
+                                               std::int64_t timeout_ms,
+                                               const std::atomic_bool* cancel = nullptr,
+                                               const ResponseCallback& on_response = {});
 
 // GET；sink 仅在 2xx 时被调用（用于 OAuth 等需要读取响应体的场景）。
 [[nodiscard]] HttpResponse get_json(const std::string& url, const std::vector<std::string>& headers,

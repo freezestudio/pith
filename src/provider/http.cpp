@@ -26,7 +26,7 @@ void ensure_curl() {
 struct TransferContext {
   ResponseCallback on_response;
   bool response_notified = false;
-  const StreamSink* sink = nullptr;
+  const StreamSinkEx* sink = nullptr;
   const std::atomic_bool* cancel = nullptr;
   long status = 0;
   std::string error_body;
@@ -36,6 +36,8 @@ struct TransferContext {
   bool delivered = false;
   bool aborted = false;
   bool timed_out = false;
+  // sink 主动返回 false（如 SSE 已拿到匹配响应），按成功结束读取。
+  bool stopped = false;
   // 流式请求没有总时长上限，用“多久没有收到任何字节”判超时。
   std::int64_t idle_timeout_ms = 0;
   std::chrono::steady_clock::time_point last_activity = std::chrono::steady_clock::now();
@@ -127,10 +129,15 @@ std::size_t write_callback(char* ptr, std::size_t size, std::size_t nmemb, void*
   const std::size_t total = size * nmemb;
   if (ctx->status >= 200 && ctx->status < 300) {
     ctx->delivered = true;
+    bool keep_going = true;
     try {
-      (*ctx->sink)(std::string_view{ptr, total});
+      keep_going = (*ctx->sink)(std::string_view{ptr, total});
     } catch (...) {
       ctx->sink_error = std::current_exception();
+      return 0;
+    }
+    if (!keep_going) {
+      ctx->stopped = true;
       return 0;
     }
     return total;
@@ -166,7 +173,7 @@ int progress_callback(void* userdata, curl_off_t, curl_off_t, curl_off_t, curl_o
 namespace {
 
 HttpResponse perform_request(const std::string& url, const std::vector<std::string>& headers,
-                             const std::string& body, const StreamSink& sink,
+                             const std::string& body, const StreamSinkEx& sink,
                              std::int64_t timeout_ms, const std::atomic_bool* cancel,
                              bool is_post, const ResponseCallback& on_response) {
   ensure_curl();
@@ -223,7 +230,7 @@ HttpResponse perform_request(const std::string& url, const std::vector<std::stri
   response.headers = std::move(ctx.headers);
   response.retry_after_ms = ctx.retry_after_ms;
   response.delivered = ctx.delivered;
-  if (code != CURLE_OK) {
+  if (code != CURLE_OK && !ctx.stopped) {
     response.error =
         ctx.aborted ? "aborted" : (ctx.timed_out ? "timeout" : curl_easy_strerror(code));
   }
@@ -246,12 +253,27 @@ HttpResponse post_json_stream(const std::string& url, const std::vector<std::str
                               const std::string& body, const StreamSink& sink,
                               std::int64_t timeout_ms, const std::atomic_bool* cancel,
                               const ResponseCallback& on_response) {
+  StreamSinkEx until = [&sink](std::string_view bytes) {
+    sink(bytes);
+    return true;
+  };
+  return perform_request(url, headers, body, until, timeout_ms, cancel, true, on_response);
+}
+
+HttpResponse post_json_stream_ex(const std::string& url, const std::vector<std::string>& headers,
+                                 const std::string& body, const StreamSinkEx& sink,
+                                 std::int64_t timeout_ms, const std::atomic_bool* cancel,
+                                 const ResponseCallback& on_response) {
   return perform_request(url, headers, body, sink, timeout_ms, cancel, true, on_response);
 }
 
 HttpResponse get_json(const std::string& url, const std::vector<std::string>& headers,
                       const StreamSink& sink, std::int64_t timeout_ms) {
-  return perform_request(url, headers, {}, sink, timeout_ms, nullptr, false, {});
+  StreamSinkEx until = [&sink](std::string_view bytes) {
+    sink(bytes);
+    return true;
+  };
+  return perform_request(url, headers, {}, until, timeout_ms, nullptr, false, {});
 }
 
 void throw_http_error(const HttpResponse& response, const ChatResult* partial) {

@@ -24,6 +24,9 @@
 - compaction 收集被摘要区间内 `read`/`write`/`edit` 的文件清单，写入摘要
   prompt 的 `# Files Touched` 与 compaction entry 的
   `details.readFiles`/`details.modifiedFiles`。
+- MCP HTTP（SSE）改为增量解析：匹配到当前请求的 `result` 后立即停止读取，
+  不再等大事件/服务端关闭连接；`post_json_stream_ex` 的 sink 可主动返回
+  false 结束传输并按成功处理。
 - 修复 GCC 17 下的构建：`platform/dynlib.cpp`、`platform/child_process.cpp`
   改用 `pi::fs::to_utf8`（`path::string()` 在 C++26 已弃用），
   `test_tool` 显式包含 `<unistd.h>`。
