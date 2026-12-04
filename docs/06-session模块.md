@@ -24,6 +24,8 @@
 | `context_edit` | `targetId` `replacement` | 少见，按未知类型透传 |
 
 所有 entry 共有：`id`（8 位小写 hex）、`parentId`（字符串或 `null`）、`timestamp`（ISO-8601 毫秒）。
+8 位 hex 是 pi 格式的硬约束，不要自行加宽；`Session::append` 生成 id 时会对
+内存索引循环重试，显式传入重复 id 则直接报错。
 
 `message.role` 四种形态与实测字段：
 

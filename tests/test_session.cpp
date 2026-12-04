@@ -4,6 +4,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -421,6 +422,24 @@ void test_snapshot(const std::filesystem::path& dir) {
   check(snapshot.entries.size() == 2, "snapshot: 旧快照不随 append 变化");
 }
 
+void test_entry_id_uniqueness(const std::filesystem::path& root) {
+  const auto path = root / "entry-ids.jsonl";
+  auto session = pi::session::Session::create(path, "/tmp/work", "id-session");
+  std::set<std::string> ids;
+  bool all_format = true;
+  for (int i = 0; i < 2000; ++i) {
+    const auto id = session.append_custom("id_test", pi::session::Json{{"n", i}});
+    ids.insert(id);
+    if (id.size() != 8 ||
+        id.find_first_not_of("0123456789abcdef") != std::string::npos) {
+      all_format = false;
+    }
+  }
+  check(ids.size() == 2000, "entry id: 2000 次追加全部唯一");
+  check(all_format, "entry id: 保持 pi 兼容的 8 位小写 hex");
+  check(session.size() == 2000, "entry id: 会话条目数量正确");
+}
+
 void test_errors(const std::filesystem::path& dir) {
   const auto bad_header = dir / "bad-header.jsonl";
   write_file(bad_header, R"({"type":"not_session","version":3,"id":"x","timestamp":"t","cwd":"/"})"
@@ -639,6 +658,7 @@ int main() {
   test_switch_and_branched(dir.path);
   test_compaction(dir.path);
   test_compaction_fallback(dir.path);
+  test_entry_id_uniqueness(dir.path);
   test_truncated_tail(dir.path);
   test_usage_snapshot(dir.path);
   test_snapshot(dir.path);

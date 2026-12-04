@@ -175,6 +175,10 @@ std::optional<std::string_view> Entry::first_kept_entry_id() const noexcept {
 }
 
 std::string generate_entry_id() {
+  // pi 会话格式要求 entry id 是 8 位小写 hex（32 bit），不能直接加宽，
+  // 否则与 pi 的会话/分支工具不兼容。Session::append 在生成后会对内存索引
+  // 循环重试，因此这里的 32 bit 空间只需要保证单次生成均匀，不需要全局
+  // 唯一性；显式传入的重复 id 仍会报错。
   static thread_local std::mt19937_64 rng{std::random_device{}()};
   static thread_local std::uniform_int_distribution<std::uint32_t> dist{0, 0xFFFFFFFFu};
 

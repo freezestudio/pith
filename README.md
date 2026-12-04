@@ -5,7 +5,7 @@ pi（https://pi.dev）核心功能的 C++ 移植版。可执行文件名为 `pit
 
 ## 状态
 
-主干已可构建、测试与发布（当前 `0.1.15`，30 个 CTest），已实现：
+主干已可构建、测试与发布（当前 `0.1.16`，30 个 CTest），已实现：
 
 - [x] CMake + C++26 + stdexec（锁 commit）
 - [x] stdexec 薄封装（线程池 / sender / parallel_map）
@@ -166,16 +166,17 @@ PICPP_STDEXEC_DIR=/path/to/stdexec ./scripts/release.sh
 ./scripts/install.sh --uninstall
 ```
 
-变更记录见 `CHANGELOG.md`（当前 `0.1.15`）。打 tag 触发 Gitea Actions 发布
+变更记录见 `CHANGELOG.md`（当前 `0.1.16`）。打 tag 触发 Gitea Actions 发布
 （`.gitea/workflows/release.yml`，Release notes 取 `CHANGELOG.md` 对应版本小节）：
 
 ```bash
-git tag -a v0.1.15 -m "pith 0.1.15"
-git push origin v0.1.15
+git tag -a v0.1.16 -m "pith 0.1.16"
+git push origin v0.1.16
 ```
 
 macOS 产物由手动 workflow `.gitea/workflows/release-macos.yml` 生成：在 Gitea
-Actions 中选择对应 `v*` tag 触发，产物以 workflow artifact 形式上传。
+Actions 中选择对应 `v*` tag 触发；配置 `RELEASE_TOKEN` 后会自动挂到同一
+Gitea Release 并做资产自检，未配置时仍以 workflow artifact 形式上传。
 
 Windows 产物由 GitHub Actions 生成：`windows-ci.yml` 跑 PR 编译/测试/冒烟，
 `release-windows.yml` 在 `v*` tag 时打包 zip + sha256 并上传 artifact，再由
@@ -201,8 +202,8 @@ workflow 直接失败，避免发布后自检找不到 `.sig.json`。版本只�
 
 ```bash
 pith plugin trust release/pith-release.pub --key-id pith-release-2026
-pith verify pith-0.1.15-linux-x86_64.tar.gz \
-  --sig pith-0.1.15-linux-x86_64.tar.gz.sig.json --key-id pith-release-2026
+pith verify pith-0.1.16-linux-x86_64.tar.gz \
+  --sig pith-0.1.16-linux-x86_64.tar.gz.sig.json --key-id pith-release-2026
 ```
 
 CLI 用法详见 `docs/10-cli模块.md`：`-p`、`--mode json`、`-c`、`--session`。
@@ -223,7 +224,7 @@ MCP 详见 `docs/17-mcp模块.md`。
 `docs/13-与pi对照与开发路线图.md`。
 项目全景、架构、进度与风险清单见 `docs/33-项目全景与风险评估.md`；
 发布前置检查、真机矩阵与回退流程见 `docs/34-发布检查清单.md`。
-pi 1.7.0 增量、0.1.15 现状与 0.1.16 候选见
+pi 1.7.0 增量、0.1.16 现状与后续候选见
 `docs/35-pi-1.7.0对比与现状.md`。
 Linux/macOS/Windows 跨平台评估、分层平台抽象与迁移路线见
 `docs/36-跨平台兼容方案.md`；Windows 沙箱 P2 评估见

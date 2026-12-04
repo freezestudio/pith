@@ -891,6 +891,32 @@ void test_subcommand_help() {
   check(run({"verify", "--help"}, pi::cli::run_sign_command) == 0, "help: verify --help");
 }
 
+void test_subcommand_prefix() {
+  const auto check_prefix = [](std::vector<std::string> args) {
+    std::vector<char*> argv;
+    argv.push_back(const_cast<char*>("pith"));
+    for (auto& arg : args) {
+      argv.push_back(arg.data());
+    }
+    return pi::cli::check_subcommand_prefix(static_cast<int>(argv.size()), argv.data());
+  };
+
+  check(check_prefix({"mcp", "list"}).empty(), "prefix: 子命令在首位");
+  check(check_prefix({"--agent-dir", "x", "mcp", "list"}).empty(),
+        "prefix: --agent-dir 允许前置");
+  check(check_prefix({"--agent-dir=x", "mcp", "list"}).empty(),
+        "prefix: --agent-dir= 允许前置");
+  check(check_prefix({"--model", "deepseek", "mcp", "list"}).find("mcp") != std::string::npos,
+        "prefix: 其他 flag 前置报错");
+  check(check_prefix({"--no-mcp", "mcp", "list"}).find("--no-mcp") != std::string::npos,
+        "prefix: 布尔 flag 前置报错");
+  check(check_prefix({"-p", "hello", "mcp", "list"}).empty(),
+        "prefix: 显式 print 不误判");
+  check(check_prefix({"hello", "mcp"}).empty(), "prefix: prompt 中的子命令词不误判");
+  check(check_prefix({"mcp", "--model", "deepseek"}).empty(),
+        "prefix: 子命令后的选项正常");
+}
+
 void test_update_check() {
   check(pi::cli::version_newer("0.1.16", "0.1.15"), "update: 补丁版本更新");
   check(pi::cli::version_newer("v0.2.0", "0.1.99"), "update: v 前缀与次版本");
@@ -943,6 +969,7 @@ int main() {
   test_tool_filter();
   test_help();
   test_subcommand_help();
+  test_subcommand_prefix();
   test_migrate();
   test_sign_cli();
   test_doctor();

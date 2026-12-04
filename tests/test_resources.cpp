@@ -273,6 +273,21 @@ void test_agent_skill_locations() {
   }
 }
 
+void test_skill_limits() {
+  TempDir dir;
+  const auto agent = dir.path / "agent";
+  for (int i = 0; i < 600; ++i) {
+    char name[32];
+    std::snprintf(name, sizeof(name), "skill-%04d", i);
+    write_file(agent / "skills" / name / "SKILL.md",
+               std::string{"---\nname: "} + name + "\ndescription: cap\n---\nBody\n");
+  }
+  const auto resources = pi::context::load_resources(agent, {}, {}, {}, true, false);
+  // kMaxSkills = 512：超出的条目应被稳定截断，而不是无界增长。
+  check(resources.skills.size() == 512, "resources: 技能数量上限 512");
+  check(resources.skills.front().name == "skill-0000", "resources: 截断保留排序靠前的技能");
+}
+
 void test_explicit_paths() {
   TempDir dir;
   write_file(dir.path / "extra" / "my-skill" / "SKILL.md",
@@ -297,6 +312,7 @@ int main() {
   test_inherit_merge();
   test_mcp_prompt_expansion();
   test_agent_skill_locations();
+  test_skill_limits();
   test_explicit_paths();
 
   if (g_failures != 0) {

@@ -3,6 +3,7 @@
 #include "base/fs.hpp"
 #include "config/tool_filter.hpp"
 
+#include <algorithm>
 #include <charconv>
 #include <string>
 #include <string_view>
@@ -59,7 +60,72 @@ std::string normalize_effort(std::string_view value) {
   return std::string{value};
 }
 
+// 这些选项后面紧跟一个值；检查前置参数时跳过值，避免把值误判成子命令。
+bool takes_value(std::string_view arg) {
+  static constexpr std::string_view kValueFlags[] = {
+      "--mode",          "--tui-mode",        "--api",          "--provider",
+      "--model",         "--models",          "--base-url",     "--api-key",
+      "--system",        "--system-prompt",   "--append-system-prompt",
+      "--thinking",      "--effort",          "--max-turns",    "--context-window",
+      "--reserve-tokens", "--keep-recent-tokens", "--max-retries", "--cwd",
+      "--agent-dir",     "--session",         "--session-id",   "--name",
+      "--fork",          "--session-dir",     "--export",       "--export-html",
+      "--theme",         "--use-theme",       "--keybindings",  "--extension",
+      "--skill",         "--prompt-template", "--plugin",       "--tools",
+      "--exclude-tools", "--tool-execution",  "--cache-retention",
+      "--cache-warming", "--permission-mode", "--sandbox",      "-t",
+      "-xt",             "-e",                "-n",
+  };
+  return std::ranges::any_of(kValueFlags, [&](std::string_view flag) { return arg == flag; });
+}
+
 } // namespace
+
+bool is_subcommand(std::string_view command) {
+  return command == "auth" || command == "mcp" || command == "migrate" ||
+         command == "plugin" || command == "doctor" || command == "sign" ||
+         command == "verify" || command == "sandbox" || command == "update";
+}
+
+std::string check_subcommand_prefix(int argc, char** argv) {
+  std::string first_flag;
+  for (int i = 1; i < argc; ++i) {
+    const std::string_view arg{argv[i]};
+    if (is_subcommand(arg)) {
+      if (first_flag.empty()) {
+        return {};
+      }
+      return "选项 " + first_flag + " 位于子命令 " + std::string{arg} +
+             " 之前；子命令前只支持 --agent-dir/--cwd，其他选项请放在子命令之后";
+    }
+    // 显式 print/help/version/列表模式按普通 CLI 处理，允许 prompt 中出现子命令词。
+    if (arg == "-p" || arg == "--print" || arg == "-h" || arg == "--help" ||
+        arg == "-v" || arg == "--version" || arg == "--selftest" ||
+        arg == "--list-sessions" || arg == "--list-models" ||
+        arg.rfind("--list-models=", 0) == 0) {
+      return {};
+    }
+    if (arg == "--agent-dir" || arg == "--cwd") {
+      ++i; // 跳过值
+      continue;
+    }
+    if (arg.rfind("--agent-dir=", 0) == 0 || arg.rfind("--cwd=", 0) == 0) {
+      continue;
+    }
+    if (!arg.empty() && arg.front() == '-') {
+      if (first_flag.empty()) {
+        first_flag = std::string{arg};
+      }
+      if (takes_value(arg)) {
+        ++i; // 跳过该选项的值
+      }
+      continue;
+    }
+    // 非选项 token：可能是 prompt 或未知选项的值；停止扫描，避免误判。
+    return {};
+  }
+  return {};
+}
 
 ParseResult parse_args(int argc, char** argv) {
   ParseResult result;

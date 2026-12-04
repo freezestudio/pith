@@ -10,6 +10,22 @@
   新会话无消息或用户主动退出时清除；信号退出保留记录。命令包含
   `--session`、非默认目录与限制/资源 flags，超过协议长度上限时改为 clear。
 
+### 工程化与风险收口
+
+- macOS 发布 workflow 配置 `RELEASE_TOKEN` 时自动创建/复用 Gitea Release，
+  上传 tar.gz/sha256/签名/build-info/SBOM，并校验资产齐全；未配置时仍保留
+  workflow artifact。
+- bench 增加 `--strict` 参数；`bench.yml` 使用 `--check --strict` 与
+  `baseline-ci.json` 作为真实门禁，回归不再只告警。
+- 新增 `cli::check_subcommand_prefix`：`pith --model x mcp list` 这类“选项在
+  子命令之前”的误用会明确报错，不再把子命令静默当成 prompt；
+  `-p/--print` 等显式 print 场景不受影响。
+- 技能发现上限（深度 8 / 目录 4096 / 技能 512 / 单文件 1 MiB）补 600 个
+  skill 的截断回归测试；entry id 补 2000 次追加唯一性与 8 位 hex 格式测试，
+  并在源码/文档中说明 pi 兼容约束。
+- 同步 README、docs/06、docs/10、docs/30、docs/33、docs/34、docs/35 的版本、
+  CTest 数、macOS 发布与风险状态；修正重复 include。
+
 ## 0.1.16 — 2026-12-04
 
 ### 可观测性与 provider 对齐

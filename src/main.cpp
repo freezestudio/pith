@@ -28,11 +28,7 @@
 
 namespace {
 
-bool is_subcommand(std::string_view command) {
-  return command == "auth" || command == "mcp" || command == "migrate" ||
-         command == "plugin" || command == "doctor" || command == "sign" ||
-         command == "verify" || command == "sandbox" || command == "update";
-}
+using pi::cli::is_subcommand;
 
 int run_subcommand(std::string_view command, int argc, char** argv) {
   if (command == "auth") {
@@ -135,6 +131,14 @@ int pith_main(int argc, char** argv) {
       }
     }
     return run_subcommand(argv[sub_index], argc - sub_index, argv + sub_index);
+  }
+
+  // 例如 `pith --model x mcp list`：子命令在全局选项之后时不要把它当成
+  // prompt，而是给出明确错误。`-p/--print` 等显式 print 场景不参与检查。
+  if (const std::string prefix_error = pi::cli::check_subcommand_prefix(argc, argv);
+      !prefix_error.empty()) {
+    std::fprintf(stderr, "pith: %s\n", prefix_error.c_str());
+    return 2;
   }
 
   const auto parsed = pi::cli::parse_args(argc, argv);

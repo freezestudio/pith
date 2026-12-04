@@ -3,13 +3,14 @@
 #
 #   ./scripts/bench.sh             # 人读输出
 #   ./scripts/bench.sh --check     # 与 bench/baseline.json 比较，超阈值告警
+#   ./scripts/bench.sh --check --strict  # 回归时退出码 1（CI 门禁）
 #
 # 环境变量：
 #   PICPP_STDEXEC_DIR   本地 stdexec 源码目录
 #   PICPP_BENCH_BUILD_DIR  构建目录（默认 build-bench）
 #   PICPP_JOBS          并行度
 #   PITH_BENCH_BASELINE  基线文件（默认 bench/baseline.json）
-#   PITH_BENCH_STRICT=1  --check 发现回归时退出码 1
+#   PITH_BENCH_STRICT=1  --check 发现回归时退出码 1（等价于 --strict）
 
 set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -22,9 +23,21 @@ else
   jobs="$(sysctl -n hw.ncpu 2>/dev/null || echo 4)"
 fi
 check=false
-if [[ "${1:-}" == "--check" ]]; then
-  check=true
-fi
+strict="${PITH_BENCH_STRICT:-0}"
+for arg in "$@"; do
+  case "$arg" in
+    --check) check=true ;;
+    --strict) strict=1 ;;
+    -h|--help)
+      sed -n '2,/^$/p' "$0" | sed '$d'
+      exit 0
+      ;;
+    *)
+      echo "bench: 未知参数: $arg（支持 --check / --strict）" >&2
+      exit 2
+      ;;
+  esac
+done
 
 cmake_args=(
   -DCMAKE_BUILD_TYPE=Release
@@ -101,8 +114,8 @@ else:
     print("no regressions")
 sys.exit(1 if regressions else 0)
 PY
-  if [[ $status -ne 0 && "${PITH_BENCH_STRICT:-0}" != "1" ]]; then
-    echo "bench: 检测到回归（非 strict 模式，仅告警）"
+  if [[ $status -ne 0 && "$strict" != "1" ]]; then
+    echo "bench: 检测到回归（非 strict 模式，仅告警；加 --strict 可设为门禁）"
     exit 0
   fi
   exit "$status"

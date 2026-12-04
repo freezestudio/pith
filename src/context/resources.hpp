@@ -4,8 +4,6 @@
 
 #include "base/error.hpp"
 
-#include "base/error.hpp"
-
 #include <filesystem>
 #include <functional>
 #include <optional>

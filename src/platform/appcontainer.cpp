@@ -2,6 +2,7 @@
 
 #include "base/fs.hpp"
 #include "platform/fsutil.hpp"
+#include "platform/win32_utf8.hpp"
 
 #if defined(_WIN32)
 

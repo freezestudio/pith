@@ -60,6 +60,11 @@ pith auth / mcp / migrate / plugin
 pith <command> --help              # 每个子命令都支持 --help / -h
 ```
 
+子命令前只允许 `--agent-dir` / `--cwd`（用于在启动前指定 agent 目录或切换
+工作目录）；其他全局选项必须放在子命令之后。例如 `pith --model x mcp list`
+会明确报错，而不是把 `mcp list` 当成 prompt；`-p/--print` 等显式 print 模式
+不参与该检查。
+
 `pith update` 只读检查：发布源由 `--url` 或 `PITH_UPDATE_URL` 提供，支持
 Gitea/GitHub release JSON（按当前平台匹配 `pith-<ver>-<os>-<arch>.tar.gz`）
 或自定义 `{"version","url","sha256","notes"}`；不会下载或替换二进制。

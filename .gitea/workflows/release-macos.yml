@@ -51,3 +51,66 @@ jobs:
         with:
           name: pith-macos-${{ github.ref_name }}
           path: dist/*
+      - name: publish release assets
+        env:
+          TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          TAG: ${{ github.ref_name }}
+          SERVER: ${{ github.server_url }}
+          REPO: ${{ github.repository }}
+          DIST: ${{ github.workspace }}/dist
+        run: |
+          set -euo pipefail
+          if [ -z "${TOKEN:-}" ]; then
+            echo "未配置 RELEASE_TOKEN secret，跳过 Release 上传（产物仍是 workflow artifact）"
+            exit 0
+          fi
+          api="$SERVER/api/v1/repos/$REPO"
+          auth="Authorization: token $TOKEN"
+          python3 -c 'import re,sys; tag=sys.argv[1]; ver=tag.lstrip("v"); text=open("CHANGELOG.md", encoding="utf-8").read(); m=re.search(r"^## "+re.escape(ver)+r".*?$(.*?)(?=^## |\Z)", text, re.M|re.S); body=(m.group(1).strip() if m else ""); print(__import__("json").dumps({"tag_name": tag, "name": tag, "body": body, "draft": False, "prerelease": False}, ensure_ascii=False))' \
+            "$TAG" > /tmp/release-payload.json
+          code=$(curl -sS -o /tmp/release.json -w '%{http_code}' -X POST \
+            -H "$auth" -H 'Content-Type: application/json' --data @/tmp/release-payload.json \
+            "$api/releases" || true)
+          if [ "$code" != "201" ]; then
+            # 已存在则按 tag 查询。
+            curl -sS -f -H "$auth" "$api/releases/tags/$TAG" -o /tmp/release.json
+          fi
+          release_id=$(python3 -c 'import json,sys;print(json.load(open("/tmp/release.json"))["id"])')
+          for file in "$DIST"/*.tar.gz "$DIST"/*.sha256 "$DIST"/*.sig.json \
+            "$DIST"/*.build-info.json "$DIST"/*.cdx.json; do
+            [ -f "$file" ] || continue
+            name=$(basename "$file")
+            echo "upload $name"
+            curl -sS -f -X POST -H "$auth" \
+              -F "attachment=@$file" "$api/releases/$release_id/assets?name=$name"
+          done
+          echo "release $TAG 已发布（macOS 资产）"
+      - name: verify release assets
+        env:
+          TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          TAG: ${{ github.ref_name }}
+          SERVER: ${{ github.server_url }}
+          REPO: ${{ github.repository }}
+          DIST: ${{ github.workspace }}/dist
+        run: |
+          set -euo pipefail
+          if [ -z "${TOKEN:-}" ]; then
+            echo "未配置 RELEASE_TOKEN，跳过发布后自检"
+            exit 0
+          fi
+          api="$SERVER/api/v1/repos/$REPO"
+          curl -sS -f -H "Authorization: token $TOKEN" \
+            "$api/releases/tags/$TAG" -o /tmp/release.json
+          python3 - "$DIST" /tmp/release.json <<'PY'
+          import json, os, sys
+          dist, meta = sys.argv[1], sys.argv[2]
+          release = json.load(open(meta, encoding="utf-8"))
+          names = {asset["name"] for asset in release.get("assets", [])}
+          expected = [name for name in os.listdir(dist)
+                      if os.path.isfile(os.path.join(dist, name))]
+          missing = [name for name in expected if name not in names]
+          if missing:
+              print("missing release assets:", ", ".join(missing))
+              sys.exit(1)
+          print("release assets verified:", ", ".join(sorted(expected)))
+          PY
