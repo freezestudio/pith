@@ -37,7 +37,7 @@ Json text_part(const std::string& text) {
   return Json{{"text", text}};
 }
 
-Json build_parts(const Json& content, bool assistant) {
+Json build_parts(const Json& content, bool assistant, bool gemini3) {
   Json parts = Json::array();
   if (!content.is_array()) {
     return parts;
@@ -76,6 +76,12 @@ Json build_parts(const Json& content, bool assistant) {
       }
       Json part =
           Json{{"functionCall", Json{{"name", block.value("name", "")}, {"args", std::move(args)}}}};
+      if (gemini3) {
+        const std::string id = block.value("id", "");
+        if (!id.empty()) {
+          part["functionCall"]["id"] = id;
+        }
+      }
       if (const auto sig = block.find("thoughtSignature");
           sig != block.end() && sig->is_string()) {
         part["thoughtSignature"] = *sig;
@@ -154,10 +160,18 @@ Json build_google_body(const Config& config, const ChatRequest& request) {
     }
     if (role == "toolResult") {
       std::string result = message_text(*content);
+      Json media_parts = Json::array();
       if (content->is_array()) {
         for (const auto& block : *content) {
           if (block.value("type", "") == "image") {
-            result += "\n[image: " + block.value("mimeType", std::string{"image/png"}) + "]";
+            if (config.supports_strict_mode) {
+              // Gemini 3+：函数响应支持直接回传图片。
+              media_parts.push_back(
+                  Json{{"inlineData", Json{{"mimeType", block.value("mimeType", "image/png")},
+                                           {"data", block.value("data", "")}}}});
+            } else {
+              result += "\n[image: " + block.value("mimeType", std::string{"image/png"}) + "]";
+            }
           }
         }
       }
@@ -166,6 +180,15 @@ Json build_google_body(const Config& config, const ChatRequest& request) {
           Json{{"functionResponse",
                 Json{{"name", message.value("toolName", "")},
                      {"response", is_error ? Json{{"error", result}} : Json{{"output", result}}}}}};
+      if (config.supports_strict_mode) {
+        const std::string call_id = message.value("toolCallId", "");
+        if (!call_id.empty()) {
+          part["functionResponse"]["id"] = call_id;
+        }
+        if (!media_parts.empty()) {
+          part["functionResponse"]["parts"] = std::move(media_parts);
+        }
+      }
       if (!contents.empty() && contents.back().value("role", "") == "user" &&
           contents.back()["parts"].is_array() && !contents.back()["parts"].empty() &&
           contents.back()["parts"][0].contains("functionResponse")) {
@@ -178,7 +201,7 @@ Json build_google_body(const Config& config, const ChatRequest& request) {
     if (role != "user" && role != "assistant") {
       continue;
     }
-    Json parts = build_parts(*content, role == "assistant");
+    Json parts = build_parts(*content, role == "assistant", config.supports_strict_mode);
     if (parts.empty()) {
       continue;
     }
@@ -195,6 +218,10 @@ Json build_google_body(const Config& config, const ChatRequest& request) {
                                   {"parameters", sanitize_schema(tool.parameters)}});
     }
     body["tools"] = Json::array({Json{{"functionDeclarations", std::move(declarations)}}});
+    if (config.supports_strict_mode) {
+      // Gemini 3+：VALIDATED 让服务端按函数声明校验参数。
+      body["toolConfig"] = Json{{"functionCallingConfig", Json{{"mode", "VALIDATED"}}}};
+    }
   }
 
   Json generation = Json::object();

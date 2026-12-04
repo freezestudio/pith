@@ -1,5 +1,6 @@
 #include "platform/child_process.hpp"
 
+#include "base/fs.hpp"
 #include "platform/process.hpp"
 
 #if defined(_MSC_VER)
@@ -774,7 +775,7 @@ Result<std::unique_ptr<ChildProcess>> ChildProcess::spawn(const SpawnOptions& op
   }
 
   std::vector<std::string> argv_storage;
-  argv_storage.push_back(options.program.string());
+  argv_storage.push_back(pi::fs::to_utf8(options.program));
   for (const auto& arg : options.args) {
     argv_storage.push_back(arg);
   }
@@ -785,7 +786,7 @@ Result<std::unique_ptr<ChildProcess>> ChildProcess::spawn(const SpawnOptions& op
   }
   argv.push_back(nullptr);
 
-  const std::string cwd = options.cwd ? options.cwd->string() : std::string{};
+  const std::string cwd = options.cwd ? pi::fs::to_utf8(*options.cwd) : std::string{};
 
   const pid_t pid = ::fork();
   if (pid < 0) {

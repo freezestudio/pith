@@ -109,6 +109,19 @@ struct ModelResolveResult {
   std::vector<const ModelInfo*> fallbacks;
 };
 
+// models.json 加载期诊断。供 CLI/TUI 的 stderr 与 RPC 的 /diagnostics 共用；
+// message 不含文件路径，path 单独给出，便于结构化消费者。
+struct ModelDiagnostic {
+  std::string severity = "warning";
+  std::string source = "models.json";
+  std::string path;
+  std::string message;
+};
+
+[[nodiscard]] Json model_diagnostic_json(const ModelDiagnostic& diagnostic);
+// "path: message"（path 为空时只返回 message）。
+[[nodiscard]] std::string format_model_diagnostic(const ModelDiagnostic& diagnostic);
+
 struct VirtualModel {
   std::string model;
   std::string thinking;
@@ -118,6 +131,11 @@ struct VirtualModel {
 class ModelRegistry {
 public:
   // 内置模型 + agent dir / project 的 models.json。
+  [[nodiscard]] static ModelRegistry load(const std::filesystem::path& agent_dir,
+                                          const std::filesystem::path& project_dir,
+                                          std::vector<ModelDiagnostic>& diagnostics,
+                                          bool load_project = true);
+  // 兼容包装：把诊断压平成 "path: message" 字符串。
   [[nodiscard]] static ModelRegistry load(const std::filesystem::path& agent_dir,
                                           const std::filesystem::path& project_dir,
                                           std::vector<std::string>& warnings,

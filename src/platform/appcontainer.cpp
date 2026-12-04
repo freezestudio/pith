@@ -85,7 +85,7 @@ Result<void> grant_path_access(const std::filesystem::path& target, PSID sid, DW
       return fail("无法创建沙箱目录: " + ec.message());
     }
   } else if (!std::filesystem::exists(target, ec)) {
-    return fail("沙箱授权路径不存在: " + target.string());
+    return fail("沙箱授权路径不存在: " + detail::from_wide(target.wstring()));
   }
 
   PACL old_acl = nullptr;

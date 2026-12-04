@@ -80,6 +80,8 @@ struct Meta {
   bool reasoning = false;
   bool image_input = false;
   std::string sandbox;
+  // models.json 等启动期诊断；get_state 以结构化字段返回（pith 扩展）。
+  agent::Json diagnostics = agent::Json::array();
 };
 
 class Server {

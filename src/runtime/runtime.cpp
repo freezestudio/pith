@@ -586,12 +586,12 @@ std::optional<Runtime> build_runtime(const Options& options, int& exit_code) {
   }
 
   std::vector<std::string> warnings;
-  runtime.registry = provider::ModelRegistry::load(runtime.agent_dir, runtime.project_dir, warnings,
+  runtime.registry = provider::ModelRegistry::load(runtime.agent_dir, runtime.project_dir,
+                                                   runtime.model_diagnostics,
                                                    runtime.project_trusted);
-  for (const auto& warning : warnings) {
-    std::fprintf(stderr, "pith: %s\n", warning.c_str());
+  for (const auto& diagnostic : runtime.model_diagnostics) {
+    std::fprintf(stderr, "pith: %s\n", provider::format_model_diagnostic(diagnostic).c_str());
   }
-  warnings.clear();
 
   // 沙箱模式要在加载插件前确定：workspace 下进程内 native 插件默认跳过。
   std::string sandbox_mode = options.sandbox;

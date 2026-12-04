@@ -53,6 +53,9 @@ int run(const config::Options& options) {
   meta.max_tokens = runtime->model.max_tokens;
   meta.reasoning = runtime->model.reasoning;
   meta.image_input = runtime->model.image_input;
+  for (const auto& diagnostic : runtime->model_diagnostics) {
+    meta.diagnostics.push_back(provider::model_diagnostic_json(diagnostic));
+  }
 
   ModelControl model_control;
   model_control.switch_model = [&runtime](const std::string& pattern, const std::string& provider,

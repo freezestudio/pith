@@ -414,6 +414,7 @@ void Server::cmd_get_state(const std::string& id) {
   data["contextTokens"] = loop_.estimated_context_tokens();
   data["contextWindow"] = meta_.context_window > 0 ? meta_.context_window
                                                   : loop_.options().compaction.context_window;
+  data["diagnostics"] = meta_.diagnostics;
   respond(id, "get_state", std::move(data));
 }
 

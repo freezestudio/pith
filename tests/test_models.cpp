@@ -563,6 +563,56 @@ void test_type_diagnostics() {
   check(context_type, "models diagnostics: contextWindow 类型");
   check(reasoning_type, "models diagnostics: reasoning 类型");
   check(cost_type, "models diagnostics: cost.input 类型");
+
+  std::vector<pi::provider::ModelDiagnostic> diagnostics;
+  (void)pi::provider::ModelRegistry::load(agent, {}, diagnostics);
+  check(!diagnostics.empty(), "models diagnostics: 结构化诊断非空");
+  if (!diagnostics.empty()) {
+    const auto& first = diagnostics.front();
+    check(first.severity == "warning", "models diagnostics: severity");
+    check(first.source == "models.json", "models diagnostics: source");
+    check(!first.path.empty() && first.path.ends_with("models.json"),
+          "models diagnostics: path");
+    const auto json = pi::provider::model_diagnostic_json(first);
+    check(json.value("severity", "") == "warning", "models diagnostics: JSON severity");
+    check(json.value("path", "") == first.path, "models diagnostics: JSON path");
+    check(!json.contains("message") || json["message"].get<std::string>() == first.message,
+          "models diagnostics: JSON message");
+    check(pi::provider::format_model_diagnostic(first).find(first.path) == 0,
+          "models diagnostics: 文本含路径");
+  }
+}
+
+void test_gemini_strict() {
+  TempDir dir;
+  const auto agent = dir.path / "agent";
+  write_file(agent / "models.json", R"json({
+    "providers": {
+      "google": {
+        "models": [
+          {"id": "gemini-3-pro"},
+          {"id": "vendor-gemini-4-argon"},
+          {"id": "gemini-2.5-pro"},
+          {"id": "gemini-3-flash", "compat": {"supportsStrictMode": false}}
+        ]
+      }
+    }
+  })json");
+  std::vector<pi::provider::ModelDiagnostic> diagnostics;
+  const auto registry = pi::provider::ModelRegistry::load(agent, {}, diagnostics);
+  check(diagnostics.empty(), "gemini strict: 无诊断");
+  const auto strict = registry.resolve("google/gemini-3-pro", "");
+  check(strict.model != nullptr && strict.model->compat.supports_strict_mode,
+        "gemini strict: gemini-3 默认开启");
+  const auto prefixed = registry.resolve("google/vendor-gemini-4-argon", "");
+  check(prefixed.model != nullptr && prefixed.model->compat.supports_strict_mode,
+        "gemini strict: 带前缀的 gemini-4 开启");
+  const auto legacy = registry.resolve("google/gemini-2.5-pro", "");
+  check(legacy.model != nullptr && !legacy.model->compat.supports_strict_mode,
+        "gemini strict: gemini-2.5 关闭");
+  const auto overridden = registry.resolve("google/gemini-3-flash", "");
+  check(overridden.model != nullptr && !overridden.model->compat.supports_strict_mode,
+        "gemini strict: models.json 可显式关闭");
 }
 
 } // namespace
@@ -573,6 +623,7 @@ int main() {
   test_compat_detection();
   test_catalog();
   test_type_diagnostics();
+  test_gemini_strict();
 
   if (g_failures != 0) {
     std::fprintf(stderr, "%d 项失败\n", g_failures);

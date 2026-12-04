@@ -55,6 +55,8 @@ struct Runtime {
   provider::ModelInfo model;
   std::string api;
   provider::ModelRegistry registry;
+  // models.json 加载诊断（stderr 已打印；RPC get_state 也以结构化字段返回）。
+  std::vector<provider::ModelDiagnostic> model_diagnostics;
   // Ctrl+P 循环集合；--models 为空时包含注册表全部模型。
   std::vector<const provider::ModelInfo*> model_cycle;
   Options options;

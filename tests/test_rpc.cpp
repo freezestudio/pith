@@ -127,6 +127,9 @@ void test_rpc_protocol() {
   meta.api = "openai-completions";
   meta.thinking_level = "off";
   meta.reasoning = true;
+  meta.diagnostics.push_back(pi::provider::model_diagnostic_json(
+      pi::provider::ModelDiagnostic{"warning", "models.json", "/tmp/models.json",
+                                    "contextWindow 应为数字"}));
 
   const std::string original_session_id = session.header().id;
 
@@ -283,6 +286,12 @@ void test_rpc_protocol() {
     check(!data.value("isStreaming", true), "rpc: 初始未运行");
     check(data.value("messageCount", -1) == 0, "rpc: 初始消息数为 0");
     check(data["model"].value("id", "") == "fake-model", "rpc: model 对象");
+    check(data["diagnostics"].is_array() && data["diagnostics"].size() == 1,
+          "rpc: diagnostics 数组");
+    check(data["diagnostics"][0].value("source", "") == "models.json",
+          "rpc: diagnostics source");
+    check(data["diagnostics"][0].value("path", "") == "/tmp/models.json",
+          "rpc: diagnostics path");
   }
 
   const Json* messages = find_response(records, "m1");

@@ -265,10 +265,11 @@ DoctorReport collect_doctor(const std::filesystem::path& cwd,
   }
 
   std::vector<std::string> warnings;
+  std::vector<provider::ModelDiagnostic> model_diagnostics;
   report.begin("models");
-  auto registry = provider::ModelRegistry::load(agent_dir, project_dir, warnings, trusted);
-  for (const auto& warning : warnings) {
-    report.error("models.json: " + warning);
+  auto registry = provider::ModelRegistry::load(agent_dir, project_dir, model_diagnostics, trusted);
+  for (const auto& diagnostic : model_diagnostics) {
+    report.error(provider::format_model_diagnostic(diagnostic));
   }
   const auto& models = registry.all();
   std::size_t provider_count = 0;

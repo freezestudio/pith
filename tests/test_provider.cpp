@@ -452,15 +452,22 @@ void test_google_body() {
   request.reasoning_model = true;
   request.thinking = true;
   request.thinking_level = "medium";
+  config.supports_strict_mode = true;
 
   const Json body = pi::provider::build_google_body(config, request);
   check(body["systemInstruction"]["parts"][0]["text"] == "SYS", "google body: system");
   check(body["contents"].size() == 3, "google body: contents");
   check(body["contents"][1]["role"] == "model", "google body: assistant role");
   check(body["contents"][1]["parts"][1].contains("functionCall"), "google body: functionCall");
+  check(body["contents"][1]["parts"][1]["functionCall"].value("id", "") == "call_1",
+        "google body: functionCall id");
+  check(body["contents"][2]["parts"][0]["functionResponse"].value("id", "") == "call_1",
+        "google body: functionResponse id");
   check(body["contents"][2]["parts"][0]["functionResponse"]["name"] == "get_weather",
         "google body: functionResponse");
   check(body["tools"][0]["functionDeclarations"][0]["name"] == "get_weather", "google body: tools");
+  check(body["toolConfig"]["functionCallingConfig"]["mode"] == "VALIDATED",
+        "google body: strict VALIDATED");
   check(body["generationConfig"]["thinkingConfig"]["includeThoughts"] == true,
         "google body: includeThoughts");
   check(body["generationConfig"]["thinkingConfig"]["thinkingLevel"] == "MEDIUM",
@@ -475,6 +482,12 @@ void test_google_body() {
   const Json off_body = pi::provider::build_google_body(config, off);
   check(off_body["generationConfig"]["thinkingConfig"]["thinkingBudget"] == 0,
         "google body: 关闭 thinking");
+
+  config.supports_strict_mode = false;
+  const Json non_strict = pi::provider::build_google_body(config, request);
+  check(!non_strict.contains("toolConfig"), "google body: 非 strict 不发 toolConfig");
+  check(!non_strict["contents"][1]["parts"][1]["functionCall"].contains("id"),
+        "google body: 非 strict 不发 functionCall id");
 }
 
 void test_responses_body() {
@@ -1141,6 +1154,16 @@ void test_tool_result_images() {
 
   const Json google = pi::provider::build_google_body(config, request);
   check(google.dump().find("[image: image/png") != std::string::npos, "image tool: google 占位");
+
+  config.supports_strict_mode = true;
+  const Json google3 = pi::provider::build_google_body(config, request);
+  const auto& function_response = google3["contents"][0]["parts"][0]["functionResponse"];
+  check(function_response.value("id", "") == "call_1", "image tool: google3 响应 id");
+  check(function_response["parts"].is_array() && function_response["parts"].size() == 1 &&
+            function_response["parts"][0]["inlineData"].value("data", "") == "aGVsbG8=",
+        "image tool: google3 函数响应图片");
+  check(google3.dump().find("[image: image/png]") == std::string::npos,
+        "image tool: google3 不再用文本占位");
 
   const Json bedrock = pi::provider::build_bedrock_body(request);
   check(bedrock["messages"][0]["content"][0]["toolResult"]["content"].size() == 2,

@@ -28,6 +28,10 @@
 #include <string_view>
 #include <utility>
 
+#if !defined(_WIN32)
+#include <unistd.h>
+#endif
+
 namespace {
 
 int g_failures = 0;

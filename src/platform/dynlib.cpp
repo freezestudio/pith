@@ -1,5 +1,6 @@
 #include "platform/dynlib.hpp"
 
+#include "base/fs.hpp"
 #include "platform/fsutil.hpp"
 
 #include <chrono>
@@ -83,7 +84,7 @@ DynamicLibrary::load(const std::filesystem::path& path) {
   void* handle = ::dlopen(path.c_str(), RTLD_NOW | RTLD_LOCAL);
   if (handle == nullptr) {
     const char* error = ::dlerror();
-    return fail("加载动态库失败: " + path.string() + ": " + (error == nullptr ? "unknown" : error));
+    return fail("加载动态库失败: " + pi::fs::to_utf8(path) + ": " + (error == nullptr ? "unknown" : error));
   }
   return std::unique_ptr<DynamicLibrary>{new DynamicLibrary{handle}};
 #endif
@@ -102,7 +103,7 @@ DynamicLibrary::load_verified(const std::filesystem::path& original, std::string
     for (const auto& entry : std::filesystem::directory_iterator(
              original.parent_path(), std::filesystem::directory_options::skip_permission_denied,
              cleanup_ec)) {
-      const std::string name = entry.path().filename().string();
+      const std::string name = pi::fs::to_utf8(entry.path().filename());
       if (name.find(".pith-load-") == std::string::npos) {
         continue;
       }

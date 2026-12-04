@@ -2,6 +2,22 @@
 
 ## 未发布
 
+### 可观测性与 provider 对齐
+
+- `models.json` 加载诊断改为结构化 `ModelDiagnostic`
+  （`severity`/`source`/`path`/`message`）；CLI/TUI 仍打印到 stderr，
+  RPC `get_state` 新增 `diagnostics` 数组（pith 扩展），不再只能从日志里找
+  类型错误。`pith doctor` 复用同一诊断格式。
+- Gemini 3+ 工具调用启用 strict：`compat.supportsStrictMode` 对包含
+  `gemini-3` 或更高版本（含 `vendor-gemini-4-...` 前缀）的模型默认开启，
+  请求体发送 `toolConfig.functionCallingConfig.mode = "VALIDATED"`；
+  `models.json` 可显式关闭。同一开关下回放 `functionCall.id`/
+  `functionResponse.id`，工具结果里的图片改为 `functionResponse.parts` 的
+  `inlineData`，旧模型仍使用文本占位。
+- 修复 GCC 17 下的构建：`platform/dynlib.cpp`、`platform/child_process.cpp`
+  改用 `pi::fs::to_utf8`（`path::string()` 在 C++26 已弃用），
+  `test_tool` 显式包含 `<unistd.h>`。
+
 ### Windows（MSVC）支持：S0/P0
 
 - 新增 `pith_platform` 子系统：`ChildProcess`（POSIX fork/exec/poll 与

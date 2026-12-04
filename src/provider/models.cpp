@@ -307,6 +307,28 @@ void detect_session_affinity(ModelCompat& compat, const std::string& provider,
   }
 }
 
+// Gemini 3+ 支持 VALIDATED 函数调用模式；模型 ID 可能带厂商前缀
+// （如 vendor-gemini-4-argon），因此按 "gemini-<major>" 子串识别。
+bool gemini_supports_strict(std::string_view model_id) {
+  constexpr std::string_view marker = "gemini-";
+  std::size_t found = model_id.find(marker);
+  while (found != std::string_view::npos) {
+    std::size_t pos = found + marker.size();
+    int major = 0;
+    bool has_digits = false;
+    while (pos < model_id.size() && std::isdigit(static_cast<unsigned char>(model_id[pos])) != 0) {
+      major = major * 10 + (model_id[pos] - '0');
+      has_digits = true;
+      ++pos;
+    }
+    if (has_digits) {
+      return major >= 3;
+    }
+    found = model_id.find(marker, pos);
+  }
+  return false;
+}
+
 void apply_compat_json(ModelCompat& compat, const Json& value) {
   if (!value.is_object()) {
     return;
@@ -344,7 +366,8 @@ ModelInfo model_from_json(const Json& value, const std::string& provider,
                           const std::string& provider_base, const std::string& provider_api,
                           const std::string& provider_key,
                           const std::vector<std::string>& provider_headers, bool provider_auth_header,
-                          std::vector<std::string>& warnings);
+                          std::vector<ModelDiagnostic>& diagnostics,
+                          const std::filesystem::path& source_path);
 
 void add_builtin_defaults(std::vector<ModelInfo>& models) {
   // 1 MB 目录只在进程内解析一次；ModelRegistry::load 可能被反复调用。
@@ -368,9 +391,9 @@ void add_builtin_defaults(std::vector<ModelInfo>& models) {
       if (provider.empty()) {
         continue;
       }
-      std::vector<std::string> warnings;
+      std::vector<ModelDiagnostic> diagnostics;
       ModelInfo model = model_from_json(entry, provider, string_or(entry, "baseUrl"),
-                                        string_or(entry, "api"), "", {}, false, warnings);
+                                        string_or(entry, "api"), "", {}, false, diagnostics, {});
       if (!model.id.empty()) {
         out.push_back(std::move(model));
       }
@@ -384,7 +407,8 @@ ModelInfo model_from_json(const Json& value, const std::string& provider,
                           const std::string& provider_base, const std::string& provider_api,
                           const std::string& provider_key,
                           const std::vector<std::string>& provider_headers, bool provider_auth_header,
-                          std::vector<std::string>& warnings) {
+                          std::vector<ModelDiagnostic>& diagnostics,
+                          const std::filesystem::path& source_path) {
   ModelInfo model;
   model.provider = provider;
   model.id = string_or(value, "id");
@@ -449,6 +473,9 @@ ModelInfo model_from_json(const Json& value, const std::string& provider,
   if (model.api == "openai-completions") {
     model.compat = detect_openai_compat(model.provider, model.base_url, model.reasoning);
   } else {
+    if (model.api == "google-generative-ai") {
+      model.compat.supports_strict_mode = gemini_supports_strict(model.id);
+    }
     detect_session_affinity(model.compat, model.provider, model.base_url, model.api);
   }
   if (const auto compat = value.find("compat"); compat != value.end() && compat->is_object()) {
@@ -480,8 +507,9 @@ ModelInfo model_from_json(const Json& value, const std::string& provider,
     }
   }
   if (!is_supported_api(model.api)) {
-    warnings.push_back("models.json: 跳过 " + provider + "/" + model.id +
-                       "（不支持的 api: " + model.api + "）");
+    diagnostics.push_back(ModelDiagnostic{
+        "warning", "models.json", pi::fs::to_utf8(source_path),
+        "跳过 " + provider + "/" + model.id + "（不支持的 api: " + model.api + "）"});
     model.id.clear();
   }
   return model;
@@ -582,7 +610,7 @@ void apply_model_override(ModelInfo& model, const Json& value) {
 // models.json 的类型错误目前会被 number_or/string_or 静默回退；这里提前
 // 报告，避免 "contextWindow": "32000" 只表现为“模型不对”。
 void validate_model_field_types(const Json& root, const std::filesystem::path& path,
-                                std::vector<std::string>& warnings) {
+                                std::vector<ModelDiagnostic>& diagnostics) {
   const auto providers = root.find("providers");
   if (providers == root.end() || !providers->is_object()) {
     return;
@@ -604,9 +632,10 @@ void validate_model_field_types(const Json& root, const std::filesystem::path& p
         continue;
       }
       const auto warn_type = [&](std::string_view field, std::string_view expected) {
-        warnings.push_back(pi::fs::to_utf8(path) + ": " + provider + "/" + id + "." +
-                           std::string{field} + " 应为 " + std::string{expected} +
-                           "，已忽略");
+        diagnostics.push_back(ModelDiagnostic{
+            "warning", "models.json", pi::fs::to_utf8(path),
+            provider + "/" + id + "." + std::string{field} + " 应为 " +
+                std::string{expected} + "，已忽略"});
       };
       for (const char* field : {"contextWindow", "maxTokens"}) {
         const auto it = model.find(field);
@@ -635,7 +664,7 @@ void validate_model_field_types(const Json& root, const std::filesystem::path& p
 void apply_provider_file(std::vector<ModelInfo>& models,
                          std::unordered_map<std::string, VirtualModel>& virtual_models,
                          const std::filesystem::path& path,
-                         std::vector<std::string>& warnings) {
+                         std::vector<ModelDiagnostic>& diagnostics) {
   std::ifstream in(path, std::ios::binary);
   if (!in) {
     return;
@@ -644,10 +673,11 @@ void apply_provider_file(std::vector<ModelInfo>& models,
   try {
     root = Json::parse(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
   } catch (const std::exception& e) {
-    warnings.push_back(pi::fs::to_utf8(path) + ": JSON 解析失败: " + e.what());
+    diagnostics.push_back(ModelDiagnostic{"error", "models.json", pi::fs::to_utf8(path),
+                                          "JSON 解析失败: " + std::string{e.what()}});
     return;
   }
-  validate_model_field_types(root, path, warnings);
+  validate_model_field_types(root, path, diagnostics);
   if (const auto virtuals = root.find("virtualModels");
       virtuals != root.end() && virtuals->is_object()) {
     for (const auto& [name, value] : virtuals->items()) {
@@ -697,11 +727,14 @@ void apply_provider_file(std::vector<ModelInfo>& models,
     const bool auth_header = bool_or(config, "authHeader", false);
 
     if (base_url.empty()) {
-      warnings.push_back("models.json: provider " + provider + " 缺少 baseUrl");
+      diagnostics.push_back(ModelDiagnostic{"warning", "models.json", pi::fs::to_utf8(path),
+                                            "provider " + provider + " 缺少 baseUrl"});
       continue;
     }
     if (!api.empty() && !is_supported_api(api)) {
-      warnings.push_back("models.json: provider " + provider + " 使用不支持的 api: " + api);
+      diagnostics.push_back(ModelDiagnostic{
+          "warning", "models.json", pi::fs::to_utf8(path),
+          "provider " + provider + " 使用不支持的 api: " + api});
       continue;
     }
 
@@ -748,7 +781,7 @@ void apply_provider_file(std::vector<ModelInfo>& models,
         continue;
       }
       ModelInfo model = model_from_json(entry, provider, base_url, api, api_key,
-                                        provider_headers, auth_header, warnings);
+                                        provider_headers, auth_header, diagnostics, path);
       if (model.id.empty()) {
         continue;
       }
@@ -769,6 +802,23 @@ void apply_provider_file(std::vector<ModelInfo>& models,
 }
 
 } // namespace
+
+Json model_diagnostic_json(const ModelDiagnostic& diagnostic) {
+  Json item = Json{{"severity", diagnostic.severity},
+                   {"source", diagnostic.source},
+                   {"message", diagnostic.message}};
+  if (!diagnostic.path.empty()) {
+    item["path"] = diagnostic.path;
+  }
+  return item;
+}
+
+std::string format_model_diagnostic(const ModelDiagnostic& diagnostic) {
+  if (diagnostic.path.empty()) {
+    return diagnostic.message;
+  }
+  return diagnostic.path + ": " + diagnostic.message;
+}
 
 ThinkingSelection resolve_thinking(const ModelInfo& model, std::string_view requested_level,
                                    bool enabled) {
@@ -796,17 +846,29 @@ ThinkingSelection resolve_thinking(const ModelInfo& model, std::string_view requ
 
 ModelRegistry ModelRegistry::load(const std::filesystem::path& agent_dir,
                                   const std::filesystem::path& project_dir,
-                                  std::vector<std::string>& warnings, bool load_project) {
+                                  std::vector<ModelDiagnostic>& diagnostics, bool load_project) {
   ModelRegistry registry;
   add_builtin_defaults(registry.models_);
 
   if (!agent_dir.empty()) {
     apply_provider_file(registry.models_, registry.virtual_models_, agent_dir / "models.json",
-                        warnings);
+                        diagnostics);
   }
   if (load_project && !project_dir.empty()) {
     apply_provider_file(registry.models_, registry.virtual_models_, project_dir / "models.json",
-                        warnings);
+                        diagnostics);
+  }
+  return registry;
+}
+
+ModelRegistry ModelRegistry::load(const std::filesystem::path& agent_dir,
+                                  const std::filesystem::path& project_dir,
+                                  std::vector<std::string>& warnings, bool load_project) {
+  std::vector<ModelDiagnostic> diagnostics;
+  ModelRegistry registry = load(agent_dir, project_dir, diagnostics, load_project);
+  warnings.reserve(warnings.size() + diagnostics.size());
+  for (const auto& diagnostic : diagnostics) {
+    warnings.push_back(format_model_diagnostic(diagnostic));
   }
   return registry;
 }

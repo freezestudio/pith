@@ -39,7 +39,7 @@ pith --mode rpc --session /tmp/demo.jsonl --cwd ./repo
 | `follow_up` | `message` 必填，加入 follow-up 队列 |
 | `abort` | 中止当前任务，等待空闲后返回 |
 | `clear_queue` | 清空两个队列并返回文本 |
-| `get_state` | 模型元数据（含显示名）、thinking、isStreaming、isCompacting、steeringMode/followUpMode、会话路径/ID/名称、消息数、待处理数、contextTokens/contextWindow、自动压缩开关、`sandbox`/`sandboxBackend` |
+| `get_state` | 模型元数据（含显示名）、thinking、isStreaming、isCompacting、steeringMode/followUpMode、会话路径/ID/名称、消息数、待处理数、contextTokens/contextWindow、自动压缩开关、`sandbox`/`sandboxBackend`、`diagnostics`（models.json 加载诊断数组，pith 扩展） |
 | `get_messages` | 当前会话的 user/assistant/toolResult message（不含 system prompt，与 pi 一致） |
 | `get_entries` | 按 append 顺序返回 entry；支持 `since` 游标与 `leafId` |
 | `get_tree` | entry 树（entry/children）与 leafId |
