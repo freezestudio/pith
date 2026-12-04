@@ -615,6 +615,21 @@ void test_gemini_strict() {
         "gemini strict: models.json 可显式关闭");
 }
 
+void test_bedrock_reasoning_effort() {
+  TempDir dir;
+  std::vector<pi::provider::ModelDiagnostic> diagnostics;
+  const auto registry = pi::provider::ModelRegistry::load({}, {}, diagnostics);
+  const auto kimi = registry.resolve("amazon-bedrock/global.moonshotai.kimi-k3.1", "");
+  check(kimi.model != nullptr && kimi.model->compat.bedrock_reasoning_effort,
+        "bedrock: Kimi K3.1 使用 reasoning_effort");
+  const auto glm = registry.resolve("amazon-bedrock/global.zai.glm-5.3", "");
+  check(glm.model != nullptr && glm.model->compat.bedrock_reasoning_effort,
+        "bedrock: GLM 5.3 使用 reasoning_effort");
+  const auto claude = registry.resolve("amazon-bedrock/anthropic.claude-fable-5", "");
+  check(claude.model != nullptr && !claude.model->compat.bedrock_reasoning_effort,
+        "bedrock: Claude 不发送 flat reasoning_effort");
+}
+
 } // namespace
 
 int main() {
@@ -624,6 +639,7 @@ int main() {
   test_catalog();
   test_type_diagnostics();
   test_gemini_strict();
+  test_bedrock_reasoning_effort();
 
   if (g_failures != 0) {
     std::fprintf(stderr, "%d 项失败\n", g_failures);

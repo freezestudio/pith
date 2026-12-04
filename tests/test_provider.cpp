@@ -1165,7 +1165,7 @@ void test_tool_result_images() {
   check(google3.dump().find("[image: image/png]") == std::string::npos,
         "image tool: google3 不再用文本占位");
 
-  const Json bedrock = pi::provider::build_bedrock_body(request);
+  const Json bedrock = pi::provider::build_bedrock_body(config, request);
   check(bedrock["messages"][0]["content"][0]["toolResult"]["content"].size() == 2,
         "image tool: bedrock image");
   check(bedrock["messages"][0]["content"][0]["toolResult"]["content"][1].contains("image"),
@@ -1204,7 +1204,7 @@ void test_empty_assistant_replay() {
   const Json google = pi::provider::build_google_body(config, request);
   check(google["contents"].size() == 2, "empty assistant: google 跳过空 assistant");
 
-  const Json bedrock = pi::provider::build_bedrock_body(request);
+  const Json bedrock = pi::provider::build_bedrock_body(config, request);
   check(bedrock["messages"].size() == 2, "empty assistant: bedrock 跳过空 assistant");
 
   // 只有 toolCall、没有文本的 assistant 必须保留。

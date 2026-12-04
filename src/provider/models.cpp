@@ -475,6 +475,11 @@ ModelInfo model_from_json(const Json& value, const std::string& provider,
   } else {
     if (model.api == "google-generative-ai") {
       model.compat.supports_strict_mode = gemini_supports_strict(model.id);
+    } else if (model.api == "bedrock-converse-stream") {
+      // Bedrock 上的 Kimi K3/K3.1 与 GLM 5.3 通过 flat reasoning_effort 控制思考。
+      model.compat.bedrock_reasoning_effort =
+          model.id.find("kimi-k3") != std::string::npos ||
+          model.id.find("glm-5.3") != std::string::npos;
     }
     detect_session_affinity(model.compat, model.provider, model.base_url, model.api);
   }

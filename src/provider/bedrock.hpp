@@ -13,7 +13,7 @@
 
 namespace pi::provider {
 
-[[nodiscard]] Json build_bedrock_body(const ChatRequest& request);
+[[nodiscard]] Json build_bedrock_body(const Config& config, const ChatRequest& request);
 
 class BedrockEventStreamParser {
 public:

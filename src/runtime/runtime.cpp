@@ -330,6 +330,7 @@ Result<ProviderBuild> prepare_provider(const Options& options, const provider::M
   out.config.supports_developer_role = model.compat.supports_developer_role;
   out.config.supports_usage_in_streaming = model.compat.supports_usage_in_streaming;
   out.config.supports_strict_mode = model.compat.supports_strict_mode;
+  out.config.bedrock_reasoning_effort = model.compat.bedrock_reasoning_effort;
   out.config.threads = threads;
   out.config.supports_message_threads =
       api == "anthropic-messages" &&

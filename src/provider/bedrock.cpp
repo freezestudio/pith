@@ -214,7 +214,7 @@ std::string bedrock_stop_reason(const std::string& reason) {
 
 } // namespace
 
-Json build_bedrock_body(const ChatRequest& request) {
+Json build_bedrock_body(const Config& config, const ChatRequest& request) {
   Json body = Json::object();
   if (!request.system.empty()) {
     body["system"] = Json::array({Json{{"text", request.system}}});
@@ -297,6 +297,17 @@ Json build_bedrock_body(const ChatRequest& request) {
   }
   if (!inference.empty()) {
     body["inferenceConfig"] = std::move(inference);
+  }
+  if (config.bedrock_reasoning_effort) {
+    // Kimi K3/GLM 5.3：off 发送 none，其余发送 resolution 后的 effort。
+    std::string effort = "none";
+    if (request.thinking) {
+      effort = request.effort.empty() ? request.thinking_level : request.effort;
+      if (effort == "minimal") {
+        effort = "low";
+      }
+    }
+    body["additionalModelRequestFields"] = Json{{"reasoning_effort", std::move(effort)}};
   }
   return body;
 }
@@ -532,7 +543,7 @@ public:
       base.pop_back();
     }
     const std::string url = base + "/model/" + percent_encode(config_.model) + "/converse-stream";
-    const Json body = build_bedrock_body(request);
+    const Json body = build_bedrock_body(config_, request);
     const std::string payload = dump_json(body);
 
     for (int attempt = 0;; ++attempt) {

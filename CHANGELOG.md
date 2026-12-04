@@ -14,6 +14,9 @@
   `models.json` 可显式关闭。同一开关下回放 `functionCall.id`/
   `functionResponse.id`，工具结果里的图片改为 `functionResponse.parts` 的
   `inlineData`，旧模型仍使用文本占位。
+- Bedrock Kimi K3/K3.1 与 GLM 5.3 按选择发送
+  `additionalModelRequestFields.reasoning_effort`（`off` 发送 `none`），
+  修复思考级别被忽略、只能使用模型默认值的问题。
 - 修复 GCC 17 下的构建：`platform/dynlib.cpp`、`platform/child_process.cpp`
   改用 `pi::fs::to_utf8`（`path::string()` 在 C++26 已弃用），
   `test_tool` 显式包含 `<unistd.h>`。

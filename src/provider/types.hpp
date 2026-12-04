@@ -221,6 +221,8 @@ struct Config {
   bool force_adaptive_thinking = false;
   // Anthropic message threads；仅当 endpoint 支持时由 runtime 打开。
   bool supports_message_threads = false;
+  // Bedrock Kimi K3/GLM 5.3：additionalModelRequestFields.reasoning_effort。
+  bool bedrock_reasoning_effort = false;
   std::shared_ptr<ThreadState> threads;
   // 会话亲和：把同一会话路由到同一后端，提升 prompt cache 命中。
   std::string session_id;

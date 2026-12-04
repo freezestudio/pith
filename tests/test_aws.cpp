@@ -76,13 +76,30 @@ void test_bedrock_body() {
   tool.parameters = Json::parse(R"({"type":"object","properties":{}})");
   request.tools.push_back(tool);
 
-  const Json body = pi::provider::build_bedrock_body(request);
+  pi::provider::Config config;
+  const Json body = pi::provider::build_bedrock_body(config, request);
   check(body["system"][0]["text"] == "SYS", "bedrock body: system");
   check(body["messages"].size() == 3, "bedrock body: messages");
   check(body["messages"][1]["content"][1].contains("toolUse"), "bedrock body: toolUse");
   check(body["messages"][2]["content"][0]["toolResult"]["toolUseId"] == "call_1",
         "bedrock body: toolResult");
   check(body["toolConfig"]["tools"][0]["toolSpec"]["name"] == "get_weather", "bedrock body: tools");
+
+  config.bedrock_reasoning_effort = true;
+  request.reasoning_model = true;
+  request.thinking = true;
+  request.effort = "high";
+  const Json reasoning = pi::provider::build_bedrock_body(config, request);
+  check(reasoning["additionalModelRequestFields"].value("reasoning_effort", "") == "high",
+        "bedrock body: reasoning_effort");
+  request.thinking = false;
+  const Json reasoning_off = pi::provider::build_bedrock_body(config, request);
+  check(reasoning_off["additionalModelRequestFields"].value("reasoning_effort", "") == "none",
+        "bedrock body: thinking off 发送 none");
+  config.bedrock_reasoning_effort = false;
+  const Json no_reasoning = pi::provider::build_bedrock_body(config, request);
+  check(!no_reasoning.contains("additionalModelRequestFields"),
+        "bedrock body: 非 Kimi/GLM 不发 reasoning_effort");
 }
 
 std::string be32(std::uint32_t value) {
