@@ -23,6 +23,10 @@
 - 技能发现上限（深度 8 / 目录 4096 / 技能 512 / 单文件 1 MiB）补 600 个
   skill 的截断回归测试；entry id 补 2000 次追加唯一性与 8 位 hex 格式测试，
   并在源码/文档中说明 pi 兼容约束。
+- 修复 macOS 新 SDK（Xcode 27 / SDK 27）下的构建失败：`src/platform/process.cpp`
+  不再调用已不导出的 `closefrom`，`environ` 改用 `_NSGetEnviron()`；fd 清理在
+  macOS 回退到逐个 close。`ci-macos` 改为每次清空 `build-ci` 后构建，避免复用
+  旧对象掩盖平台头文件/API 变化。
 - 同步 README、docs/06、docs/10、docs/30、docs/33、docs/34、docs/35 的版本、
   CTest 数、macOS 发布与风险状态；修正重复 include。
 

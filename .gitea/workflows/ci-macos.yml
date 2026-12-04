@@ -19,11 +19,14 @@ jobs:
             brew install cmake || true
           fi
           brew install nlohmann-json libpng jpeg || true
-      - name: C++23 build + tests (Werror)
+      - name: clean C++23 build + tests (Werror)
         env:
           PICPP_JOBS: "4"
         run: |
           set -eux
+          # 每次都从空目录构建，避免 runner 复用旧对象掩盖平台头文件/API 变更
+          # （例如 SDK 升级后 closefrom 不再导出）。
+          rm -rf build-ci
           cmake -S . -B build-ci \
             -DPICPP_STD=23 \
             -DPICPP_WERROR=ON \

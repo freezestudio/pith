@@ -13,7 +13,8 @@ namespace pi::platform {
 
 // fork 后、exec 前的 fd 卫生：只保留 stdin/stdout/stderr。
 //
-// POSIX：关闭 3..max（Linux close_range / macOS closefrom / 逐个 close）。
+// POSIX：关闭 3..max（Linux 优先 close_range，其余逐个 close；
+// macOS 新 SDK 不再导出 closefrom，因此也走逐个 close）。
 // Windows：CreateProcess 默认不继承句柄，P1 由 ChildProcess 统一管理，
 //          这里保留为空实现。
 void close_inherited_fds();

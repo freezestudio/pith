@@ -19,6 +19,12 @@
 #include <csignal>
 #include <unistd.h>
 
+#if defined(__APPLE__)
+// macOS 的 environ 由 libSystem 通过 _NSGetEnviron() 暴露；严格 C++ 模式下
+// <unistd.h> 不再声明全局 environ。
+#include <crt_externs.h>
+#endif
+
 #if defined(__linux__)
 #include <sys/syscall.h>
 #endif
@@ -55,10 +61,9 @@ void close_inherited_fds() {
     return;
   }
 #endif
-#if defined(__APPLE__)
-  ::closefrom(3);
-  return;
-#endif
+  // macOS 新 SDK（Xcode 27 / SDK 27）已不再导出 closefrom，无法继续按
+  // 函数声明或弱链接使用；统一走逐个 close。上限与 sysconf 结果取小，
+  // 避免异常大的 RLIMIT_NOFILE 让子进程启动变慢。
   long max_fd = ::sysconf(_SC_OPEN_MAX);
   if (max_fd < 0 || max_fd > 65536) {
     max_fd = 65536;
@@ -69,14 +74,19 @@ void close_inherited_fds() {
 }
 
 void scrub_sensitive_env() {
+#if defined(__APPLE__)
+  char** env = *_NSGetEnviron();
+#else
+  char** env = environ;
+#endif
   std::size_t count = 0;
-  while (environ != nullptr && environ[count] != nullptr) {
+  while (env != nullptr && env[count] != nullptr) {
     ++count;
   }
   std::vector<std::string> names;
   names.reserve(count);
   for (std::size_t i = 0; i < count; ++i) {
-    const std::string_view entry{environ[i]};
+    const std::string_view entry{env[i]};
     const auto eq = entry.find('=');
     names.emplace_back(entry.substr(0, eq));
   }

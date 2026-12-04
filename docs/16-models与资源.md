@@ -8,7 +8,7 @@
 ### 来源与优先级
 
 1. 内置默认模型（`data/models.json`，由 `scripts/gen_models.py` 从 pi 的
-   provider 目录生成，构建时按 60 KB 分片嵌入 C++；约 1350 个模型 / 40 个
+   provider 目录生成，构建时按 60 KB 分片嵌入 C++；1555 个模型 / 40 个
    provider，覆盖 OpenAI、Anthropic、Gemini、DeepSeek、OpenRouter、Groq、
    Mistral、xAI、Together、Fireworks、Cerebras、HuggingFace、Ollama、LM Studio
    等；可在 models.json 覆盖）

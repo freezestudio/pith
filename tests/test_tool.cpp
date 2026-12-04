@@ -387,6 +387,16 @@ void test_sandbox_policy() {
         "sandbox: 临时目录在工作区内");
 }
 
+#if defined(__APPLE__)
+// 受限环境（例如外层 DSH 沙箱）会拒绝嵌套 sandbox-exec；此时后端名称仍是
+// sandbox-exec，但任何命令都无法启动。先做一次最小能力探测，失败则 SKIP，
+// 避免把环境限制误报成代码回归。
+bool sandbox_exec_can_apply() {
+  return std::system("/usr/bin/sandbox-exec -p '(version 1)(allow default)' /bin/true "
+                     ">/dev/null 2>&1") == 0;
+}
+#endif
+
 void test_bash_sandbox() {
 #if defined(__APPLE__) || defined(_WIN32)
   TempDir dir;
@@ -400,32 +410,42 @@ void test_bash_sandbox() {
     return;
   }
 
-  auto ctx = context_for(root);
-  ctx.sandbox = sandbox;
-  pi::tool::BashTool bash;
-#if defined(_WIN32)
-  const std::string command =
-      "echo inside>inside.txt & echo outside>" + pi::fs::to_utf8(outside) +
-      " & set TMPDIR & exit /b 1";
-  const auto result = bash.execute(Json{{"command", command}}, ctx);
-  check(result.is_error && !std::filesystem::exists(outside), "bash sandbox: 外部写入被拒绝");
-  check(read_file(root / "inside.txt").find("inside") != std::string::npos,
-        "bash sandbox: 工作区内写入成功");
-  check(result.text.find("TMPDIR=" + pi::fs::to_utf8(std::filesystem::canonical(root / ".pith-tmp"))) !=
-            std::string::npos,
-        "bash sandbox: TMPDIR 指向工作区");
-#else
-  const std::string command = "echo inside > inside.txt; echo outside > " + pi::fs::to_utf8(outside) +
-                              "; printf 'TMP=%s' \"$TMPDIR\"";
-  const auto result = bash.execute(Json{{"command", command}}, ctx);
-  check(result.text.find("Operation not permitted") != std::string::npos,
-        "bash sandbox: 外部写入被拒绝");
-  check(read_file(root / "inside.txt") == "inside\n", "bash sandbox: 工作区内写入成功");
-  check(!std::filesystem::exists(outside), "bash sandbox: 外部文件未创建");
-  check(result.text.find("TMP=" + pi::fs::to_utf8(std::filesystem::canonical(root / ".pith-tmp"))) !=
-            std::string::npos,
-        "bash sandbox: TMPDIR 指向工作区");
+  bool sandbox_usable = true;
+#if defined(__APPLE__)
+  sandbox_usable = sandbox_exec_can_apply();
+  if (!sandbox_usable) {
+    std::fputs("SKIP: 当前环境禁止嵌套 sandbox-exec，跳过 bash 沙箱断言\n", stderr);
+  }
 #endif
+
+  if (sandbox_usable) {
+    auto ctx = context_for(root);
+    ctx.sandbox = sandbox;
+    pi::tool::BashTool bash;
+#if defined(_WIN32)
+    const std::string command =
+        "echo inside>inside.txt & echo outside>" + pi::fs::to_utf8(outside) +
+        " & set TMPDIR & exit /b 1";
+    const auto result = bash.execute(Json{{"command", command}}, ctx);
+    check(result.is_error && !std::filesystem::exists(outside), "bash sandbox: 外部写入被拒绝");
+    check(read_file(root / "inside.txt").find("inside") != std::string::npos,
+          "bash sandbox: 工作区内写入成功");
+    check(result.text.find("TMPDIR=" + pi::fs::to_utf8(std::filesystem::canonical(root / ".pith-tmp"))) !=
+              std::string::npos,
+          "bash sandbox: TMPDIR 指向工作区");
+#else
+    const std::string command = "echo inside > inside.txt; echo outside > " + pi::fs::to_utf8(outside) +
+                                "; printf 'TMP=%s' \"$TMPDIR\"";
+    const auto result = bash.execute(Json{{"command", command}}, ctx);
+    check(result.text.find("Operation not permitted") != std::string::npos,
+          "bash sandbox: 外部写入被拒绝");
+    check(read_file(root / "inside.txt") == "inside\n", "bash sandbox: 工作区内写入成功");
+    check(!std::filesystem::exists(outside), "bash sandbox: 外部文件未创建");
+    check(result.text.find("TMP=" + pi::fs::to_utf8(std::filesystem::canonical(root / ".pith-tmp"))) !=
+              std::string::npos,
+          "bash sandbox: TMPDIR 指向工作区");
+#endif
+  }
 
   // off 模式不受影响。
   pi::tool::BashTool plain;
