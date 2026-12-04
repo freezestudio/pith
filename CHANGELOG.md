@@ -21,6 +21,9 @@
   `notices.compactionCosts` 开启后 TUI 在压缩完成时显示本次成本，
   `notices.cacheMisses` 在同一模型 prompt 规模相近但缓存命中率显著下降时
   提示被重新计费的 token，`notices.cacheWarming` 显示空闲预热请求成本。
+- compaction 收集被摘要区间内 `read`/`write`/`edit` 的文件清单，写入摘要
+  prompt 的 `# Files Touched` 与 compaction entry 的
+  `details.readFiles`/`details.modifiedFiles`。
 - 修复 GCC 17 下的构建：`platform/dynlib.cpp`、`platform/child_process.cpp`
   改用 `pi::fs::to_utf8`（`path::string()` 在 C++26 已弃用），
   `test_tool` 显式包含 `<unistd.h>`。

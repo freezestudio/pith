@@ -245,6 +245,73 @@ void test_recompaction_with_previous_summary() {
   check(!path.empty() && path.front()->is("compaction"), "recompact: 新 compaction 生效");
 }
 
+void test_compaction_file_lists() {
+  TempDir dir;
+  auto session = pi::session::Session::create(dir.path / "files.jsonl", pi::fs::to_utf8(dir.path));
+  session.append_message(user_message("read and edit files"));
+  session.append_message(Json{
+      {"role", "assistant"},
+      {"content", Json::array({Json{{"type", "toolCall"},
+                                    {"id", "call_read"},
+                                    {"name", "read"},
+                                    {"arguments", Json{{"path", "src/a.cpp"}}}}})},
+      {"stopReason", "toolUse"},
+      {"timestamp", 1}});
+  session.append_message(Json{
+      {"role", "toolResult"},
+      {"toolCallId", "call_read"},
+      {"toolName", "read"},
+      {"content", Json::array({Json{{"type", "text"}, {"text", "contents"}}})},
+      {"timestamp", 1}});
+  session.append_message(Json{
+      {"role", "assistant"},
+      {"content", Json::array({Json{{"type", "toolCall"},
+                                    {"id", "call_edit"},
+                                    {"name", "edit"},
+                                    {"arguments", Json{{"path", "src/b.cpp"}}}}})},
+      {"stopReason", "toolUse"},
+      {"timestamp", 1}});
+  session.append_message(Json{
+      {"role", "toolResult"},
+      {"toolCallId", "call_edit"},
+      {"toolName", "edit"},
+      {"content", Json::array({Json{{"type", "text"}, {"text", "ok"}}})},
+      {"timestamp", 1}});
+  session.append_message(assistant_message("done"));
+  session.append_message(user_message("keep recent"));
+
+  ScriptedProvider provider;
+  provider.handler = [](const ChatRequest&) { return summary_result(); };
+  CompactionSettings settings;
+  settings.enabled = true;
+  settings.context_window = 10000;
+  settings.keep_recent_tokens = 1;
+
+  const auto result = pi::context::compact_session(session, provider, settings, "", 500);
+  check(result.compacted, "files: 压缩成功");
+  check(result.read_files.size() == 1 && result.read_files[0] == "src/a.cpp",
+        "files: 读取清单");
+  check(result.modified_files.size() == 1 && result.modified_files[0] == "src/b.cpp",
+        "files: 修改清单");
+  check(!provider.requests.empty(), "files: 有摘要请求");
+  if (!provider.requests.empty()) {
+    const std::string prompt =
+        provider.requests[0].messages.front()["content"][0].value("text", "");
+    check(prompt.find("# Files Touched") != std::string::npos, "files: prompt 含文件清单");
+    check(prompt.find("src/a.cpp") != std::string::npos, "files: prompt 含读取路径");
+    check(prompt.find("src/b.cpp") != std::string::npos, "files: prompt 含修改路径");
+  }
+  const auto& entry = session.entries().back();
+  check(entry.is("compaction") && entry.raw().contains("details"), "files: compaction details");
+  if (entry.raw().contains("details")) {
+    const auto& details = entry.raw()["details"];
+    check(details["readFiles"].size() == 1 && details["readFiles"][0] == "src/a.cpp",
+          "files: details 读取清单");
+    check(details["modifiedFiles"].size() == 1 && details["modifiedFiles"][0] == "src/b.cpp",
+          "files: details 修改清单");
+  }
+}
+
 void test_compaction_event_will_retry() {
   AgentEvent failed;
   failed.kind = AgentEvent::Kind::CompactionEnd;
@@ -513,6 +580,7 @@ int main() {
   test_single_turn_split_compaction();
   test_compact_session();
   test_recompaction_with_previous_summary();
+  test_compaction_file_lists();
   test_compaction_event_will_retry();
   test_auto_compaction_and_projection();
   test_length_recovery();

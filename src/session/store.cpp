@@ -976,7 +976,7 @@ std::string Session::append_branch_summary(std::string summary, std::string from
 
 std::string Session::append_compaction(std::string summary, std::string first_kept_entry_id,
                                        std::int64_t tokens_before, Json usage,
-                                       std::optional<std::string> parent_id) {
+                                       std::optional<std::string> parent_id, Json details) {
   if (!find(first_kept_entry_id)) {
     throw std::runtime_error(
         describe(path_, 0, "firstKeptEntryId 指向不存在的 entry: " + first_kept_entry_id));
@@ -990,6 +990,9 @@ std::string Session::append_compaction(std::string summary, std::string first_ke
   draft["tokensBefore"] = tokens_before;
   draft["usage"] = std::move(usage);
   draft["summary"] = std::move(summary);
+  if (!details.empty()) {
+    draft["details"] = std::move(details);
+  }
   return append(std::move(draft));
 }
 

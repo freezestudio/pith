@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -142,6 +143,73 @@ std::int64_t message_tokens(const session::Entry* entry) {
   return estimate_message_tokens(entry->message().raw());
 }
 
+struct TouchedFiles {
+  std::vector<std::string> read;
+  std::vector<std::string> modified;
+};
+
+// 从被摘要区间的工具调用中收集文件清单，供摘要 prompt 与 compaction details 使用。
+void collect_touched_files(const std::vector<const session::Entry*>& entries, std::size_t end,
+                           TouchedFiles& out) {
+  std::set<std::string> read;
+  std::set<std::string> modified;
+  for (std::size_t i = 0; i < end; ++i) {
+    const session::Entry* entry = entries[i];
+    if (!entry->is_message()) {
+      continue;
+    }
+    const Json& message = entry->message().raw();
+    if (message.value("role", "") != "assistant") {
+      continue;
+    }
+    const auto content = message.find("content");
+    if (content == message.end() || !content->is_array()) {
+      continue;
+    }
+    for (const auto& block : *content) {
+      if (!block.is_object() || block.value("type", "") != "toolCall") {
+        continue;
+      }
+      const std::string name = block.value("name", "");
+      Json args = block.value("arguments", Json::object());
+      if (args.is_string()) {
+        args = Json::parse(args.get<std::string>(), nullptr, false);
+      }
+      const std::string path = args.is_object() ? args.value("path", "") : std::string{};
+      if (path.empty()) {
+        continue;
+      }
+      if (name == "write" || name == "edit") {
+        modified.insert(path);
+      } else if (name == "read") {
+        read.insert(path);
+      }
+    }
+  }
+  out.read.assign(read.begin(), read.end());
+  out.modified.assign(modified.begin(), modified.end());
+}
+
+std::string touched_files_section(const TouchedFiles& files) {
+  if (files.read.empty() && files.modified.empty()) {
+    return {};
+  }
+  std::string out = "\n\n# Files Touched\n";
+  if (!files.modified.empty()) {
+    out += "Modified:\n";
+    for (const auto& path : files.modified) {
+      out += "- " + path + "\n";
+    }
+  }
+  if (!files.read.empty()) {
+    out += "Read:\n";
+    for (const auto& path : files.read) {
+      out += "- " + path + "\n";
+    }
+  }
+  return out;
+}
+
 } // namespace
 
 bool should_compact(const CompactionSettings& settings, std::int64_t context_tokens) {
@@ -260,8 +328,13 @@ CompactionResult compact_session(session::Session& session, provider::Provider& 
     }
   }
 
-  std::string prompt = "# Conversation\n" + conversation + "\n\n# Instructions\n" +
-                       std::string{kSummarizationPrompt};
+  TouchedFiles touched;
+  collect_touched_files(entries, cut, touched);
+  result.read_files = touched.read;
+  result.modified_files = touched.modified;
+
+  std::string prompt = "# Conversation\n" + conversation + touched_files_section(touched) +
+                       "\n\n# Instructions\n" + std::string{kSummarizationPrompt};
   if (!previous_summary.empty()) {
     prompt = "<previous-summary>\n" + previous_summary + "\n</previous-summary>\n\n" + prompt;
   }
@@ -323,7 +396,15 @@ CompactionResult compact_session(session::Session& session, provider::Provider& 
 
     const std::string first_kept = std::string{entries[cut]->id()};
     result.first_kept_entry_id = first_kept;
-    session.append_compaction(result.summary, first_kept, tokens_before, result.usage);
+    Json details = Json::object();
+    if (!result.read_files.empty()) {
+      details["readFiles"] = result.read_files;
+    }
+    if (!result.modified_files.empty()) {
+      details["modifiedFiles"] = result.modified_files;
+    }
+    session.append_compaction(result.summary, first_kept, tokens_before, result.usage,
+                              std::nullopt, std::move(details));
 
     result.estimated_tokens_after = estimate_text_tokens(result.summary) + kept_tokens;
     result.compacted = true;

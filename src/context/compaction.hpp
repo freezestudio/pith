@@ -42,6 +42,9 @@ struct CompactionResult {
   std::string summary;
   std::string first_kept_entry_id;
   std::int64_t tokens_before = 0;
+  // 被摘要区间内工具调用触及的文件（去重排序），同时写入 compaction details。
+  std::vector<std::string> read_files;
+  std::vector<std::string> modified_files;
   // 仅摘要 + 保留的历史消息；调用方加上 system/tools 才是完整上下文。
   std::int64_t estimated_tokens_after = 0;
   provider::Json usage = provider::Json::object();

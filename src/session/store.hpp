@@ -166,7 +166,8 @@ public:
   // compaction 只记录摘要与保留边界，原始 entry 永久保留。
   std::string append_compaction(std::string summary, std::string first_kept_entry_id,
                                 std::int64_t tokens_before, Json usage = Json::object(),
-                                std::optional<std::string> parent_id = std::nullopt);
+                                std::optional<std::string> parent_id = std::nullopt,
+                                Json details = Json::object());
 
 private:
   Session() = default;
